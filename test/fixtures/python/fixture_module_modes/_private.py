@@ -1,3 +1,0 @@
-def secret():
-    return "secret"
-

@@ -83,7 +83,7 @@ scripts/check_python.sh
 - [Build and release commands](guides/build_and_release.md)
 - [Verification and implementation status](guides/verification.md)
 
-The companion `architecture/` directory contains the concise cross-repository decisions and literature reconciliation.
+The [shared Snakepit & SnakeBridge architecture specification](https://github.com/nshkrdotcom/docs/tree/main/snake-v2-architecture) contains the cross-repository architecture, diagrams, decisions, requirements, and implementation-phase plan.
 
 ## License
 

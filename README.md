@@ -15,8 +15,8 @@ This repository is an architectural skeleton with executable contracts, an offli
 
 | Project | Source dependencies | Responsibility |
 |---|---|---|
-| `apps/snakebridge_runtime` | `snakepit_core` | Python lowering, runtime invocation and guest object semantics |
-| `apps/snakebridge_compiler` | None | Pure offline semantic model, selection, planning, emission and export comparison |
+| `core/snakebridge_runtime` | `snakepit_core` | Python lowering, runtime invocation and guest object semantics |
+| `core/snakebridge_compiler` | None | Pure offline semantic model, selection, planning, emission and export comparison |
 | `apps/snakebridge` | Runtime + Compiler | Default integration, guest profile, explicit observer/build tools |
 
 The root coordinates Blitz/Weld only. The compiler is a real dependency-free functional core. Runtime calls an injected executor and never imports a pool, worker implementation, or gRPC channel. The composition's default executor comes from Snakepit; a native host using that default explicitly includes Snakepit's composition as well.

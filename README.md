@@ -1,4 +1,11 @@
+<div align="center">
+  <img src="assets/snakebridge.svg" alt="SnakeBridge Logo" width="200">
+</div>
+
 # SnakeBridge
+
+[![Hex.pm](https://img.shields.io/hexpm/v/snakebridge.svg)](https://hex.pm/packages/snakebridge)
+[![Docs](https://img.shields.io/badge/docs-hexdocs-blue.svg)](https://hexdocs.pm/snakebridge)
 
 Python semantics and reproducible bindings over Snakepit's portable execution contract. The same generated or dynamic call can reach a direct worker, a selected member of a pool, or a separately operated Python service.
 
@@ -73,3 +80,7 @@ scripts/check_python.sh
 - [Verification and implementation status](guides/verification.md)
 
 The companion `architecture/` directory contains the concise cross-repository decisions and literature reconciliation.
+
+## License
+
+MIT

@@ -10,7 +10,11 @@ defmodule SnakeBridge.MixProject do
        {:snakebridge_observer, path: "../../tools/snakebridge_observer"},
        {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
      ],
-     docs: [main: "readme", extras: ["../../README.md" | Path.wildcard("../../guides/*.md")]]]
+     docs: [
+       main: "readme",
+       extras: ["../../README.md" | Path.wildcard("../../guides/*.md")],
+       assets: %{"../../assets" => "assets"}
+     ]]
   end
 
   def application, do: [extra_applications: [:crypto]]

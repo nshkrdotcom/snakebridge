@@ -12,7 +12,7 @@ Create an explicit Python environment and install the declared dependencies:
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r apps/snakebridge/priv/python/snakebridge_channel/requirements.txt
-export PYTHONPATH="$PWD/apps/snakebridge/priv/python:$PWD/apps/snakebridge_runtime/priv/python"
+export PYTHONPATH="$PWD/apps/snakebridge/priv/python:$PWD/core/snakebridge_runtime/priv/python"
 .venv/bin/python -m snakebridge_channel \
   --listen 127.0.0.1:50051 --worker-id worker-a \
   --token-file /absolute/guest-token --insecure-loopback

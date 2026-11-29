@@ -1,4 +1,4 @@
 [
   inputs: ["mix.exs", ".formatter.exs", "{build_support,scripts,config}/**/*.{ex,exs}"],
-  subdirectories: ["apps/*", "integration/consumer", "integration/runtime"]
+  subdirectories: ["apps/*", "core/*", "integration/consumer", "integration/runtime"]
 ]

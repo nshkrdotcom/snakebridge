@@ -4,7 +4,7 @@ end
 
 [
   schema: 2,
-  workspace: [root: "..", projects: ["apps/*"]],
+  workspace: [root: "..", projects: ["apps/*", "core/*"]],
   artifacts: [
     snakebridge: [
       layout: :flat,

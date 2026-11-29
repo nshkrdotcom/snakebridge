@@ -2,15 +2,15 @@
 
 ## Native roles
 
-The tooling-only root coordinates three ordinary `apps/*` projects. Compiler has no dependencies. Runtime depends on Pit Core and an injected executor at source level. Composition adds the default integration, guest launch profile and explicit observer/build effects. There is no Bridge registry, session manager or application-wide worker supervisor to start.
+The tooling-only root coordinates three ordinary Mix projects under `apps/` and `core/`. Compiler has no dependencies. Runtime depends on Pit Core and an injected executor at source level. Composition adds the default integration, guest launch profile and explicit observer/build effects. There is no Bridge registry, session manager or application-wide worker supervisor to start.
 
-A source host using `SnakeBridge.context/2`'s default executor includes `apps/snakepit` explicitly. A runtime-only source consumer supplies another Core-compatible executor and need not import Worker, Pool or gRPC. A compiler-only build needs neither runtime nor Python. The two integration Mix projects are verification consumers outside Weld discovery and outside the production graph.
+A source host using `SnakeBridge.context/2`'s default executor includes `core/snakepit` explicitly. A runtime-only source consumer supplies another Core-compatible executor and need not import Worker, Pool or gRPC. A compiler-only build needs neither runtime nor Python. The two integration Mix projects are verification consumers outside Weld discovery and outside the production graph.
 
 The initial published product intentionally brings all Bridge components together and depends on the full `snakepit` product. Source independence does not imply an independently lean Hex install. That is the accepted cost of publishing only two artifacts.
 
 ## Explicit source/publication choice
 
-`SNAKEBRIDGE_DEPENDENCY_MODE=source` is the native default. Runtime then depends on the sibling `snakepit/apps/snakepit_core` project. `published` selects an ordinary versioned `:snakepit` dependency before Weld probes the source graph. Unknown values fail. This is independent of `MIX_ENV` and the existence of a source directory.
+`SNAKEBRIDGE_DEPENDENCY_MODE=source` is the native default. Runtime then depends on the sibling `snakepit/core/snakepit_core` project. `published` selects an ordinary versioned `:snakepit` dependency before Weld probes the source graph. Unknown values fail. This is independent of `MIX_ENV` and the existence of a source directory.
 
 This small build adaptation is necessary because the supplied Weld schema does not rename a native dependency application from `:snakepit_core` to `:snakepit`. A Hex package alias alone would retain the wrong app identity. It is not acceptable to solve that mismatch by copying Core into Bridge. The publication wrapper selects the mode explicitly; the generated product must contain only its fixed normal `:snakepit` dependency. Real Weld mode propagation and qualification remain unrun here.
 

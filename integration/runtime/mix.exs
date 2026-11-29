@@ -9,7 +9,7 @@ defmodule SnakeBridge.RuntimeFixture.MixProject do
       elixirc_paths: ["test/support"],
       deps: [
         {:snakebridge, path: "../../apps/snakebridge"},
-        {:snakepit, path: "../../../snakepit/apps/snakepit"}
+        {:snakepit, path: "../../../snakepit/core/snakepit"}
       ]
     ]
   end

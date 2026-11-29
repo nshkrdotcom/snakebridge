@@ -21,7 +21,7 @@ defmodule SnakeBridge.CompilerTest do
           ]
         }
       ],
-      "doc" => ~S|Literal """ and #{not_interpolation} and a backslash \|
+      "doc" => ~S|Literal """ and #{not_interpolation} and a backslash | <> <<92>>
     }
   end
 

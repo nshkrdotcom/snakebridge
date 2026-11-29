@@ -10,7 +10,9 @@ expected = [
 ]
 
 for {app, required} <- expected do
-  Mix.Project.in_project(app, Path.join([__DIR__, "..", "apps", Atom.to_string(app)]), fn _ ->
+  group = if app == :snakebridge, do: "apps", else: "core"
+  path = Path.join([__DIR__, "..", group, Atom.to_string(app)])
+  Mix.Project.in_project(app, path, fn _ ->
     config = Mix.Project.config()
     unless config[:app] == app, do: raise("Wrong source app for #{app}")
     deps = Keyword.get(config, :deps, [])

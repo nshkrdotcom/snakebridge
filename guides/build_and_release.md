@@ -1,7 +1,7 @@
 # Build, dependency selection and qualification
 
-The repository root is tooling only. The three ordinary projects under `apps/`
-are the Python runtime integration, the offline compiler, and the composition.
+The repository root is tooling only. The three ordinary Mix projects are the Python runtime integration and
+offline compiler under `core/`, and the composition under `apps/`.
 Blitz and Weld stay at the root. The compiler has no dependencies; the runtime
 depends only on Snakepit's neutral core in a source checkout. ExDoc is a
 development dependency of the composition and tooling root.
@@ -12,7 +12,7 @@ development dependency of the composition and tooling root.
 
 | Mode | Native Mix dependency seen by the build |
 | --- | --- |
-| `source` (default) | `{:snakepit_core, path: "../../../snakepit/apps/snakepit_core"}` |
+| `source` (default) | `{:snakepit_core, path: "../../../snakepit/core/snakepit_core"}` |
 | `published` | `{:snakepit, "~> 1.0.0"}` |
 
 Set `SNAKEBRIDGE_DEPENDENCY_MODE` to select the mode. Unknown values are errors.

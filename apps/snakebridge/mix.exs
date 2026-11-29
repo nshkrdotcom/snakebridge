@@ -4,8 +4,8 @@ defmodule SnakeBridge.MixProject do
   def project do
     [app: :snakebridge, version: "1.0.0", elixir: "~> 1.18",
      deps: [
-       {:snakebridge_runtime, path: "../snakebridge_runtime"},
-       {:snakebridge_compiler, path: "../snakebridge_compiler"},
+       {:snakebridge_runtime, path: "../../core/snakebridge_runtime"},
+       {:snakebridge_compiler, path: "../../core/snakebridge_compiler"},
        {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
      ],
      docs: [main: "readme", extras: ["../../README.md" | Path.wildcard("../../guides/*.md")]]]

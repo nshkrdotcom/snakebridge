@@ -1,6 +1,6 @@
 # Python values and guest resources
 
-The semantic implementation is `apps/snakebridge_runtime/priv/python/snakebridge_guest`. The channel server imports that one implementation. There is no separate object registry in Elixir, no second guest table in the transport, and no weak-reference table presented as durable ownership.
+The semantic implementation is `core/snakebridge_runtime/priv/python/snakebridge_guest`. The channel server imports that one implementation. There is no separate object registry in Elixir, no second guest table in the transport, and no weak-reference table presented as durable ownership.
 
 ## Value model
 

@@ -30,7 +30,7 @@ defmodule SnakeBridge.Workspace.MixProject do
       ],
       blitz_workspace: [
         root: __DIR__,
-        projects: ["apps/*"],
+        projects: ["apps/*", "core/*"],
         tasks: [
           deps_get: [args: ["deps.get"], preflight?: false, env: source_env],
           compile: [args: ["compile", "--warnings-as-errors"], env: source_env],

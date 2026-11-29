@@ -1,0 +1,15 @@
+defmodule SnakeBridge.MixProject do
+  use Mix.Project
+
+  def project do
+    [app: :snakebridge, version: "1.0.0", elixir: "~> 1.18",
+     deps: [
+       {:snakebridge_runtime, path: "../snakebridge_runtime"},
+       {:snakebridge_compiler, path: "../snakebridge_compiler"},
+       {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
+     ],
+     docs: [main: "readme", extras: ["../../README.md" | Path.wildcard("../../guides/*.md")]]]
+  end
+
+  def application, do: [extra_applications: [:crypto]]
+end

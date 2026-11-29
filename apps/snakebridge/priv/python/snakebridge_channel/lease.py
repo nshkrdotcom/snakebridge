@@ -1,0 +1,92 @@
+"""Exclusive, monotonic client lease; Python execution is never cancelled here."""
+import threading
+from uuid import uuid4
+
+
+class LeaseError(ValueError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
+class Lease:
+    def __init__(self, *, ttl_ms=30_000):
+        if type(ttl_ms) is not int or not 300 <= ttl_ms <= 300_000:
+            raise ValueError("session TTL must be between 300 and 300000 milliseconds")
+        self.ttl_ms = ttl_ms
+        self._lock = threading.Lock()
+        self._session = None
+
+    def open(self, client_id, now):
+        with self._lock:
+            if self._session is not None:
+                if self._session["client_id"] != client_id:
+                    raise LeaseError("session_busy")
+                # Hello is idempotent only for the same random claim nonce.
+                # It may renew a live claim after a lost Hello response, but it
+                # cannot resurrect an expired, closed or quarantined claim.
+                session = self._live(self._session["session_id"], now)
+                session["deadline"] = now + self.ttl_ms / 1000
+                return {"session_id": session["session_id"], "lease_ms": self.ttl_ms}
+            self._session = dict(session_id=uuid4().hex, client_id=client_id,
+                deadline=now + self.ttl_ms / 1000, active=False, closing=False,
+                cleaning=False, quarantined=False)
+            return {"session_id": self._session["session_id"], "lease_ms": self.ttl_ms}
+
+    def _live(self, session_id, now):
+        session = self._session
+        if session is None or session["session_id"] != session_id:
+            raise LeaseError("session_lost")
+        if now >= session["deadline"]:
+            session["closing"] = True
+        if session["closing"] or session["quarantined"]:
+            raise LeaseError("session_lost")
+        return session
+
+    def renew(self, session_id, now):
+        with self._lock:
+            session = self._live(session_id, now)
+            session["deadline"] = now + self.ttl_ms / 1000
+            return self.ttl_ms
+
+    def begin(self, session_id, now):
+        with self._lock:
+            session = self._live(session_id, now)
+            if session["active"]:
+                raise LeaseError("worker_busy")
+            session["active"] = True
+
+    def finish(self, session_id):
+        with self._lock:
+            if self._session and self._session["session_id"] == session_id:
+                self._session["active"] = False
+
+    def close(self, session_id):
+        with self._lock:
+            if self._session is None or self._session["session_id"] != session_id:
+                raise LeaseError("session_lost")
+            self._session["closing"] = True
+
+    def claim_cleanup(self, now):
+        with self._lock:
+            session = self._session
+            if session is None:
+                return None
+            if now >= session["deadline"]:
+                session["closing"] = True
+            if session["closing"] and not any(session[k] for k in ("active", "cleaning", "quarantined")):
+                session["cleaning"] = True
+                return session["session_id"]
+            return None
+
+    def cleanup_finished(self, session_id, success):
+        with self._lock:
+            session = self._session
+            if session and session["session_id"] == session_id:
+                if success:
+                    self._session = None
+                else:
+                    # A failed finalizer retains ownership obligations. A hung
+                    # finalizer never gets here; both cases prevent re-admission.
+                    session["quarantined"] = True
+

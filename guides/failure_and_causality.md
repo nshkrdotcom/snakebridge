@@ -1,0 +1,34 @@
+# Failure, ownership and causality
+
+The runtime returns Core outcomes unchanged when they validate against the request. It never translates a lost result into a successful `nil`, retries an arbitrary effect, or treats a trace ID as an idempotency key. Error values remain bounded data; remote strings do not create atoms or exception modules.
+
+## What the caller can conclude
+
+| Observation | Meaning | Resource consequence |
+|---|---|---|
+| Local validation or explicit no-dispatch refusal | Rejected | No execution on this attempt; existing scopes remain subject to their own lifetime. |
+| Matching guest value or Python exception | Completed | Python may have performed effects; returned handles can become stale immediately afterward. |
+| Timeout/loss after possible dispatch | Unknown | Endpoint becomes ineligible; attached/owned cleanup follows its separate authority contract. |
+| Pool coordinator loss | Caller may receive unknown | Endpoint and its scopes can survive; no durable result service is implied. |
+| Endpoint/guest replacement | Old authority or incarnation is gone | Old scopes/handles cannot be used against the replacement. |
+| Owner PID dies | Pending work withdrawn or active work uncertain | Endpoint initiates cleanup for that owner's resources. |
+
+`close_scope` and `release` share invocation’s settlement validation and exception handling. They allocate identity once at the Bridge edge and retain it if an executor fails or returns an invalid reply. `open_scope` confirms a validated descriptor or returns an error correlated to the same request/attempt/trace; uncertain creation is `:scope_open_unknown`.
+
+`close_scope` and `release` have meaningful outcomes too. A caller cannot regard a resource as safely reclaimed merely because an Elixir map entry disappeared. A guest exception during cleanup is not an acknowledgement that all finalizers completed.
+
+## Tracing through every path
+
+Context owns the caller-supplied trace. If omitted, runtime composition creates one once for the context. Each invocation has new request and attempt IDs. The same trace, current span/parent and bounded metadata pass through the generated wrapper, Python lowering, target selection, endpoint, gRPC envelope, guest operation and outcome. The trace also survives rejected and unknown outcomes.
+
+An internal pool task preserves the original caller identity separately from trace data. An owner-down cleanup carries its cause trace. The lifecycle custodian receives causal metadata when owned reclamation follows uncertainty. A later telemetry exporter can create child spans; it cannot make a new root trace at every layer or become an execution-state authority.
+
+The default constructors use conventional hexadecimal trace/span identifiers; Core accepts bounded supplied IDs. Metadata is small and explicit. Do not put credentials, payloads, object reprs, or unrestricted user dictionaries in tracing metadata. There is no claim that an OpenTelemetry exporter, collector or distributed trace store is already configured by the skeleton.
+
+## Reconnect and retry are different decisions
+
+A gRPC connection can recover while the guest's old operation remains unresolved. New Hello/session and incarnation evidence are required; old handles do not become valid because a TCP socket reopened. The initial profile refuses same-incarnation recovery after endpoint uncertainty. An attached worker remains the external operator's process. An owned endpoint renews its custody pair before accepting a replacement.
+
+Only the application can decide whether a new attempt is safe after unknown execution. Side-effect deduplication must live at the actual effect boundary if exactly-once behavior is required. Durable jobs, persisted results, resource migration and cluster failover are outside this synchronous invocation contract.
+
+Sources: `0210_distributed_architecture_reset.md`; `0220_mix_composition_and_rebuild_spec.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/04-runtime-lifecycle.md`; `snake20261128.zip::snake/historical_designs/06_alternative_runtimes_and_distribution/snakepit_refactor_nexus/0007_state_consensus_isolation.md`.

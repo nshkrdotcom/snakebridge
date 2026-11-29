@@ -1,0 +1,75 @@
+# SnakeBridge
+
+Python semantics and reproducible bindings over Snakepit's portable execution contract. The same generated or dynamic call can reach a direct worker, a selected member of a pool, or a separately operated Python service.
+
+This repository is an architectural skeleton with executable contracts, an offline compiler, Python semantic guest, and actual gRPC server code. Native and real-wire qualification status is explicit in [verification](guides/verification.md); Python unit tests do not substitute for those gates.
+
+## Three source projects, one product
+
+| Project | Source dependencies | Responsibility |
+|---|---|---|
+| `apps/snakebridge_runtime` | `snakepit_core` | Python lowering, runtime invocation and guest object semantics |
+| `apps/snakebridge_compiler` | None | Pure offline semantic model, selection, planning, emission and export comparison |
+| `apps/snakebridge` | Runtime + Compiler | Default integration, guest profile, explicit observer/build tools |
+
+The root coordinates Blitz/Weld only. The compiler is a real dependency-free functional core. Runtime calls an injected executor and never imports a pool, worker implementation, or gRPC channel. The composition's default executor comes from Snakepit; a native host using that default explicitly includes Snakepit's composition as well.
+
+Weld produces the existing `snakebridge` artifact with a dependency on the welded `snakepit` artifact. Snakepit owns the neutral contract once. Bridge does not embed a second copy of Core or Pit's private assets.
+
+## Calling Python
+
+After your host explicitly starts a Snakepit topology:
+
+```elixir
+target = Snakepit.worker("python-a", authority_id: "analysis")
+{:ok, ctx} = SnakeBridge.context(target, budget_ms: 5_000, trace: Snakepit.trace())
+
+SnakeBridge.call(ctx, "math", "sqrt", [9], %{})
+# %Snakepit.Core.Outcome{status: :completed, value: 3.0, ...}
+```
+
+Choose `Snakepit.pool("batch", authority_id: "analysis")` for the same call through a pool. The target's optional `node` selects the Elixir authority; the initial default is `:local`. A Python guest at a remote TCP address still uses this local owner selector. Bridge composition can explicitly override the target selector with `context(target, node: ...)`; it does not translate it into a guest hostname or start BEAM distribution.
+
+Copied values need no scope. Live Python objects use an explicit owner-bound scope:
+
+```elixir
+{:ok, scope} = SnakeBridge.open_scope(ctx, "model-owner")
+{:ok, scoped} = SnakeBridge.Context.with_scope(ctx, scope)
+# Construct/call using scoped; use release/2 or close_scope/1 explicitly.
+```
+
+Runtime controls live in the context. Python kwargs remain a separate string-key map, so keys such as `"timeout"` stay ordinary Python arguments. Passing `nil` means Python `None`; leaving an argument out means omission.
+
+## Offline bindings
+
+`mix compile` never starts Python or installs an environment. Explicit observation creates recorded data. The pure compiler validates it, plans selected public bindings, and emits source values. Explicit build tooling writes a new immutable generation and commits its manifest last. A consumer verifies and chooses that generation as ordinary Elixir source.
+
+Generated function/static/constructor calls use `(ctx, args, kwargs)`. Instance operations use `(ctx, receiver, args, kwargs)` so descriptor binding is explicit. Both call the same `SnakeBridge.Runtime.invoke/4` used by dynamic calls.
+
+See the [compiler guide](guides/binding_compiler.md) for the semantic schema and the [explicit tools guide](guides/build_tools.md) for the exact observer/generation commands.
+
+## Build and inspect
+
+Keep `snakepit/` beside `snakebridge/` for source development:
+
+```sh
+mix setup
+mix ci
+mix docs
+scripts/check_python.sh
+```
+
+`integration/runtime` exercises actual public calls and the real gRPC guest. `scripts/check_runtime.sh` requires Elixir and Python gRPC dependencies and fails clearly when they are absent. `integration/consumer` and the projection scripts qualify the detached products together. Native `source` and projection `published` dependency modes are explicit; see [packaging](guides/composition_and_packaging.md).
+
+## Guides
+
+- [Architecture and independent roles](guides/architecture.md)
+- [Direct, pooled, and networked Python calls](guides/calling_python.md)
+- [Python values, objects, and cursors](guides/python_semantics.md)
+- [Offline binding compiler](guides/binding_compiler.md) and [explicit observation/build tools](guides/build_tools.md)
+- [Failure, ownership, and trace identity](guides/failure_and_causality.md)
+- [Composition, guest deployment, and packaging](guides/composition_and_packaging.md)
+- [Build and release commands](guides/build_and_release.md)
+- [Verification and implementation status](guides/verification.md)
+
+The companion `architecture/` directory contains the concise cross-repository decisions and literature reconciliation.

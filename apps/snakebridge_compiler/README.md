@@ -1,0 +1,71 @@
+# SnakeBridge compiler
+
+This project turns recorded observations and an explicit selection into ordinary
+Elixir source. It has no dependencies, application callback, runtime process,
+filesystem operation, module-loading operation or Python execution path.
+
+```elixir
+{:ok, symbols} = SnakeBridge.Compiler.normalize(observation_map)
+{:ok, plan} = SnakeBridge.Compiler.plan(symbols, selections)
+{:ok, artifacts} = SnakeBridge.Compiler.emit(plan)
+```
+
+`artifacts` contains paths, source strings and exact export lists. A separate
+build shell writes or compiles them. `verify_exports/2` compares the plan with
+an export list supplied by that shell; it does not load modules itself.
+
+`environment/1` separately validates recorded `snakebridge.environment/1`
+evidence. `normalize/1` validates that evidence while returning symbols; the
+build shell retains the evidence alongside its whole-input digest. Missing
+evidence stays the explicit value `"unknown"`. This path performs no local
+interpreter, ABI, file, distribution or runtime-version lookup.
+
+## Observations
+
+The ingress schema is `snakebridge.observation/1`. Each symbol records an exact
+Python lookup identity (`[module, class_or_member, ...]`), callable kind,
+provenance, raw documentation and either unknown signature shape or separate
+signature alternatives. Each alternative has its own shape provenance,
+annotations provenance, ordered parameters and return observation. Defaults are
+missing, present but unknown, or an observed literal. A literal `nil` means
+Python `None`; it is never inserted in place of an omitted argument.
+
+Runtime observation, text-signature evidence, qualified stub evidence and
+manually reviewed observations can use the same schema. This compiler does not
+acquire or rank those sources. The first included observer acquires runtime
+signatures only. It reports unknown shape honestly when extraction fails.
+Overload alternatives supplied offline remain separate. No longest-overload
+selection, default evaluation or type-driven synthetic call shape occurs.
+
+Selection entries are maps with `:module`, `:name` and `:identity`. Names and
+paths are bounded and collisions fail. Public lookup aliases remain distinct
+from optional origin information. One plan owns generated names, target
+descriptors, paths and exports.
+
+## Generated API
+
+Module functions, constructors and class/static methods take `(context, args,
+kwargs)`. Instance methods and instance attributes add an explicit receiver:
+`(context, receiver, args, kwargs)`. The generated method uses the member name
+on the supplied instance; it does not look up its class through that instance.
+All wrappers call `SnakeBridge.Runtime.invoke/4`. Emitting that source requires
+neither the runtime nor Snakepit to be installed.
+
+The uniform argument containers preserve Python's exact calling conventions.
+The compiler retains signatures and types as evidence. Signature-specific
+convenience functions remain a separate transformation that must derive from
+the same plan; none are fabricated here.
+
+## Verification
+
+Run `mix test` from this project. The tests cover deterministic selection,
+unknown versus empty shape, disjoint overloads, omission, receiver semantics,
+collisions, invalid parameter order, literal source emission and export checks.
+The composition integration fixture separately compiles a generated file and
+checks actual `Code.fetch_docs/1` output and generated runtime calls.
+
+Native compilation and tests were not run in the authoring environment because
+Erlang/Elixir/Mix are unavailable. Python tests do not qualify this project.
+
+Historical rationale:
+`snake20261127.zip::snakepit_bridge_slop_report/snakebridge/03-compiler-generation.md`.

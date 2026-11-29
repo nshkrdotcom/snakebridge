@@ -1,0 +1,183 @@
+"""Guest resource and Python semantic contracts, independent of grpcio."""
+import dataclasses
+import importlib.util
+import pathlib
+import sys
+import unittest
+
+GUEST_ROOT = pathlib.Path(__file__).resolve().parents[2] / "priv" / "python"
+sys.path.insert(0, str(GUEST_ROOT))
+SPEC = importlib.util.find_spec("snakebridge_guest")
+if SPEC is not None:
+    from snakebridge_guest import Guest, GuestError, Handle, Extension, Bytes, validate
+
+
+class Fixture:
+    events = []
+
+    @staticmethod
+    def echo(value="omitted", **kwargs):
+        return [value, kwargs]
+
+    @staticmethod
+    def new_object():
+        return Fixture()
+
+    def add(self, value):
+        return value + 1
+
+    @staticmethod
+    def static_self(self):
+        return self
+
+    @staticmethod
+    def explode():
+        raise ValueError("fixture failure")
+
+
+class GuestTests(unittest.TestCase):
+    def setUp(self):
+        self.assertIsNotNone(SPEC, "the semantic guest implementation is absent")
+        self.guest = Guest("worker-1", "incarnation-1", capacity=4)
+        self.scope = {
+            "authority_id": "authority-1", "authority_epoch": "epoch-1",
+            "worker_id": "worker-1", "incarnation_id": "incarnation-1",
+            "id": "scope-1", "owner_id": "owner-1", "generation": 0, "pool": None,
+        }
+        self.guest.open_scope(self.scope)
+
+    def operation(self, name, args=None, kwargs=None, **descriptor):
+        payload = {"module": __name__, "path": ["Fixture", name],
+                   "args": args or [], "kwargs": kwargs or {}}
+        payload.update(descriptor)
+        return {"namespace": "snakebridge.python/1", "name": "call", "payload": payload}
+
+    def invoke(self, operation, scope=None):
+        return self.guest.invoke(scope or self.scope, operation)
+
+    def test_none_and_omission_are_distinct(self):
+        self.assertEqual(self.invoke(self.operation("echo")), ["omitted", {}])
+        self.assertEqual(self.invoke(self.operation("echo", [None], {"timeout": 4})),
+                         [None, {"timeout": 4}])
+
+    def test_static_parameter_named_self_is_not_removed(self):
+        self.assertEqual(self.invoke(self.operation("static_self", [17])), 17)
+
+    def test_handle_use_and_stale_incarnation_rejection(self):
+        handle = self.invoke(self.operation("new_object"))
+        self.assertIsInstance(handle, Handle)
+        operation = {"namespace": "snakebridge.python/1", "name": "method",
+                     "payload": {"receiver": handle, "path": ["add"], "args": [4], "kwargs": {}}}
+        self.assertEqual(self.invoke(operation), 5)
+        stale = dataclasses.replace(handle, incarnation_id="incarnation-old")
+        operation["payload"]["receiver"] = stale
+        with self.assertRaisesRegex(GuestError, "stale_handle"):
+            self.invoke(operation)
+
+    def test_resource_capacity_rollback_preserves_existing_handle(self):
+        first = self.guest.encode(self.scope, object())
+        with self.assertRaisesRegex(GuestError, "resource_limit"):
+            self.guest.encode(self.scope, [object(), object(), object(), object()])
+        self.assertEqual(self.guest.resource_count, 1)
+        self.assertIsNotNone(self.guest.decode(self.scope, first))
+
+    def test_nested_invalid_handle_is_rejected_before_hash_side_effect(self):
+        class HashEffect:
+            def __hash__(self):
+                Fixture.events.append("hash")
+                return 1
+        valid = self.guest.encode(self.scope, HashEffect())
+        stale = dataclasses.replace(valid, id="missing")
+        value = Extension("python", "dict", [[valid, 1], [stale, 2]])
+        Fixture.events.clear()
+        with self.assertRaisesRegex(GuestError, "stale_handle"):
+            self.guest.decode(self.scope, value)
+        self.assertEqual(Fixture.events, [])
+
+    def test_scope_close_is_exact_and_exhausted_iterators_leave_table(self):
+        nested = dict(self.scope, id="scope-1:child")
+        self.guest.open_scope(nested)
+        self.guest.encode(nested, object())
+        cursor = self.guest.encode(self.scope, iter([3]))
+        self.assertEqual(self.guest.next(self.scope, cursor), {"state": "item", "value": 3})
+        self.assertEqual(self.guest.next(self.scope, cursor), {"state": "done", "value": None})
+        self.assertEqual(self.guest.resource_count, 1)
+        self.guest.close_scope(self.scope)
+        self.assertEqual(self.guest.resource_count, 1)
+
+    def test_scope_owner_and_generation_cannot_be_replaced(self):
+        with self.assertRaisesRegex(GuestError, "scope_conflict"):
+            self.guest.open_scope(dict(self.scope, owner_id="intruder"))
+        with self.assertRaisesRegex(GuestError, "stale_scope"):
+            self.guest.encode(dict(self.scope, generation=1), object())
+
+    def test_completed_python_exception_keeps_request_and_trace_identity(self):
+        request = {
+            "request_id": "request-1", "attempt_id": "attempt-1", "budget_ms": 1000,
+            "scope": self.scope,
+            "trace": {"trace_id": "trace-1", "span_id": "span-1", "parent_span_id": None,
+                      "metadata": {"correlation_id": "correlation-1"}},
+            "operation": self.operation("explode"),
+        }
+        outcome = self.guest.execute(request)
+        self.assertEqual(outcome["status"], "completed")
+        self.assertEqual(outcome["error"]["code"], "python_exception")
+        self.assertEqual(outcome["request_id"], "request-1")
+        self.assertEqual(outcome["trace"], request["trace"])
+        self.assertEqual(outcome["attempt_id"], "attempt-1")
+
+    def test_bytes_tuple_and_reserved_map_keys_are_data(self):
+        encoded = self.guest.encode(self.scope, (b"\x00\xff", {"type": "handle", "route": 3}))
+        self.assertIsInstance(encoded, Extension)
+        self.assertEqual(self.guest.decode(self.scope, encoded),
+                         (b"\x00\xff", {"type": "handle", "route": 3}))
+
+    def test_session_close_reclaims_all_scopes_before_another_client_can_own_them(self):
+        self.guest.encode(self.scope, object())
+        self.assertTrue(callable(getattr(self.guest, "close_all", None)),
+                        "session cleanup must be an explicit guest operation")
+        self.guest.close_all()
+        self.assertEqual(self.guest.resource_count, 0)
+        with self.assertRaisesRegex(GuestError, "stale_scope"):
+            self.guest.encode(self.scope, object())
+
+    def test_owner_down_cleanup_accepts_reason_and_keeps_original_trace(self):
+        self.guest.encode(self.scope, object())
+        request = {
+            "request_id": "cleanup-1", "attempt_id": "cleanup-attempt-1", "budget_ms": 1000,
+            "scope": self.scope,
+            "trace": {"trace_id": "opening-trace", "span_id": "opening-span",
+                      "parent_span_id": None, "metadata": {"correlation_id": "scope-origin"}},
+            "operation": {"namespace": "snakepit.resource", "name": "close_scope",
+                          "payload": {"scope": self.scope, "reason": "owner_down"}},
+        }
+        outcome = self.guest.execute(request)
+        self.assertEqual(outcome["status"], "completed")
+        self.assertIsNone(outcome["error"])
+        self.assertEqual(outcome["trace"], request["trace"])
+        self.assertEqual(self.guest.resource_count, 0)
+
+    def test_value_budget_counts_all_scalar_bytes_and_map_keys(self):
+        with self.assertRaisesRegex(GuestError, "value_limit"):
+            validate(["1234", "5678"], max_bytes=7)
+        with self.assertRaisesRegex(GuestError, "value_limit"):
+            validate({"key": 1}, max_items=2)
+
+    def test_complete_reply_failure_does_not_publish_new_handles(self):
+        request = {
+            "request_id": "request-finalize", "attempt_id": "attempt-finalize", "budget_ms": 1000,
+            "scope": self.scope,
+            "trace": {"trace_id": "trace-1", "span_id": "span-1", "parent_span_id": None, "metadata": {}},
+            "operation": self.operation("new_object"),
+        }
+        def finalize(outcome):
+            if outcome["error"] is None:
+                raise ValueError("complete frame too large")
+        outcome = self.guest.execute(request, finalize=finalize)
+        self.assertEqual(outcome["status"], "completed")
+        self.assertEqual(outcome["error"]["code"], "reply_encoding_failed")
+        self.assertEqual(self.guest.resource_count, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

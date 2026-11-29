@@ -1,0 +1,5 @@
+# Candidate versions from the official 2026-11-29 release metadata.
+# Resolution and live execution are qualification gates, not claims made by
+# the authoring environment, which has neither package installed.
+grpcio==1.85.4
+protobuf==7.36.2

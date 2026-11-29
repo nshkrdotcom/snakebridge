@@ -1,0 +1,454 @@
+"""Serial Python semantics and resource authority for one guest incarnation.
+
+The channel authenticates a client session and supplies scope identity from the
+host authority. This adapter fences it again at the actual Python object table.
+It never kills processes, retries calls, reconnects, schedules a pool, or claims
+that cancellation stopped arbitrary Python. The serial lock is enforced here
+so other clients cannot bypass an Elixir endpoint's concurrency assumptions.
+"""
+from collections.abc import Iterator
+from contextvars import ContextVar
+from copy import deepcopy
+from dataclasses import dataclass, field
+from importlib import import_module
+import math
+import threading
+from uuid import uuid4
+
+from .values import Bytes, Extension, Handle, GuestError, identifier, validate
+
+_TRACE = ContextVar("snakebridge_trace", default=None)
+_SCOPE_FIELDS = ("authority_id", "authority_epoch", "worker_id", "incarnation_id",
+                 "id", "owner_id", "generation")
+
+
+def current_trace():
+    """Return the current invocation's causal context; it grants no authority."""
+    value = _TRACE.get()
+    if value is None:
+        return None
+    return deepcopy(value)
+
+
+@dataclass
+class _Transaction:
+    pending: dict = field(default_factory=dict)
+    aliases: dict = field(default_factory=dict)
+    active: set = field(default_factory=set)
+    remaining: int = 10_000
+
+    def visit(self, depth):
+        self.remaining -= 1
+        if depth > 32 or self.remaining < 0:
+            raise GuestError("value_limit")
+
+
+class Guest:
+    capabilities = {
+        "language": "python", "semantics": "snakebridge.python/1", "serial": True,
+        "scopes": True, "handles": True, "pull_iterators": True,
+        "callbacks": False, "push_streams": False, "durable_jobs": False,
+        "replay": False, "resume": False,
+    }
+
+    def __init__(self, worker_id, incarnation_id, *, capacity=1024, scope_capacity=4096):
+        if not identifier(worker_id) or not identifier(incarnation_id):
+            raise GuestError("invalid_worker_identity")
+        if type(capacity) is not int or capacity < 1 or type(scope_capacity) is not int or scope_capacity < 1:
+            raise GuestError("invalid_capacity")
+        self.worker_id = worker_id
+        self.incarnation_id = incarnation_id
+        self.capacity = capacity
+        self.scope_capacity = scope_capacity
+        self._scopes = {}
+        self._objects = {}
+        self._serial = threading.RLock()
+
+    @property
+    def resource_count(self):
+        with self._serial:
+            return len(self._objects)
+
+    def _scope_key(self, scope):
+        self._validate_scope(scope)
+        return scope["authority_id"], scope["authority_epoch"], scope["id"]
+
+    def _validate_scope(self, scope):
+        if type(scope) is not dict or not all(name in scope for name in _SCOPE_FIELDS):
+            raise GuestError("invalid_scope")
+        if not all(identifier(scope[name]) for name in _SCOPE_FIELDS if name != "generation"):
+            raise GuestError("invalid_scope")
+        if type(scope["generation"]) is not int or scope["generation"] < 0:
+            raise GuestError("invalid_scope")
+        if scope["worker_id"] != self.worker_id or scope["incarnation_id"] != self.incarnation_id:
+            raise GuestError("stale_scope")
+
+    def _scope(self, scope):
+        if scope is None:
+            return None
+        key = self._scope_key(scope)
+        known = self._scopes.get(key)
+        if known is None or any(known[name] != scope[name] for name in _SCOPE_FIELDS):
+            raise GuestError("stale_scope")
+        return key
+
+    def open_scope(self, scope):
+        with self._serial:
+            key = self._scope_key(scope)
+            known = self._scopes.get(key)
+            if known is not None:
+                if any(known[name] != scope[name] for name in _SCOPE_FIELDS):
+                    raise GuestError("scope_conflict")
+                return None
+            if len(self._scopes) >= self.scope_capacity:
+                raise GuestError("scope_limit")
+            self._scopes[key] = dict(scope)
+            return None
+
+    def close_scope(self, scope):
+        with self._serial:
+            key = self._scope_key(scope)
+            if key not in self._scopes:
+                return None
+            self._scope(scope)
+            for object_key, (kind, _obj) in list(self._objects.items()):
+                if object_key[:3] == key:
+                    self.release(scope, self._handle(scope, object_key[3], kind))
+            # A finalizer exception retains the scope and remaining obligations.
+            del self._scopes[key]
+            return None
+
+    def close_all(self):
+        """End one authenticated client session after its execution is quiescent.
+
+        A finalizer failure propagates and retains unfinished obligations. The
+        channel must quarantine that session, not admit a replacement owner.
+        """
+        with self._serial:
+            for scope in list(self._scopes.values()):
+                self.close_scope(scope)
+            return None
+
+    def _handle(self, scope, resource_id, kind):
+        return Handle(scope["authority_id"], scope["authority_epoch"], self.worker_id,
+                      self.incarnation_id, scope["id"], scope["generation"],
+                      scope["owner_id"], resource_id, kind)
+
+    def _entry(self, scope, handle):
+        key = self._scope(scope)
+        if key is None or type(handle) is not Handle:
+            raise GuestError("scope_required")
+        expected = self._handle(scope, handle.id, handle.kind)
+        if handle != expected:
+            raise GuestError("stale_handle")
+        entry = self._objects.get((*key, handle.id))
+        if entry is None or entry[0] != handle.kind:
+            raise GuestError("stale_handle")
+        return entry[1]
+
+    def _preflight(self, scope, value):
+        validate(value)
+        self._scope(scope)
+        pending = [value]
+        while pending:
+            node = pending.pop()
+            if type(node) is Handle:
+                self._entry(scope, node)
+            elif type(node) is Extension:
+                pending.append(node.value)
+            elif type(node) is list:
+                pending.extend(node)
+            elif type(node) is dict:
+                pending.extend(node.values())
+
+    def encode(self, scope, value):
+        with self._serial:
+            self._scope(scope)
+            transaction = _Transaction()
+            output = self._encode(scope, value, transaction, 0)
+            validate(output)
+            self._objects.update(transaction.pending)
+            return output
+
+    def _reference(self, scope, value, transaction):
+        key = self._scope(scope)
+        if key is None:
+            raise GuestError("scope_required")
+        known = transaction.aliases.get(id(value))
+        if known is not None:
+            return known
+        kind = "iterator" if isinstance(value, Iterator) else "object"
+        if kind == "iterator":
+            for stored_key, (stored_kind, stored_value) in self._objects.items():
+                if stored_kind == "iterator" and stored_value is value:
+                    if stored_key[:3] != key:
+                        raise GuestError("cursor_owned")
+                    handle = self._handle(scope, stored_key[3], kind)
+                    transaction.aliases[id(value)] = handle
+                    return handle
+        if len(self._objects) + len(transaction.pending) >= self.capacity:
+            raise GuestError("resource_limit")
+        token = uuid4().hex
+        handle = self._handle(scope, token, kind)
+        transaction.pending[(*key, token)] = (kind, value)
+        transaction.aliases[id(value)] = handle
+        return handle
+
+    def _encode(self, scope, value, transaction, depth):
+        transaction.visit(depth)
+        if value is None or type(value) in (bool, int, str):
+            return value
+        if type(value) is bytes:
+            return Bytes(value)
+        if type(value) is float:
+            if math.isfinite(value):
+                return value
+            name = "nan" if math.isnan(value) else ("infinity" if value > 0 else "negative_infinity")
+            return Extension("python", "float", name)
+        if type(value) not in (dict, list, tuple, set, frozenset):
+            return self._reference(scope, value, transaction)
+        if len(value) > transaction.remaining:
+            raise GuestError("value_limit")
+        if id(value) in transaction.active:
+            raise GuestError("cyclic_value")
+        transaction.active.add(id(value))
+        try:
+            def child(item):
+                return self._encode(scope, item, transaction, depth + 1)
+            if type(value) is dict:
+                if all(type(key) is str for key in value):
+                    return {key: child(item) for key, item in value.items()}
+                return Extension("python", "dict", [[child(key), child(item)] for key, item in value.items()])
+            items = [child(item) for item in value]
+            if type(value) is list:
+                return items
+            return Extension("python", type(value).__name__, items)
+        finally:
+            transaction.active.remove(id(value))
+
+    def decode(self, scope, value):
+        with self._serial:
+            self._preflight(scope, value)
+            return self._decode(scope, value)
+
+    def _decode(self, scope, value):
+        if type(value) is Handle:
+            return self._entry(scope, value)
+        if type(value) is Bytes:
+            return value.data
+        if type(value) is Extension:
+            if value.namespace != "python":
+                raise GuestError("unsupported_extension")
+            if value.name == "float":
+                allowed = {"nan": math.nan, "infinity": math.inf, "negative_infinity": -math.inf}
+                if type(value.value) is not str or value.value not in allowed:
+                    raise GuestError("invalid_float")
+                return allowed[value.value]
+            if type(value.value) is not list:
+                raise GuestError("invalid_container")
+            if value.name == "dict":
+                output = {}
+                for pair in value.value:
+                    if type(pair) is not list or len(pair) != 2:
+                        raise GuestError("invalid_pair")
+                    key, item = self._decode(scope, pair[0]), self._decode(scope, pair[1])
+                    if key in output:
+                        raise GuestError("duplicate_key")
+                    output[key] = item
+                return output
+            container = {"tuple": tuple, "set": set, "frozenset": frozenset}.get(value.name)
+            if container is None:
+                raise GuestError("unsupported_extension")
+            return container(self._decode(scope, item) for item in value.value)
+        if type(value) is list:
+            return [self._decode(scope, item) for item in value]
+        if type(value) is dict:
+            return {key: self._decode(scope, item) for key, item in value.items()}
+        return value
+
+    def release(self, scope, handle):
+        with self._serial:
+            key = self._scope(scope)
+            if type(handle) is not Handle or handle != self._handle(scope, handle.id, handle.kind):
+                raise GuestError("stale_handle")
+            object_key = (*key, handle.id)
+            entry = self._objects.get(object_key)
+            if entry is None:
+                return None
+            if entry[0] != handle.kind:
+                raise GuestError("stale_handle")
+            if handle.kind == "iterator":
+                finalizer = getattr(entry[1], "close", None)
+                if finalizer is not None:
+                    finalizer()
+            del self._objects[object_key]
+            return None
+
+    def next(self, scope, handle):
+        operation = {"namespace": "snakebridge.python/1", "name": "next",
+                     "payload": {"receiver": handle, "args": [], "kwargs": {}}}
+        return self.invoke(scope, operation)
+
+    def _prepare(self, scope, operation):
+        if type(operation) is not dict or operation.get("namespace") != "snakebridge.python/1":
+            raise GuestError("unsupported_operation")
+        name, payload = operation.get("name"), operation.get("payload")
+        if type(payload) is not dict:
+            raise GuestError("invalid_payload")
+        args, kwargs = payload.get("args"), payload.get("kwargs")
+        if type(args) is not list or type(kwargs) is not dict or not all(type(k) is str for k in kwargs):
+            raise GuestError("invalid_arguments")
+        if name in ("next", "close_cursor"):
+            if set(payload) != {"receiver", "args", "kwargs"} or args or kwargs:
+                raise GuestError("invalid_cursor_operation")
+            handle = payload["receiver"]
+            if type(handle) is not Handle or handle.kind != "iterator":
+                raise GuestError("invalid_cursor")
+        else:
+            if name in ("call", "construct", "class_method", "static_method", "get"):
+                expected = {"module", "path", "args", "kwargs"}
+                if not identifier(payload.get("module"), 1024):
+                    raise GuestError("invalid_module")
+            elif name in ("method", "attr", "set_attr"):
+                expected = {"receiver", "path", "args", "kwargs"}
+                if type(payload.get("receiver")) is not Handle:
+                    raise GuestError("invalid_receiver")
+            else:
+                raise GuestError("unsupported_operation")
+            if set(payload) != expected:
+                raise GuestError("invalid_payload")
+            path = payload.get("path")
+            if type(path) is not list or not 1 <= len(path) <= 32 or not all(identifier(p, 1024) for p in path):
+                raise GuestError("invalid_path")
+            if name in ("get", "attr") and (args or kwargs):
+                raise GuestError("unexpected_arguments")
+            if name == "set_attr" and (len(args) != 1 or kwargs):
+                raise GuestError("unexpected_arguments")
+        self._preflight(scope, payload)
+
+    def _dispatch(self, scope, operation, transaction):
+        name, payload = operation["name"], operation["payload"]
+        if name == "close_cursor":
+            return self.release(scope, payload["receiver"])
+        if name == "next":
+            handle = payload["receiver"]
+            try:
+                raw = next(self._entry(scope, handle))
+            except StopIteration:
+                self.release(scope, handle)
+                return {"state": "done", "value": None}
+            except Exception:
+                self.release(scope, handle)
+                raise
+            return self._encode(scope, {"state": "item", "value": raw}, transaction, 0)
+        # Decode only after every nested handle is checked. Building a dict/set
+        # may call arbitrary user __hash__ or __eq__ methods.
+        args = self._decode(scope, payload["args"])
+        kwargs = self._decode(scope, payload["kwargs"])
+        subject = (self._entry(scope, payload["receiver"]) if "receiver" in payload
+                   else import_module(payload["module"]))
+        for segment in payload["path"][:-1]:
+            subject = getattr(subject, segment)
+        member = payload["path"][-1]
+        if name == "set_attr":
+            setattr(subject, member, args[0])
+            return None
+        value = getattr(subject, member)
+        if name not in ("get", "attr"):
+            value = value(*args, **kwargs)
+        return self._encode(scope, value, transaction, 0)
+
+    def invoke(self, scope, operation):
+        """In-process semantic entry point; transports use execute for outcomes."""
+        with self._serial:
+            self._prepare(scope, operation)
+            transaction = _Transaction()
+            result = self._dispatch(scope, operation, transaction)
+            validate(result)
+            self._objects.update(transaction.pending)
+            return result
+
+    def _resource(self, operation):
+        payload, name = operation.get("payload"), operation.get("name")
+        if type(payload) is not dict or type(payload.get("scope")) is not dict:
+            raise GuestError("invalid_resource_operation")
+        scope = payload["scope"]
+        if name == "open_scope" and set(payload) == {"scope"}:
+            return self.open_scope(scope)
+        if name == "close_scope" and set(payload) in ({"scope"}, {"scope", "reason"}):
+            if "reason" in payload and not identifier(payload["reason"]):
+                raise GuestError("invalid_resource_operation")
+            return self.close_scope(scope)
+        if name == "release" and set(payload) == {"scope", "handles"} and type(payload["handles"]) is list:
+            handles = []
+            for raw in payload["handles"]:
+                try:
+                    handle = raw if type(raw) is Handle else Handle(**raw)
+                except (TypeError, ValueError):
+                    raise GuestError("invalid_handle") from None
+                validate(handle)
+                if handle != self._handle(scope, handle.id, handle.kind):
+                    raise GuestError("stale_handle")
+                handles.append(handle)
+            for handle in handles:
+                self.release(scope, handle)
+            return None
+        raise GuestError("unsupported_operation")
+
+    def execute(self, request, finalize=None):
+        """Settle a decoded request once and publish new handles transactionally.
+
+        ``finalize(outcome)`` must encode and bound the complete response frame.
+        It is called before pending resource handles commit. It must not send:
+        sending occurs after this method returns, so a send failure cannot be
+        mistaken for evidence that the peer never received a response.
+        """
+        with self._serial:
+            outcome = {"status": "rejected", "request_id": request.get("request_id"),
+                       "attempt_id": request.get("attempt_id"), "trace": request.get("trace"),
+                       "value": None, "error": None,
+                       "worker": {"worker_id": self.worker_id, "incarnation_id": self.incarnation_id}}
+            transaction = _Transaction()
+            token = _TRACE.set(request.get("trace"))
+            started = False
+            encoding = False
+            try:
+                if not identifier(request.get("request_id")) or not identifier(request.get("attempt_id")):
+                    raise GuestError("invalid_request")
+                if type(request.get("budget_ms")) is not int or not 0 < request["budget_ms"] <= 86_400_000:
+                    raise GuestError("deadline_expired")
+                trace = request.get("trace")
+                if type(trace) is not dict or not identifier(trace.get("trace_id")) or not identifier(trace.get("span_id")):
+                    raise GuestError("invalid_trace")
+                operation = request.get("operation")
+                if type(operation) is not dict:
+                    raise GuestError("invalid_operation")
+                scope = request.get("scope")
+                if operation.get("namespace") == "snakepit.resource":
+                    started = True
+                    result = self._resource(operation)
+                else:
+                    self._prepare(scope, operation)
+                    started = True
+                    result = self._dispatch(scope, operation, transaction)
+                validate(result)
+                outcome.update(status="completed", value=result)
+                if finalize is not None:
+                    encoding = True
+                    finalize(outcome)
+                self._objects.update(transaction.pending)
+            except Exception as error:
+                code = error.code if isinstance(error, GuestError) else (
+                    "reply_encoding_failed" if encoding else "python_exception")
+                try:
+                    message = str(error).encode("utf-8", "replace")[:2048].decode("utf-8", "ignore")
+                except Exception:
+                    message = type(error).__name__
+                outcome.update(status="completed" if started else "rejected", value=None,
+                               error={"code": code, "message": message,
+                                      "details": {"exception_type": type(error).__name__}})
+                if finalize is not None:
+                    finalize(outcome)
+            finally:
+                _TRACE.reset(token)
+            return outcome

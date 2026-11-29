@@ -1,0 +1,166 @@
+defmodule SnakeBridge.Runtime do
+  @moduledoc """
+  Generated and dynamic calls meet at `invoke/4`. Python lowering is local;
+  selection, admission and resource authority belong to the injected executor.
+  Calls are attempted once. A lost executor after possible dispatch is unknown.
+  Neither a reconnect nor a transport exception authorizes replay.
+
+  This component starts no OTP processes. Random request/attempt identities are
+  allocated here at the calling edge, outside the pure Snakepit execution core.
+  """
+  alias SnakeBridge.{Context, Python}
+  alias Snakepit.Core.{Contract, Error, Handle, Operation, Outcome, Request, Scope, Target, Trace, Value}
+  alias Snakepit.Core.Value.Extension
+
+  def invoke(context, descriptor, args, kwargs) do
+    submit(context, Python.lower(descriptor, args, kwargs))
+  end
+
+  def next(context, handle), do: submit(context, Python.cursor_operation(:next, handle))
+  def close_cursor(context, handle), do: submit(context, Python.cursor_operation(:close_cursor, handle))
+
+  def open_scope(%Context{} = context, owner_id) do
+    request = %{resource_request(context, :open_scope, %{}) | scope: nil}
+    with :ok <- Target.validate(context.target),
+         :ok <- Request.validate(request),
+         true <- Contract.id?(owner_id) do
+      case capture(fn -> context.executor.open_scope(context.target, owner_id, resource_options(request)) end) do
+        {:ok, result} -> scope_result(request, context.target, owner_id, result)
+        {:error, reason} -> scope_unknown(request, reason)
+      end
+    else
+      {:error, error} -> scope_error(request, error)
+      false -> scope_error(request, Error.new(:invalid_owner))
+    end
+  end
+  def open_scope(context, _) do
+    scope_error(resource_request(context, :open_scope, %{}), Error.new(:invalid_context))
+  end
+
+  def close_scope(%Context{scope: %Scope{} = scope} = context) do
+    resource(context, :close_scope, [scope], %{"scope" => Scope.to_map(scope)})
+  end
+  def close_scope(context), do: rejection(context, Error.new(:scope_required))
+
+  def release(%Context{scope: %Scope{} = scope} = context, %Handle{} = handle) do
+    with :ok <- Handle.validate(handle), true <- Handle.valid_for?(handle, scope) do
+      resource(context, :release, [scope, [handle]],
+        %{"scope" => Scope.to_map(scope), "handles" => [Handle.to_map(handle)]})
+    else
+      {:error, error} -> rejection(context, error)
+      false -> rejection(context, Error.new(:stale_handle))
+    end
+  end
+  def release(context, _), do: rejection(context, Error.new(:scope_required))
+
+  defp submit(%Context{} = context, {:ok, %Operation{} = operation}) do
+    request = request(context, operation)
+
+    with :ok <- Request.validate(request),
+         :ok <- handles(operation.payload, context.scope) do
+      settle(request, fn -> context.executor.invoke(context.target, request, caller: self()) end)
+    else
+      {:error, error} -> Outcome.rejected(request, error)
+    end
+  end
+  defp submit(context, {:error, %Error{} = error}), do: rejection(context, error)
+  defp submit(context, _), do: rejection(context, Error.new(:invalid_context))
+
+  defp resource(context, action, arguments, payload) do
+    request = resource_request(context, action, payload)
+    with :ok <- Target.validate(context.target), :ok <- Request.validate(request) do
+      settle(request, fn ->
+        apply(context.executor, action, [context.target | arguments] ++ [resource_options(request)])
+      end)
+    else
+      {:error, error} -> Outcome.rejected(request, error)
+    end
+  end
+
+  defp resource_request(context, action, payload),
+    do: request(context, %Operation{namespace: "snakepit.resource", name: Atom.to_string(action), payload: payload})
+
+  defp resource_options(request), do: [caller: self(), request_id: request.request_id,
+    attempt_id: request.attempt_id, trace: request.trace, budget_ms: request.budget_ms]
+
+  defp settle(request, call) do
+    case capture(call) do
+      {:ok, outcome} ->
+        if Outcome.valid_for?(outcome, request), do: outcome,
+          else: Outcome.unknown(request, Error.new(:invalid_settlement))
+      {:error, reason} -> Outcome.unknown(request, Error.new(reason))
+    end
+  end
+
+  defp capture(call) do
+    {:ok, call.()}
+  rescue
+    _exception -> {:error, :executor_failed}
+  catch
+    :exit, _reason -> {:error, :executor_lost}
+    :throw, _reason -> {:error, :executor_failed}
+  end
+
+  defp scope_result(request, target, owner_id, {:ok, %Scope{} = scope}) do
+    target_matches = case target.selector do
+      {:worker, worker_id} -> scope.authority_id == target.authority_id and scope.worker_id == worker_id
+      _ -> true
+    end
+    if Scope.validate(scope) == :ok and scope.owner_id == owner_id and target_matches,
+      do: {:ok, scope}, else: scope_unknown(request, :invalid_scope)
+  end
+  defp scope_result(request, _target, _owner, {:error, %Error{} = error}) do
+    if Outcome.validate(Outcome.failed(request, error)) == :ok,
+      do: scope_error(request, error), else: scope_unknown(request, :invalid_settlement)
+  end
+  defp scope_result(request, _target, _owner, _), do: scope_unknown(request, :invalid_settlement)
+
+  defp scope_unknown(request, reason), do: scope_error(request,
+    Error.new(:scope_open_unknown, "Scope creation may have completed; no validated scope was observed",
+      %{"cause" => Atom.to_string(reason)}))
+
+  defp scope_error(request, error) do
+    correlation = %{"request_id" => request.request_id, "attempt_id" => request.attempt_id,
+      "trace_id" => if(Contract.id?(request.trace.trace_id), do: request.trace.trace_id, else: nil)}
+    details = if is_map(error.details) and not is_struct(error.details),
+      do: Map.merge(error.details, correlation), else: Map.put(correlation, "executor_details", error.details)
+    # Correlation must remain available even if adding it would exceed the
+    # portable value budget of an otherwise valid executor error.
+    details = if Value.validate(details) == :ok, do: details, else: Map.put(correlation, "details_omitted", true)
+    {:error, %{error | details: details}}
+  end
+
+  defp rejection(context, error) do
+    operation = %Operation{namespace: "snakebridge.python/1", name: "invalid", payload: nil}
+    Outcome.rejected(request(context, operation), error)
+  end
+
+  defp request(context, operation) do
+    %Request{request_id: identifier(), attempt_id: identifier(), operation: operation,
+             budget_ms: if(is_struct(context, Context), do: context.budget_ms, else: 1),
+             scope: if(is_struct(context, Context), do: context.scope, else: nil),
+             trace: trace(context)}
+  end
+
+  defp trace(%Context{trace: %Trace{} = trace}), do: trace
+  defp trace(_), do: %Trace{trace_id: identifier(), span_id: :crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}
+  defp identifier, do: :crypto.strong_rand_bytes(16) |> Base.encode16(case: :lower)
+
+  defp handles(%Handle{} = handle, %Scope{} = scope) do
+    if Handle.valid_for?(handle, scope), do: :ok, else: {:error, Error.new(:stale_handle)}
+  end
+  defp handles(%Handle{}, _), do: {:error, Error.new(:scope_required)}
+  defp handles(%Extension{value: value}, scope), do: handles(value, scope)
+  defp handles(value, scope) when is_list(value), do: all(value, scope)
+  defp handles(value, scope) when is_map(value) and not is_struct(value), do: all(Map.values(value), scope)
+  defp handles(_, _), do: :ok
+
+  defp all(values, scope) do
+    Enum.reduce_while(values, :ok, fn value, :ok ->
+      case handles(value, scope) do
+        :ok -> {:cont, :ok}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+end

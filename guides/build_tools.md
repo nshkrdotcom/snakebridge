@@ -1,0 +1,67 @@
+# Explicit observation and generation tools
+
+These commands run from `apps/snakebridge` in a source checkout, or the installed flat product root. The observer is an explicit effect shell around the [pure compiler](binding_compiler.md). It starts no runtime topology.
+
+## Explicit build workflow
+
+Ordinary `mix compile` compiles existing Elixir source only. There is no custom
+compiler hook. Runtime observation is an explicit subprocess operation:
+
+```sh
+PYTHONPATH=priv/python python3 -m snakebridge_observe \
+  --module math --symbol sqrt --format etf --output observations.etf
+```
+
+The observer imports only the selected module and looks up selected paths. It
+does not recursively discover packages. Import execution is isolated and bounded
+by time and combined stdout/stderr limits. The included runner requires POSIX
+process groups and `waitid`/`WNOWAIT`; it is not a security sandbox. It does not
+evaluate forward annotations or stringify opaque defaults. Runtime signatures,
+descriptor binding, explicit `None`, unknown shapes and raw docs survive into
+the observation. Stub acquisition remains an additional explicit observation
+tool; the pure compiler already retains supplied alternatives and provenance.
+
+The observation root includes `snakebridge.environment/1` evidence: Python
+version and implementation, implementation cache tag, platform and SOABI,
+observer version/content digest, and selected or already loaded defining
+module content digests. Paths are used locally to select bytes and are never
+portable identities. Files are read only inside the bounded observer child,
+at most 16 MiB each and 64 MiB in total; missing, changing, unreadable, symlinked,
+built-in and larger origins have an explicit unknown digest. No additional
+modules or distributions are searched to fill those gaps.
+
+Supply `--manifest-sha256 HEX_DIGEST` to record a reviewed lock or environment
+manifest identity. The observer treats it as operator evidence; it does not
+install packages or verify the claimed manifest. Stub acquisition remains
+`not_observed`. These fields document the observed environment and do not prove
+that a later runtime matches it. Operators pin and qualify that environment.
+
+Write a JSON selection such as:
+
+```json
+[{"module":"Example.Math","name":"sqrt","identity":["math","sqrt"]}]
+```
+
+Convert it without executing Elixir and generate a new output directory:
+
+```sh
+PYTHONPATH=priv/python python3 -m snakebridge_observe.etf selection.json selection.etf
+mix snakebridge.generate observations.etf selection.etf generated_math
+mix snakebridge.check generated_math observations.etf selection.etf
+```
+
+The build shell decodes bounded uncompressed ETF with `:safe`, validates it and
+writes only a new destination. The manifest is committed last. A failed writer
+leaves a directory that verification rejects; it cannot replace a previously
+selected generation. Existing destinations are never overwritten. There is no
+implicit current pointer, stale-file cleanup or stale lock recovery problem.
+Configure an ordinary consumer's `elixirc_paths` to include one verified,
+immutable generation. Switching generations is an explicit build choice.
+
+The manifest retains environment evidence and hashes the entire observation,
+including that evidence, plus the selection. The three-argument check compares
+these supplied inputs with the recorded hashes, so changed environment evidence
+invalidates the generation context even when the emitted source would be the
+same. `mix snakebridge.check generated_math` checks stored file integrity only;
+it does not reobserve Python or attest runtime compatibility.
+

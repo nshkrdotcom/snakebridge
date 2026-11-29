@@ -1,0 +1,47 @@
+# Offline binding compiler
+
+The compiler's public pipeline is `normalize → plan → emit`, with `verify_exports` comparing the plan against supplied observations. All four are pure functions. File decoding, Python observation, BEAM compilation and publication live outside this Mix project.
+
+## The semantic model
+
+| Concern | Required distinction in the model |
+|---|---|
+| Lookup identity | Public module/path versus the object's origin or alias |
+| Availability | Observed, qualified stub-only, missing/failed observation |
+| Callable kind | Function, class construction, bound instance method, class/static method, attribute |
+| Shape | Unknown signature versus a known empty parameter list |
+| Alternatives | Separate overloads; never synthesize one impossible combined signature |
+| Parameter binding | Positional-only, positional/keyword, variadic, keyword-only, variadic keyword |
+| Defaults | Missing, present-but-unknown, or recorded literal; literal `nil` is distinct |
+| Types | Unknown/scalars, sequences, maps, unions, callables, opaque/Python identities |
+| Evidence | Separate shape and annotation provenance; raw documentation and symbol provenance |
+| Effects/resources/activity | Recorded facts or explicit unknown; no fabricated purity or resource precision |
+| Plan | Exact selected modules, names, paths, descriptors, arities and exports |
+
+These structs and bounded validation rules are in `snakebridge_compiler`. The language-specific observer must describe the callable **after actual descriptor binding**. It must not drop a parameter by spelling, treat `None` as missing, replace unknown shape with arity zero, or reduce class calling to `__init__` alone.
+
+A single Plan owns output naming, collision detection and export verification. Emitted documentation is a properly escaped literal. Tests compile emitted source to a real BEAM file before inspecting its Docs chunk; a transient in-memory binary is not treated as evidence that a Docs chunk was retained.
+
+## Explicit selection
+
+Observation does not imply selection. A user supplies the exact public symbols and desired Elixir names. Duplicate identities, invalid names, duplicate exports and output-path collisions are errors. Imported aliases retain the actual public Python lookup route; an origin name must not silently change what the generated call imports.
+
+The base generated ABI preserves all positional/keyword information. Functions/static/class/constructor operations use `/3`; instance operations use `/4` with an explicit receiver. The compiler does not load the runtime to decide what to emit, does not scan Elixir source for accidental call-site coverage, and does not execute recorded defaults.
+
+## Observation is a separate effect
+
+The explicit observer imports only selected modules/paths in a bounded subprocess. It preserves raw documentation, `None`, runtime descriptor binding and unknown signatures. It does not install dependencies, mutate process-wide integer limits, evaluate forward annotations, or stringify arbitrary opaque defaults as stable metadata.
+
+Observed Python/ABI/module evidence and any supplied environment identity belong to the observation record and generation manifest. Unknown evidence remains unknown. A build fingerprint is evidence about recorded inputs; it is not a claim that every transitive package or behavior was fully proven equivalent. The deployment owns its Python environment/lock/container and must select a compatible guest. Stub acquisition, full native-signature fallback and broader library discovery remain explicit observation tools, not hidden `mix compile` work.
+
+The included observer uses POSIX process containment and bounded combined output. It is a build-time inspection tool, not a sandbox for malicious imported code. Other platforms can provide observations through another explicit tool without changing the pure compiler.
+
+## Immutable generation instead of mutable publication machinery
+
+The build shell writes only a new destination. Source files are immutable and a content manifest is committed last. A failed writer leaves an unusable partial directory; it cannot replace the generation already selected by a consumer. Verification checks the exact file set, paths and hashes and rejects symlinks/special files. A build chooses one verified directory as ordinary `elixirc_paths`.
+
+This removes the need for a mutable “current generation” pointer, cross-VM writer lock, stale-lock recovery, automatic stale-file deletion, or compiler hooks that publish while compiling. Two writers choose different new destinations; two builds can pin different complete generations. Changing the selected generation is an explicit build configuration operation. Filesystem power-loss damage is detected by verification; the manifest is not a claim of transactional durability beyond the filesystem contract.
+
+The command examples and serialized input format are in [the explicit tools guide](build_tools.md). Python is absent from the ordinary compilation path.
+
+Sources: `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/03-compiler-generation.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/06-findings.md` (B-01–B-07, I-01–I-06, G-01–G-06); `snake20261128.zip::snake/historical_designs/05_snakebridge_api_and_codegen/max_coverage_plan/00_INDEX.md`.

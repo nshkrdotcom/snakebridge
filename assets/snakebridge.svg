@@ -1,463 +1,646 @@
-<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="SnakeBridge Elixir library badge">
   <defs>
-    <!-- Premium gradient backgrounds -->
-    <linearGradient id="hexBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1a0a2e"/>
-      <stop offset="35%" stop-color="#16213e"/>
-      <stop offset="70%" stop-color="#0f3460"/>
-      <stop offset="100%" stop-color="#1a1a2e"/>
-    </linearGradient>
     
-    <linearGradient id="hexBorder" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#a855f7"/>
-      <stop offset="25%" stop-color="#7c3aed"/>
-      <stop offset="50%" stop-color="#6366f1"/>
-      <stop offset="75%" stop-color="#3b82f6"/>
-      <stop offset="100%" stop-color="#06b6d4"/>
-    </linearGradient>
-    
-    <linearGradient id="innerHexGlow" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#c084fc" stop-opacity="0.3"/>
-      <stop offset="50%" stop-color="#818cf8" stop-opacity="0.1"/>
-      <stop offset="100%" stop-color="#22d3ee" stop-opacity="0.3"/>
-    </linearGradient>
-    
-    <!-- Snake body gradient -->
-    <linearGradient id="snakeBody" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#10b981"/>
-      <stop offset="20%" stop-color="#059669"/>
-      <stop offset="40%" stop-color="#047857"/>
-      <stop offset="60%" stop-color="#065f46"/>
-      <stop offset="80%" stop-color="#047857"/>
-      <stop offset="100%" stop-color="#10b981"/>
-    </linearGradient>
-    
-    <linearGradient id="snakeHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#34d399" stop-opacity="0.9"/>
-      <stop offset="50%" stop-color="#10b981" stop-opacity="0.4"/>
-      <stop offset="100%" stop-color="#059669" stop-opacity="0.1"/>
-    </linearGradient>
-    
-    <linearGradient id="snakeUnderbelly" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#fef9c3" stop-opacity="0.8"/>
-      <stop offset="100%" stop-color="#fde047" stop-opacity="0.3"/>
-    </linearGradient>
-    
-    <!-- Bridge gradient -->
-    <linearGradient id="bridgeMain" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#78716c"/>
-      <stop offset="30%" stop-color="#57534e"/>
-      <stop offset="70%" stop-color="#44403c"/>
-      <stop offset="100%" stop-color="#292524"/>
-    </linearGradient>
-    
-    <linearGradient id="bridgeStone" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#a8a29e"/>
-      <stop offset="50%" stop-color="#78716c"/>
-      <stop offset="100%" stop-color="#57534e"/>
-    </linearGradient>
-    
-    <linearGradient id="bridgeShadow" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#1c1917" stop-opacity="0.6"/>
-      <stop offset="100%" stop-color="#0c0a09" stop-opacity="0.9"/>
-    </linearGradient>
-    
-    <!-- Water gradient -->
-    <linearGradient id="water" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0891b2" stop-opacity="0.8"/>
-      <stop offset="25%" stop-color="#0e7490" stop-opacity="0.6"/>
-      <stop offset="50%" stop-color="#155e75" stop-opacity="0.7"/>
-      <stop offset="75%" stop-color="#0e7490" stop-opacity="0.6"/>
-      <stop offset="100%" stop-color="#0891b2" stop-opacity="0.8"/>
-    </linearGradient>
-    
-    <linearGradient id="waterHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#67e8f9" stop-opacity="0.6"/>
-      <stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/>
-    </linearGradient>
-    
-    <!-- Glow effects -->
-    <radialGradient id="centerGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.15"/>
-      <stop offset="50%" stop-color="#6366f1" stop-opacity="0.05"/>
-      <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0"/>
-    </radialGradient>
-    
-    <radialGradient id="snakeEyeGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#fef08a"/>
-      <stop offset="60%" stop-color="#facc15"/>
-      <stop offset="100%" stop-color="#eab308"/>
-    </radialGradient>
-    
-    <!-- Advanced filters -->
-    <filter id="outerGlow" x="-50%" y="-50%" width="200%" height="200%">
-      <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="blur"/>
-      <feColorMatrix in="blur" type="matrix" 
-        values="0.4 0 0 0 0.4
-                0 0.2 0 0 0.2
-                0 0 0.8 0 0.9
-                0 0 0 1 0" result="colorBlur"/>
-      <feMerge>
-        <feMergeNode in="colorBlur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-    
-    <filter id="innerShadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feOffset dx="0" dy="2"/>
-      <feGaussianBlur stdDeviation="3" result="offset-blur"/>
-      <feComposite operator="out" in="SourceGraphic" in2="offset-blur" result="inverse"/>
-      <feFlood flood-color="#000" flood-opacity="0.4" result="color"/>
-      <feComposite operator="in" in="color" in2="inverse" result="shadow"/>
-      <feComposite operator="over" in="shadow" in2="SourceGraphic"/>
-    </filter>
-    
-    <filter id="dropShadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
-      <feOffset dx="2" dy="4" result="offsetblur"/>
-      <feComponentTransfer>
-        <feFuncA type="linear" slope="0.6"/>
-      </feComponentTransfer>
-      <feMerge>
-        <feMergeNode/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-    
-    <filter id="textGlow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-    
-    <filter id="snakeGlow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="3"/>
-      <feOffset dx="0" dy="0" result="offsetblur"/>
-      <feFlood flood-color="#10b981" flood-opacity="0.5"/>
-      <feComposite in2="offsetblur" operator="in"/>
-      <feMerge>
-        <feMergeNode/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-    
-    <filter id="waterRipple" x="-10%" y="-10%" width="120%" height="120%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="3" result="noise"/>
-      <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G"/>
-    </filter>
-    
-    <!-- Patterns -->
-    <pattern id="scalePattern" x="0" y="0" width="12" height="8" patternUnits="userSpaceOnUse">
-      <ellipse cx="6" cy="4" rx="5" ry="3.5" fill="none" stroke="#065f46" stroke-width="0.5" opacity="0.6"/>
-    </pattern>
-    
-    <pattern id="stoneTexture" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
-      <rect width="20" height="20" fill="#57534e"/>
-      <circle cx="3" cy="5" r="1" fill="#78716c" opacity="0.5"/>
-      <circle cx="12" cy="8" r="0.8" fill="#44403c" opacity="0.4"/>
-      <circle cx="7" cy="15" r="1.2" fill="#78716c" opacity="0.3"/>
-      <circle cx="16" cy="3" r="0.6" fill="#44403c" opacity="0.5"/>
-      <circle cx="18" cy="17" r="0.9" fill="#78716c" opacity="0.4"/>
-    </pattern>
-    
-    <!-- Clip paths -->
-    <clipPath id="hexClip">
-      <path d="M 256 30 L 452 143 L 452 369 L 256 482 L 60 369 L 60 143 Z"/>
+    <clipPath id="outer-hex-clip">
+      <polygon points="100,2 184.87,51 184.87,149 100,198 15.13,149 15.13,51" />
     </clipPath>
+
     
-    <clipPath id="innerHexClip">
-      <path d="M 256 50 L 432 153 L 432 359 L 256 462 L 80 359 L 80 153 Z"/>
+    <clipPath id="inner-hex-clip">
+      <polygon points="100,12.5 175.78,56.25 175.78,143.75 100,187.5 24.22,143.75 24.22,56.25" />
     </clipPath>
+
+    
+    <clipPath id="water-clip">
+      <rect x="20" y="139" width="160" height="52" />
+    </clipPath>
+
+    
+    <clipPath id="arch-dorsal-clip">
+      <path d="M 42.5,104.4
+               A 80,80 0 0,1 157.5,104.4
+               L 147.9,116.8
+               A 64.5,64.5 0 0,0 52.1,116.8
+               Z" />
+    </clipPath>
+
+    
+    <linearGradient id="outer-frame-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#686274" />
+      <stop offset="48%" stop-color="#637788" />
+      <stop offset="100%" stop-color="#AA9C7D" />
+    </linearGradient>
+
+    
+    <linearGradient id="outer-bevel-sheen" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="32%" stop-color="#FFFFFF" stop-opacity="0.03" />
+      <stop offset="68%" stop-color="#000000" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.28" />
+    </linearGradient>
+
+    
+    <linearGradient id="inner-hex-stroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#80798C" />
+      <stop offset="50%" stop-color="#788D9F" />
+      <stop offset="100%" stop-color="#BCAE90" />
+    </linearGradient>
+
+    
+    <linearGradient id="sky-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0C1118" />
+      <stop offset="52%" stop-color="#17212D" />
+      <stop offset="72%" stop-color="#1C2938" />
+      <stop offset="100%" stop-color="#0B1017" />
+    </linearGradient>
+
+    
+    <radialGradient id="horizon-glow" cx="50%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#587C9C" stop-opacity="0.28" />
+      <stop offset="55%" stop-color="#2D4359" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#0E141C" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <linearGradient id="water-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0D1620" />
+      <stop offset="35%" stop-color="#091018" />
+      <stop offset="100%" stop-color="#05080D" />
+    </linearGradient>
+
+    
+    <linearGradient id="steel-vert" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#37495C" />
+      <stop offset="38%" stop-color="#7E9BB5" />
+      <stop offset="62%" stop-color="#546D85" />
+      <stop offset="100%" stop-color="#23303E" />
+    </linearGradient>
+
+    
+    <linearGradient id="cable-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5B738A" stop-opacity="0.45" />
+      <stop offset="25%" stop-color="#9BB4CA" stop-opacity="0.95" />
+      <stop offset="50%" stop-color="#D9C189" stop-opacity="1" />
+      <stop offset="75%" stop-color="#9BB4CA" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#5B738A" stop-opacity="0.45" />
+    </linearGradient>
+
+    
+    <linearGradient id="pier-body" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2E3B4A" />
+      <stop offset="45%" stop-color="#1E2733" />
+      <stop offset="100%" stop-color="#111720" />
+    </linearGradient>
+
+    
+    <radialGradient id="serpent-volume" cx="100" cy="160" r="82" gradientUnits="userSpaceOnUse">
+      <stop offset="70%" stop-color="#1A2E40" />
+      <stop offset="79%" stop-color="#2D4C66" />
+      <stop offset="88%" stop-color="#4A7294" />
+      <stop offset="95%" stop-color="#739BBD" />
+      <stop offset="100%" stop-color="#3E617E" />
+    </radialGradient>
+
+    
+    <linearGradient id="arch-lighting" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#091119" stop-opacity="0.48" />
+      <stop offset="26%" stop-color="#091119" stop-opacity="0.12" />
+      <stop offset="48%" stop-color="#A6CBE8" stop-opacity="0.14" />
+      <stop offset="72%" stop-color="#091119" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#091119" stop-opacity="0.42" />
+    </linearGradient>
+
+    
+    <linearGradient id="scale-fill-top" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#79A0C0" />
+      <stop offset="52%" stop-color="#486F8F" />
+      <stop offset="100%" stop-color="#223A4F" />
+    </linearGradient>
+    <linearGradient id="scale-fill-mid" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#6188A8" />
+      <stop offset="55%" stop-color="#395B78" />
+      <stop offset="100%" stop-color="#1B3043" />
+    </linearGradient>
+    <linearGradient id="scale-fill-low" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#496D8B" />
+      <stop offset="55%" stop-color="#2A465E" />
+      <stop offset="100%" stop-color="#152636" />
+    </linearGradient>
+
+    
+    <linearGradient id="brass-scute-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E1C78A" />
+      <stop offset="35%" stop-color="#C5A664" />
+      <stop offset="80%" stop-color="#9A7E44" />
+      <stop offset="100%" stop-color="#695329" />
+    </linearGradient>
+    <linearGradient id="brass-horiz" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8A713E" />
+      <stop offset="28%" stop-color="#C7A866" />
+      <stop offset="50%" stop-color="#E4CB8E" />
+      <stop offset="72%" stop-color="#C7A866" />
+      <stop offset="100%" stop-color="#8A713E" />
+    </linearGradient>
+    <linearGradient id="brass-vert" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E8D096" />
+      <stop offset="55%" stop-color="#BC9E5B" />
+      <stop offset="100%" stop-color="#7D6634" />
+    </linearGradient>
+
+    
+    <linearGradient id="head-crown-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7CA3C2" />
+      <stop offset="45%" stop-color="#4B7293" />
+      <stop offset="100%" stop-color="#243C52" />
+    </linearGradient>
+    <linearGradient id="head-cheek-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5880A1" />
+      <stop offset="60%" stop-color="#2F4D66" />
+      <stop offset="100%" stop-color="#192B3B" />
+    </linearGradient>
+    <linearGradient id="tail-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5F86A6" />
+      <stop offset="50%" stop-color="#385A77" />
+      <stop offset="100%" stop-color="#1E3447" />
+    </linearGradient>
+
+    
+    <g id="scale-row-1">
+      <path d="M 96.2,83.4 L 98.4,81.2 L 102.2,81.7 L 104.3,83.4 L 102.2,85.2 L 98.4,85.6 Z" fill="url(#scale-fill-top)" stroke="#101E2B" stroke-width="0.6" stroke-linejoin="round" />
+      <path d="M 98.4,81.6 L 102.0,82.0 L 103.6,83.3" fill="none" stroke="#B0D2EC" stroke-width="0.45" stroke-opacity="0.65" />
+      <line x1="97.4" y1="83.4" x2="103.1" y2="83.4" stroke="#9AC0DD" stroke-width="0.4" stroke-opacity="0.45" />
+    </g>
+
+    <g id="scale-row-2">
+      <path d="M 96.3,88.0 L 98.5,85.7 L 102.1,86.2 L 104.2,88.0 L 102.1,89.8 L 98.5,90.3 Z" fill="url(#scale-fill-mid)" stroke="#0E1A26" stroke-width="0.65" stroke-linejoin="round" />
+      <path d="M 98.5,86.1 L 101.9,86.5 L 103.5,87.9" fill="none" stroke="#96BCD9" stroke-width="0.45" stroke-opacity="0.55" />
+      <line x1="97.5" y1="88.0" x2="103.0" y2="88.0" stroke="#85AECB" stroke-width="0.4" stroke-opacity="0.38" />
+    </g>
+
+    <g id="scale-row-3">
+      <path d="M 96.5,92.5 L 98.6,90.4 L 102.0,90.9 L 104.0,92.5 L 102.0,94.2 L 98.6,94.6 Z" fill="url(#scale-fill-low)" stroke="#0C1722" stroke-width="0.65" stroke-linejoin="round" />
+      <path d="M 98.6,90.8 L 101.8,91.2 L 103.3,92.4" fill="none" stroke="#7BA2C0" stroke-width="0.4" stroke-opacity="0.45" />
+    </g>
+
+    
+    <g id="ventral-scute">
+      <path d="M 97.3,95.5 L 102.8,95.5 L 102.3,101.4 L 97.7,101.4 Z" fill="url(#brass-scute-grad)" stroke="#332712" stroke-width="0.55" stroke-linejoin="round" />
+      <line x1="97.8" y1="96.1" x2="102.2" y2="96.1" stroke="#F0DBAA" stroke-width="0.55" stroke-opacity="0.7" />
+      <line x1="98.1" y1="100.7" x2="101.9" y2="100.7" stroke="#4F3D1C" stroke-width="0.5" stroke-opacity="0.65" />
+    </g>
+
+    
+    <g id="soffit-rib">
+      <line x1="100" y1="102.5" x2="100" y2="106.8" stroke="#6E8BA5" stroke-width="0.7" stroke-opacity="0.55" />
+      <circle cx="100" cy="104.6" r="0.55" fill="#9BB7D0" opacity="0.65" />
+    </g>
   </defs>
-  
-  <!-- Outer glow layer -->
-  <path d="M 256 20 L 462 138 L 462 374 L 256 492 L 50 374 L 50 138 Z"
-        fill="none" stroke="url(#hexBorder)" stroke-width="4" opacity="0.3"
-        filter="url(#outerGlow)"/>
-  
-  <!-- Main hexagon background -->
-  <path d="M 256 30 L 452 143 L 452 369 L 256 482 L 60 369 L 60 143 Z"
-        fill="url(#hexBg)" filter="url(#innerShadow)"/>
-  
-  <!-- Hexagon border with gradient -->
-  <path d="M 256 30 L 452 143 L 452 369 L 256 482 L 60 369 L 60 143 Z"
-        fill="none" stroke="url(#hexBorder)" stroke-width="6"/>
-  
-  <!-- Inner hexagon accent -->
-  <path d="M 256 50 L 432 153 L 432 359 L 256 462 L 80 359 L 80 153 Z"
-        fill="url(#innerHexGlow)" stroke="url(#hexBorder)" stroke-width="1" opacity="0.5"/>
-  
-  <!-- Center ambient glow -->
-  <ellipse cx="256" cy="280" rx="180" ry="120" fill="url(#centerGlow)"/>
-  
-  <!-- Clipped content area -->
-  <g clip-path="url(#innerHexClip)">
-    
-    <!-- Water base layer -->
-    <ellipse cx="256" cy="340" rx="200" ry="45" fill="url(#water)" filter="url(#waterRipple)"/>
-    <ellipse cx="256" cy="335" rx="180" ry="25" fill="url(#waterHighlight)" opacity="0.4"/>
-    
-    <!-- Water ripple details -->
-    <ellipse cx="200" cy="345" rx="40" ry="8" fill="none" stroke="#67e8f9" stroke-width="0.5" opacity="0.4"/>
-    <ellipse cx="300" cy="350" rx="35" ry="6" fill="none" stroke="#67e8f9" stroke-width="0.5" opacity="0.3"/>
-    <ellipse cx="256" cy="338" rx="60" ry="10" fill="none" stroke="#22d3ee" stroke-width="0.8" opacity="0.5"/>
-    
-    <!-- Bridge structure -->
-    <g filter="url(#dropShadow)">
-      <!-- Bridge arch shadow -->
-      <ellipse cx="256" cy="310" rx="110" ry="50" fill="url(#bridgeShadow)" transform="translate(0, 30)"/>
-      
-      <!-- Left bridge pillar -->
-      <g>
-        <rect x="130" y="270" width="35" height="100" fill="url(#bridgeMain)" rx="3"/>
-        <rect x="130" y="270" width="35" height="100" fill="url(#stoneTexture)" opacity="0.4" rx="3"/>
-        <!-- Pillar stone details -->
-        <line x1="130" y1="290" x2="165" y2="290" stroke="#44403c" stroke-width="2"/>
-        <line x1="130" y1="320" x2="165" y2="320" stroke="#44403c" stroke-width="2"/>
-        <line x1="130" y1="350" x2="165" y2="350" stroke="#44403c" stroke-width="2"/>
-        <!-- Pillar highlight -->
-        <rect x="132" y="272" width="5" height="96" fill="#a8a29e" opacity="0.3" rx="1"/>
-        <!-- Pillar cap -->
-        <rect x="125" y="265" width="45" height="10" fill="url(#bridgeStone)" rx="2"/>
-      </g>
-      
-      <!-- Right bridge pillar -->
-      <g>
-        <rect x="347" y="270" width="35" height="100" fill="url(#bridgeMain)" rx="3"/>
-        <rect x="347" y="270" width="35" height="100" fill="url(#stoneTexture)" opacity="0.4" rx="3"/>
-        <!-- Pillar stone details -->
-        <line x1="347" y1="290" x2="382" y2="290" stroke="#44403c" stroke-width="2"/>
-        <line x1="347" y1="320" x2="382" y2="320" stroke="#44403c" stroke-width="2"/>
-        <line x1="347" y1="350" x2="382" y2="350" stroke="#44403c" stroke-width="2"/>
-        <!-- Pillar highlight -->
-        <rect x="349" y="272" width="5" height="96" fill="#a8a29e" opacity="0.3" rx="1"/>
-        <!-- Pillar cap -->
-        <rect x="342" y="265" width="45" height="10" fill="url(#bridgeStone)" rx="2"/>
-      </g>
-      
-      <!-- Bridge arch -->
-      <path d="M 125 270 
-               Q 147 270 165 260
-               Q 200 230 256 215
-               Q 312 230 347 260
-               Q 365 270 387 270
-               L 387 280
-               Q 365 280 347 270
-               Q 312 245 256 235
-               Q 200 245 165 270
-               Q 147 280 125 280
-               Z"
-            fill="url(#bridgeStone)"/>
-      
-      <!-- Bridge arch stone details -->
-      <path d="M 165 260 Q 200 230 256 215 Q 312 230 347 260"
-            fill="none" stroke="#44403c" stroke-width="3"/>
-      <path d="M 175 252 Q 215 228 256 218 Q 297 228 337 252"
-            fill="none" stroke="#78716c" stroke-width="1.5" opacity="0.6"/>
-      
-      <!-- Arch keystone -->
-      <path d="M 246 215 L 256 205 L 266 215 L 266 225 L 246 225 Z" fill="#a8a29e"/>
-      <path d="M 248 217 L 256 209 L 264 217" fill="none" stroke="#57534e" stroke-width="1"/>
-      
-      <!-- Bridge railing posts -->
-      <rect x="175" y="240" width="4" height="20" fill="#78716c" rx="1"/>
-      <rect x="205" y="225" width="4" height="20" fill="#78716c" rx="1"/>
-      <rect x="235" y="215" width="4" height="20" fill="#78716c" rx="1"/>
-      <rect x="265" y="215" width="4" height="20" fill="#78716c" rx="1"/>
-      <rect x="295" y="225" width="4" height="20" fill="#78716c" rx="1"/>
-      <rect x="325" y="240" width="4" height="20" fill="#78716c" rx="1"/>
-      
-      <!-- Bridge railing -->
-      <path d="M 175 242 Q 215 218 256 210 Q 297 218 337 242"
-            fill="none" stroke="#a8a29e" stroke-width="2"/>
-    </g>
-    
-    <!-- Snake body - main curved form acting as bridge deck -->
-    <g filter="url(#snakeGlow)">
-      <!-- Snake body base -->
-      <path d="M 100 300
-               C 120 280 140 260 165 250
-               Q 200 230 256 220
-               Q 312 230 347 250
-               C 372 260 392 280 412 300
-               C 430 320 440 340 420 355
-               C 400 370 370 360 350 345
-               C 320 325 290 310 256 310
-               C 222 310 192 325 162 345
-               C 142 360 112 370 92 355
-               C 72 340 82 320 100 300
-               Z"
-            fill="url(#snakeBody)"/>
-      
-      <!-- Snake scales overlay -->
-      <path d="M 100 300
-               C 120 280 140 260 165 250
-               Q 200 230 256 220
-               Q 312 230 347 250
-               C 372 260 392 280 412 300
-               C 430 320 440 340 420 355
-               C 400 370 370 360 350 345
-               C 320 325 290 310 256 310
-               C 222 310 192 325 162 345
-               C 142 360 112 370 92 355
-               C 72 340 82 320 100 300
-               Z"
-            fill="url(#scalePattern)" opacity="0.5"/>
-      
-      <!-- Snake body highlight -->
-      <path d="M 110 295
-               C 128 277 145 260 167 252
-               Q 200 235 256 227
-               Q 312 235 345 252
-               C 367 260 384 277 402 295"
-            fill="none" stroke="url(#snakeHighlight)" stroke-width="12" stroke-linecap="round" opacity="0.7"/>
-      
-      <!-- Snake underbelly accent -->
-      <path d="M 105 310
-               C 125 330 155 340 190 335
-               Q 223 330 256 330
-               Q 289 330 322 335
-               C 357 340 387 330 407 310"
-            fill="none" stroke="url(#snakeUnderbelly)" stroke-width="8" stroke-linecap="round" opacity="0.4"/>
-      
-      <!-- Detailed scales on top -->
-      <g opacity="0.6">
-        <ellipse cx="170" cy="255" rx="8" ry="5" fill="none" stroke="#047857" stroke-width="0.8"/>
-        <ellipse cx="190" cy="245" rx="8" ry="5" fill="none" stroke="#047857" stroke-width="0.8"/>
-        <ellipse cx="210" cy="237" rx="8" ry="5" fill="none" stroke="#047857" stroke-width="0.8"/>
-        <ellipse cx="230" cy="230" rx="8" ry="5" fill="none" stroke="#047857" stroke-width="0.8"/>
-        <ellipse cx="256" cy="227" rx="8" ry="5" fill="none" stroke="#047857" stroke-width="0.8"/>
-        <ellipse cx="282" cy="230" rx="8" ry="5" fill="none" stroke="#047857" stroke-width="0.8"/>
-        <ellipse cx="302" cy="237" rx="8" ry="5" fill="none" stroke="#047857" stroke-width="0.8"/>
-        <ellipse cx="322" cy="245" rx="8" ry="5" fill="none" stroke="#047857" stroke-width="0.8"/>
-        <ellipse cx="342" cy="255" rx="8" ry="5" fill="none" stroke="#047857" stroke-width="0.8"/>
-      </g>
-    </g>
-    
-    <!-- Snake head (left side) -->
-    <g filter="url(#snakeGlow)">
-      <!-- Head shape -->
-      <path d="M 72 355
-               C 50 350 35 330 30 310
-               C 25 290 35 270 55 265
-               C 75 260 90 275 95 295
-               C 85 310 80 325 85 340
-               C 88 348 80 358 72 355
-               Z"
-            fill="url(#snakeBody)"/>
-      
-      <!-- Head scales -->
-      <path d="M 72 355
-               C 50 350 35 330 30 310
-               C 25 290 35 270 55 265
-               C 75 260 90 275 95 295
-               C 85 310 80 325 85 340
-               C 88 348 80 358 72 355
-               Z"
-            fill="url(#scalePattern)" opacity="0.4"/>
-      
-      <!-- Head highlight -->
-      <path d="M 55 270 C 73 266 85 280 88 295"
-            fill="none" stroke="#34d399" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
-      
-      <!-- Eye socket -->
-      <ellipse cx="55" cy="290" rx="12" ry="10" fill="#1a1a2e"/>
-      
-      <!-- Eye -->
-      <ellipse cx="55" cy="290" rx="8" ry="7" fill="url(#snakeEyeGlow)"/>
-      
-      <!-- Pupil -->
-      <ellipse cx="53" cy="290" rx="3" ry="6" fill="#1c1917"/>
-      
-      <!-- Eye highlight -->
-      <circle cx="57" cy="286" r="2" fill="white" opacity="0.9"/>
-      
-      <!-- Nostril -->
-      <ellipse cx="35" cy="300" rx="2" ry="1.5" fill="#065f46"/>
-      
-      <!-- Forked tongue -->
-      <path d="M 28 310 
-               C 20 315 15 310 8 305
-               M 28 310
-               C 20 320 15 325 8 330"
-            fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round"/>
-      <path d="M 8 305 L 3 302 M 8 305 L 5 310"
-            fill="none" stroke="#ef4444" stroke-width="1.5" stroke-linecap="round"/>
-      <path d="M 8 330 L 3 333 M 8 330 L 5 325"
-            fill="none" stroke="#ef4444" stroke-width="1.5" stroke-linecap="round"/>
-    </g>
-    
-    <!-- Snake tail (right side) -->
-    <g filter="url(#snakeGlow)">
-      <!-- Tail shape -->
-      <path d="M 420 355
-               C 442 350 460 340 475 320
-               C 485 305 490 285 485 270
-               C 480 255 465 250 455 260
-               C 445 270 440 290 435 310
-               C 430 330 425 350 420 355
-               Z"
-            fill="url(#snakeBody)"/>
-      
-      <!-- Tail scales -->
-      <path d="M 420 355
-               C 442 350 460 340 475 320
-               C 485 305 490 285 485 270
-               C 480 255 465 250 455 260
-               C 445 270 440 290 435 310
-               C 430 330 425 350 420 355
-               Z"
-            fill="url(#scalePattern)" opacity="0.4"/>
-      
-      <!-- Tail highlight -->
-      <path d="M 455 265 C 445 280 442 300 438 315"
-            fill="none" stroke="#34d399" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
-      
-      <!-- Tail tip detail -->
-      <path d="M 485 270 C 492 258 495 245 490 235"
-            fill="none" stroke="#10b981" stroke-width="4" stroke-linecap="round"/>
-      <circle cx="490" cy="235" r="3" fill="#10b981"/>
-      
-      <!-- Rattle segments (stylized) -->
-      <ellipse cx="488" cy="248" rx="4" ry="3" fill="#fef9c3" opacity="0.6"/>
-      <ellipse cx="490" cy="240" rx="3.5" ry="2.5" fill="#fef9c3" opacity="0.5"/>
-    </g>
-    
-  </g>
-  
-  <!-- Decorative corner accents -->
-  <g opacity="0.6">
-    <!-- Top corners -->
-    <path d="M 256 55 L 270 70 L 256 85 L 242 70 Z" fill="url(#hexBorder)" opacity="0.8"/>
-    
-    <!-- Upper corners -->
-    <circle cx="120" cy="120" r="4" fill="#a855f7" opacity="0.6"/>
-    <circle cx="392" cy="120" r="4" fill="#06b6d4" opacity="0.6"/>
-    
-    <!-- Side accents -->
-    <path d="M 70 200 L 80 210 L 70 220 L 60 210 Z" fill="#7c3aed" opacity="0.5"/>
-    <path d="M 442 200 L 452 210 L 442 220 L 432 210 Z" fill="#3b82f6" opacity="0.5"/>
-    
-    <!-- Lower accents -->
-    <circle cx="120" cy="392" r="4" fill="#818cf8" opacity="0.6"/>
-    <circle cx="392" cy="392" r="4" fill="#22d3ee" opacity="0.6"/>
-  </g>
-  
 
   
-  <!-- Subtle tech circuit lines -->
-  <g opacity="0.2" stroke="url(#hexBorder)" stroke-width="0.5" fill="none">
-    <path d="M 80 160 L 100 160 L 110 170"/>
-    <path d="M 432 160 L 412 160 L 402 170"/>
-    <path d="M 80 352 L 100 352 L 110 342"/>
-    <path d="M 432 352 L 412 352 L 402 342"/>
-    <circle cx="110" cy="170" r="2"/>
-    <circle cx="402" cy="170" r="2"/>
-    <circle cx="110" cy="342" r="2"/>
-    <circle cx="402" cy="342" r="2"/>
+  <g clip-path="url(#outer-hex-clip)">
+
+    
+    <polygon points="100,2 184.87,51 184.87,149 100,198 15.13,149 15.13,51" fill="url(#outer-frame-grad)" />
+    <polygon points="100,2 184.87,51 184.87,149 100,198 15.13,149 15.13,51" fill="url(#outer-bevel-sheen)" />
+
+    
+    <g stroke="#FFFFFF" stroke-width="0.5" opacity="0.22">
+      <line x1="100" y1="2" x2="100" y2="8.5" />
+      <line x1="15.13" y1="51" x2="20.76" y2="54.25" />
+      <line x1="184.87" y1="51" x2="179.24" y2="54.25" />
+    </g>
+    <g stroke="#000000" stroke-width="0.6" opacity="0.32">
+      <line x1="100" y1="198" x2="100" y2="191.5" />
+      <line x1="15.13" y1="149" x2="20.76" y2="145.75" />
+      <line x1="184.87" y1="149" x2="179.24" y2="145.75" />
+    </g>
+
+    
+    <polygon points="100,8.5 179.24,54.25 179.24,145.75 100,191.5 20.76,145.75 20.76,54.25" fill="#090D13" />
+    
+    <polygon points="100,8.5 179.24,54.25 179.24,145.75 100,191.5 20.76,145.75 20.76,54.25" fill="none" stroke="#000000" stroke-width="0.9" opacity="0.55" />
+
+    
+    <g clip-path="url(#inner-hex-clip)">
+
+      
+      <rect x="20" y="10" width="160" height="180" fill="url(#sky-grad)" />
+      <rect x="20" y="10" width="160" height="180" fill="url(#horizon-glow)" />
+
+      
+      <g fill="none" stroke="#7594B0" stroke-width="0.45" opacity="0.12">
+        <circle cx="100" cy="160" r="106" />
+        <circle cx="100" cy="160" r="122" stroke-dasharray="2 3" />
+      </g>
+      <polygon points="24,56 105,12 132,12 24,84" fill="#89A8C4" opacity="0.03" />
+
+      
+      <g fill="none" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M 24.5,67 L 39,67 L 45.5,73.5" stroke="#85789E" opacity="0.32" />
+        <circle cx="46.8" cy="74.8" r="1.4" fill="#85789E" opacity="0.45" />
+        <path d="M 24.5,74 L 34,74" stroke="#85789E" opacity="0.2" />
+
+        <path d="M 175.5,67 L 161,67 L 154.5,73.5" stroke="#6E94B5" opacity="0.32" />
+        <circle cx="153.2" cy="74.8" r="1.4" fill="#6E94B5" opacity="0.45" />
+        <path d="M 175.5,74 L 166,74" stroke="#6E94B5" opacity="0.2" />
+      </g>
+
+      
+      <g transform="translate(100, 31)">
+        <polygon points="0,-7.5 5.5,0 0,7.5 -5.5,0" fill="#18222F" stroke="url(#brass-vert)" stroke-width="0.9" />
+        <polygon points="0,-5 3.6,0 0,5 -3.6,0" fill="url(#brass-vert)" opacity="0.85" />
+        <polygon points="0,-5 3.6,0 0,0" fill="#80A4C4" opacity="0.55" />
+        <line x1="-10" y1="0" x2="-7" y2="0" stroke="#7E97AE" stroke-width="0.6" opacity="0.45" />
+        <line x1="7" y1="0" x2="10" y2="0" stroke="#7E97AE" stroke-width="0.6" opacity="0.45" />
+      </g>
+
+      
+      <g>
+        
+        <g stroke="#89A8C4" stroke-width="0.55" opacity="0.5">
+          
+          <line x1="65.2" y1="57.5" x2="95.5" y2="75.8" />
+          <line x1="65.2" y1="62.2" x2="88.5" y2="76.5" />
+          <line x1="65.2" y1="67.0" x2="81.5" y2="78.2" />
+          <line x1="65.2" y1="71.8" x2="74.8" y2="80.8" />
+          
+          <line x1="62.8" y1="57.5" x2="40.5" y2="101.5" />
+          <line x1="62.8" y1="62.2" x2="45.8" y2="96.0" />
+          <line x1="62.8" y1="67.0" x2="51.2" y2="91.2" />
+          <line x1="62.8" y1="71.8" x2="56.5" y2="87.2" />
+        </g>
+
+        
+        <g stroke="#89A8C4" stroke-width="0.55" opacity="0.5">
+          
+          <line x1="134.8" y1="57.5" x2="104.5" y2="75.8" />
+          <line x1="134.8" y1="62.2" x2="111.5" y2="76.5" />
+          <line x1="134.8" y1="67.0" x2="118.5" y2="78.2" />
+          <line x1="134.8" y1="71.8" x2="125.2" y2="80.8" />
+          
+          <line x1="137.2" y1="57.5" x2="159.5" y2="101.5" />
+          <line x1="137.2" y1="62.2" x2="154.2" y2="96.0" />
+          <line x1="137.2" y1="67.0" x2="148.8" y2="91.2" />
+          <line x1="137.2" y1="71.8" x2="143.5" y2="87.2" />
+        </g>
+
+        
+        <path d="M 33,108 Q 48,84 64,53.5 Q 100,87 136,53.5 Q 152,84 167,108" fill="none" stroke="#7E9EB9" stroke-width="0.6" opacity="0.45" />
+
+        
+        <path d="M 31,111 Q 48,86 64,56 Q 100,92.5 136,56 Q 152,86 169,111" fill="none" stroke="url(#cable-grad)" stroke-width="1.35" stroke-linecap="round" />
+
+        
+        <g>
+          <polygon points="62.6,54.5 65.4,54.5 67.2,93 60.8,93" fill="url(#steel-vert)" />
+          <rect x="63.3" y="59" width="1.4" height="27" fill="#131D28" opacity="0.7" />
+          
+          <rect x="61.5" y="56.5" width="5" height="1.5" rx="0.4" fill="#9CB6CC" />
+          <rect x="61.1" y="65.5" width="5.8" height="1.4" rx="0.4" fill="#7D98B0" />
+          
+          <polygon points="64,48.5 65.8,54.5 62.2,54.5" fill="url(#brass-vert)" />
+        </g>
+
+        
+        <g>
+          <polygon points="134.6,54.5 137.4,54.5 139.2,93 132.8,93" fill="url(#steel-vert)" />
+          <rect x="135.3" y="59" width="1.4" height="27" fill="#131D28" opacity="0.7" />
+          <rect x="133.5" y="56.5" width="5" height="1.5" rx="0.4" fill="#9CB6CC" />
+          <rect x="133.1" y="65.5" width="5.8" height="1.4" rx="0.4" fill="#7D98B0" />
+          <polygon points="136,48.5 137.8,54.5 134.2,54.5" fill="url(#brass-vert)" />
+        </g>
+
+        
+        <path d="M 38.5,104.5 A 84.5,84.5 0 0,1 161.5,104.5" fill="none" stroke="url(#cable-grad)" stroke-width="1.35" stroke-linecap="round" />
+        <path d="M 40.5,105.5 A 82.2,82.2 0 0,1 159.5,105.5" fill="none" stroke="#223242" stroke-width="2.1" />
+        <path d="M 41.2,105.0 A 81.2,81.2 0 0,1 158.8,105.0" fill="none" stroke="#C7A866" stroke-width="0.65" opacity="0.75" />
+      </g>
+
+      
+      <g clip-path="url(#water-clip)">
+        <rect x="20" y="139" width="160" height="52" fill="url(#water-grad)" />
+
+        
+        <rect x="62" y="140" width="4" height="32" fill="#3B5670" opacity="0.14" />
+        <rect x="134" y="140" width="4" height="32" fill="#3B5670" opacity="0.14" />
+
+        
+        <path d="M 52,139 Q 100,174 148,139" fill="none" stroke="#4D7394" stroke-width="4.5" opacity="0.14" />
+        <path d="M 58,139 Q 100,166 142,139" fill="none" stroke="#C5A664" stroke-width="1.6" opacity="0.16" />
+
+        
+        <g stroke-linecap="round">
+          <line x1="25" y1="141.5" x2="175" y2="141.5" stroke="#537391" stroke-width="0.6" opacity="0.28" />
+          <line x1="56" y1="145" x2="144" y2="145" stroke="#7598B8" stroke-width="0.9" opacity="0.22" />
+          <line x1="72" y1="149" x2="128" y2="149" stroke="#C7A866" stroke-width="0.85" opacity="0.22" />
+          <line x1="48" y1="153.5" x2="88" y2="153.5" stroke="#5B7E9E" stroke-width="0.75" opacity="0.17" />
+          <line x1="112" y1="153.5" x2="152" y2="153.5" stroke="#5B7E9E" stroke-width="0.75" opacity="0.17" />
+          <line x1="78" y1="158" x2="122" y2="158" stroke="#7A9DBC" stroke-width="0.8" opacity="0.18" />
+          <line x1="84" y1="163.5" x2="116" y2="163.5" stroke="#C5A664" stroke-width="0.75" opacity="0.16" />
+          <line x1="90" y1="169.5" x2="110" y2="169.5" stroke="#6284A3" stroke-width="0.7" opacity="0.14" />
+          <line x1="94" y1="176" x2="106" y2="176" stroke="#B89B5E" stroke-width="0.65" opacity="0.12" />
+        </g>
+
+        
+        <polygon points="24,139 58,139 53,152 24,152" fill="#04070B" opacity="0.72" />
+        <polygon points="142,139 176,139 176,152 147,152" fill="#04070B" opacity="0.72" />
+      </g>
+      
+      <line x1="24" y1="139" x2="176" y2="139" stroke="#5B7E9D" stroke-width="0.75" opacity="0.45" />
+
+      
+      <g>
+        
+        <path d="M 48,139 A 56,56 0 0,1 152,139 Z" fill="#080C12" />
+
+        
+        <g stroke="#293B4D" stroke-width="0.85" opacity="0.85">
+          
+          <line x1="50" y1="138" x2="62" y2="117" />
+          <line x1="56" y1="138" x2="68" y2="114" />
+          <line x1="50" y1="126" x2="65" y2="122" />
+          
+          <line x1="150" y1="138" x2="138" y2="117" />
+          <line x1="144" y1="138" x2="132" y2="114" />
+          <line x1="150" y1="126" x2="135" y2="122" />
+        </g>
+
+        
+        <path d="M 52.2,130.5 A 56.5,56.5 0 0,1 147.8,130.5
+                 L 144.4,132.5 A 52.5,52.5 0 0,0 55.6,132.5 Z" fill="#223243" stroke="#4D6A85" stroke-width="0.55" />
+        
+        <path d="M 55.2,132.8 A 52.5,52.5 0 0,1 144.8,132.8" fill="none" stroke="#7E9EB9" stroke-width="0.8" opacity="0.55" />
+        
+        <g>
+          <use href="#soffit-rib" transform="rotate(-40, 100, 160)" />
+          <use href="#soffit-rib" transform="rotate(-30, 100, 160)" />
+          <use href="#soffit-rib" transform="rotate(-20, 100, 160)" />
+          <use href="#soffit-rib" transform="rotate(-10, 100, 160)" />
+          <use href="#soffit-rib" transform="rotate(0, 100, 160)" />
+          <use href="#soffit-rib" transform="rotate(10, 100, 160)" />
+          <use href="#soffit-rib" transform="rotate(20, 100, 160)" />
+          <use href="#soffit-rib" transform="rotate(30, 100, 160)" />
+          <use href="#soffit-rib" transform="rotate(40, 100, 160)" />
+        </g>
+
+        
+        <g>
+          <path d="M 24,111 L 52,111 L 55,116 L 55,134 L 59,137 L 59,139 L 24,139 Z" fill="url(#pier-body)" />
+          
+          <rect x="24" y="109" width="29.5" height="2.8" fill="#3E4E61" />
+          <line x1="24" y1="109" x2="53.5" y2="109" stroke="#7A94AD" stroke-width="0.6" opacity="0.5" />
+          
+          <line x1="48" y1="114" x2="48" y2="138" stroke="#0B1016" stroke-width="1.2" />
+          <line x1="49" y1="114" x2="49" y2="138" stroke="#536B82" stroke-width="0.6" opacity="0.5" />
+          
+          <polygon points="51,128 56.5,128 56.5,135 51,135" fill="#2A3A4B" stroke="#5F7C96" stroke-width="0.5" />
+          
+          <rect x="41.5" y="121" width="2.2" height="10" rx="0.8" fill="#82729C" opacity="0.65" />
+        </g>
+
+        
+        <g>
+          <path d="M 176,111 L 148,111 L 145,116 L 145,134 L 141,137 L 141,139 L 176,139 Z" fill="url(#pier-body)" />
+          <rect x="146.5" y="109" width="29.5" height="2.8" fill="#3E4E61" />
+          <line x1="146.5" y1="109" x2="176" y2="109" stroke="#7A94AD" stroke-width="0.6" opacity="0.5" />
+          <line x1="152" y1="114" x2="152" y2="138" stroke="#0B1016" stroke-width="1.2" />
+          <line x1="151" y1="114" x2="151" y2="138" stroke="#536B82" stroke-width="0.6" opacity="0.5" />
+          <polygon points="143.5,128 149,128 149,135 143.5,135" fill="#2A3A4B" stroke="#5F7C96" stroke-width="0.5" />
+          
+          <rect x="156.3" y="121" width="2.2" height="10" rx="0.8" fill="#C7A866" opacity="0.68" />
+        </g>
+      </g>
+
+      
+      <g>
+        
+        <g>
+          
+          <path d="M 42.5,104.4
+                   C 37.5,111.5 34.5,118.5 34.4,125.2
+                   C 34.3,128.8 32.8,129.6 31.3,127.0
+                   C 29.8,124.2 29.8,118.0 31.8,110.2
+                   C 27.6,116.5 26.2,124.2 27.2,130.6
+                   C 28.2,136.4 33.4,138.8 39.8,137.4
+                   C 46.5,135.9 52.8,128.5 57.9,119.4
+                   Z" fill="url(#tail-grad)" stroke="#101E2B" stroke-width="0.7" stroke-linejoin="round" />
+
+          
+          <g fill="none" stroke="#101E2B" stroke-width="0.65" opacity="0.7">
+            <path d="M 41,111 Q 46,115 51,122" />
+            <path d="M 38.5,117 Q 43,121 47,127" />
+            <path d="M 36.2,123 Q 39.5,127 42.5,131.5" />
+          </g>
+          
+          <path d="M 42.2,105.6 C 37.6,112.5 35.1,119.2 34.8,125.5 C 34.6,129.5 32.2,130.2 30.6,126.8 C 29.2,123.5 29.4,117.6 31.3,111.2" fill="none" stroke="#8EB6D6" stroke-width="0.85" stroke-linecap="round" opacity="0.6" />
+
+          
+          <path d="M 57.9,119.4
+                   C 52.6,128.4 46.2,135.6 39.6,137.1
+                   C 33.5,138.5 28.4,136.0 27.4,130.4
+                   C 26.5,124.6 27.8,117.5 31.6,110.8
+                   C 29.0,117.8 28.5,124.4 29.6,129.4
+                   C 30.6,133.4 34.4,134.8 39.2,133.5
+                   C 44.5,132.0 49.4,125.5 53.6,117.2
+                   Z" fill="url(#brass-scute-grad)" stroke="#332712" stroke-width="0.45" />
+          
+          <path d="M 55.6,118.4 C 50.8,126.8 45.2,133.6 39.3,135.1 C 33.9,136.4 29.4,134.2 28.5,129.2 C 27.8,124.5 28.6,119.0 30.8,113.2" fill="none" stroke="#EBDAAD" stroke-width="0.55" stroke-linecap="round" opacity="0.65" />
+        </g>
+
+        
+        <g>
+          
+          <path d="M 42.5,104.4
+                   A 80,80 0 0,1 157.5,104.4
+                   L 143.5,120.9
+                   A 58.5,58.5 0 0,0 56.5,120.9
+                   Z" fill="url(#serpent-volume)" />
+
+          
+          <g clip-path="url(#arch-dorsal-clip)">
+            
+            <g>
+              <use href="#scale-row-1" transform="rotate(-45.5, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(-39, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(-32.5, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(-26, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(-19.5, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(-13, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(-6.5, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(0, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(6.5, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(13, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(19.5, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(26, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(32.5, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(39, 100, 160)" />
+              <use href="#scale-row-1" transform="rotate(45.5, 100, 160)" />
+            </g>
+
+            
+            <g>
+              <use href="#scale-row-2" transform="rotate(-48.75, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(-42.25, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(-35.75, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(-29.25, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(-22.75, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(-16.25, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(-9.75, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(-3.25, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(3.25, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(9.75, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(16.25, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(22.75, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(29.25, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(35.75, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(42.25, 100, 160)" />
+              <use href="#scale-row-2" transform="rotate(48.75, 100, 160)" />
+            </g>
+
+            
+            <g>
+              <use href="#scale-row-3" transform="rotate(-45.5, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(-39, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(-32.5, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(-26, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(-19.5, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(-13, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(-6.5, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(0, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(6.5, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(13, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(19.5, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(26, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(32.5, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(39, 100, 160)" />
+              <use href="#scale-row-3" transform="rotate(45.5, 100, 160)" />
+            </g>
+
+            
+            <rect x="35" y="75" width="130" height="55" fill="url(#arch-lighting)" />
+          </g>
+
+          
+          <path d="M 43.2,104.8 A 79.6,79.6 0 0,1 156.8,104.8" fill="none" stroke="#9AC2E0" stroke-width="1.2" stroke-linecap="round" opacity="0.65" />
+
+          
+          <g>
+            
+            <path d="M 52.1,116.8 A 64.5,64.5 0 0,1 147.9,116.8 L 143.5,120.9 A 58.5,58.5 0 0,0 56.5,120.9 Z" fill="url(#brass-horiz)" />
+
+            
+            <use href="#ventral-scute" transform="rotate(-45, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(-40, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(-35, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(-30, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(-25, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(-20, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(-15, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(-10, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(-5, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(0, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(5, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(10, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(15, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(20, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(25, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(30, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(35, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(40, 100, 160)" />
+            <use href="#ventral-scute" transform="rotate(45, 100, 160)" />
+
+            
+            <path d="M 52.1,116.8 A 64.5,64.5 0 0,1 147.9,116.8" fill="none" stroke="#101B26" stroke-width="0.9" />
+            
+            <path d="M 56.5,120.9 A 58.5,58.5 0 0,1 143.5,120.9" fill="none" stroke="#2D220F" stroke-width="0.9" />
+          </g>
+        </g>
+
+        
+        <g>
+          
+          <path d="M 157.5,104.4
+                   C 161.0,108.8 162.5,112.5 161.0,115.2
+                   L 148.5,125.5
+                   C 146.2,124.2 144.8,122.6 143.5,120.9
+                   Z" fill="url(#head-cheek-grad)" stroke="#0F1C28" stroke-width="0.65" />
+          
+          <path d="M 147.9,116.8 C 149.8,120.2 151.2,123.5 152.5,126.5 L 147.6,127.6 C 145.6,125.2 144.2,123.0 143.5,120.9 Z" fill="url(#brass-scute-grad)" stroke="#332712" stroke-width="0.45" />
+
+          
+          <path d="M 152.5,125.5 L 171.2,124.8 L 169.5,128.4 L 154.0,128.2 Z" fill="#070B10" />
+
+          
+          <polygon points="168.4,125.1 167.4,128.3 166.4,125.3" fill="#DCE9F5" />
+          <line x1="168.1" y1="125.3" x2="167.4" y2="128.0" stroke="#FFFFFF" stroke-width="0.35" />
+
+          
+          <path d="M 147.6,127.6
+                   L 155.2,126.8
+                   L 168.8,127.6
+                   L 170.4,128.5
+                   L 166.2,131.0
+                   L 155.8,131.2
+                   L 148.0,129.0
+                   Z" fill="#243A4E" stroke="#0E1A26" stroke-width="0.65" stroke-linejoin="round" />
+          
+          <path d="M 148.5,128.9 L 156.2,130.9 L 166.0,130.7 L 169.8,128.6" fill="none" stroke="url(#brass-horiz)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+
+          
+          <path d="M 146.5,119.5
+                   L 155.5,118.2
+                   L 161.2,122.4
+                   L 153.5,126.8
+                   L 147.2,127.4
+                   Z" fill="url(#head-cheek-grad)" stroke="#0E1A26" stroke-width="0.65" stroke-linejoin="round" />
+          <path d="M 147.8,120.2 L 154.8,119.2 L 159.4,122.4" fill="none" stroke="#85AECB" stroke-width="0.5" opacity="0.55" />
+
+          
+          <path d="M 147.2,119.2
+                   L 150.2,112.4
+                   L 157.8,112.0
+                   L 163.8,115.2
+                   L 173.4,123.6
+                   L 171.8,125.4
+                   L 165.8,125.8
+                   L 160.2,124.8
+                   L 153.5,126.8
+                   Z" fill="url(#head-crown-grad)" stroke="#0D1924" stroke-width="0.7" stroke-linejoin="round" />
+
+          
+          <path d="M 150.6,112.9 L 156.5,115.8 L 162.8,115.5" fill="none" stroke="#132333" stroke-width="0.65" />
+          <path d="M 157.6,112.6 L 163.2,115.6 L 172.2,123.4" fill="none" stroke="#A6CCE8" stroke-width="0.75" stroke-linecap="round" opacity="0.72" />
+          
+          <path d="M 155.0,125.6 L 160.4,124.1 L 166.0,125.0 L 171.6,124.6" fill="none" stroke="#7BA4C4" stroke-width="0.55" opacity="0.65" />
+          
+          <ellipse cx="168.8" cy="122.3" rx="1.15" ry="0.6" transform="rotate(24, 168.8, 122.3)" fill="#091119" />
+
+          
+          <path d="M 154.6,116.8 L 162.8,116.2 L 164.6,119.6 L 158.2,121.2 L 154.8,119.2 Z" fill="#091018" />
+          
+          <path d="M 156.8,118.4 Q 160.2,116.8 163.2,119.0 Q 160.0,120.7 156.8,118.4 Z" fill="#E6CB88" />
+          <path d="M 160.2,117.5 L 159.7,120.0" stroke="#080C12" stroke-width="0.95" stroke-linecap="round" />
+          <circle cx="161.2" cy="118.4" r="0.45" fill="#FFFFFF" opacity="0.85" />
+          
+          <path d="M 153.6,116.3 L 162.8,115.6 L 165.4,118.6" fill="none" stroke="#B6D7F0" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.85" />
+        </g>
+
+        
+        <g transform="translate(100, 74.5)">
+          <polygon points="0,-6.5 6.8,0 0,5.5 -6.8,0" fill="#131D28" stroke="url(#brass-vert)" stroke-width="1.15" />
+          <polygon points="0,-3.8 4.0,0 0,3.2 -4.0,0" fill="url(#brass-vert)" />
+          <polygon points="0,-3.8 4.0,0 0,0" fill="#F2DFB2" opacity="0.5" />
+        </g>
+      </g>
+    </g>
+
+    
+    <polygon points="100,12.5 175.78,56.25 175.78,143.75 100,187.5 24.22,143.75 24.22,56.25" fill="none" stroke="url(#inner-hex-stroke)" stroke-width="1.15" stroke-linejoin="miter" />
+
+    
+    <circle cx="24.22" cy="56.25" r="1.25" fill="#80798C" />
+    <circle cx="175.78" cy="56.25" r="1.25" fill="#788D9F" />
+    <circle cx="24.22" cy="143.75" r="1.25" fill="#708090" />
+    <circle cx="175.78" cy="143.75" r="1.25" fill="#BCAE90" />
   </g>
-  
 </svg>

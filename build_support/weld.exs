@@ -1,10 +1,6 @@
-unless System.get_env("SNAKEBRIDGE_DEPENDENCY_MODE") == "published" do
-  raise "Bridge projection requires SNAKEBRIDGE_DEPENDENCY_MODE=published; use scripts/weld.sh"
-end
-
 [
   schema: 2,
-  workspace: [root: "..", projects: ["apps/*", "core/*"]],
+  workspace: [root: "..", projects: ["apps/*", "core/*", "tools/*"]],
   artifacts: [
     snakebridge: [
       layout: :flat,
@@ -13,7 +9,8 @@ end
       inputs: [
         [path: "mix.exs", type: :file],
         [path: "build_support/weld.exs", type: :file],
-        [path: "scripts/weld.sh", type: :file]
+        [path: "scripts/weld.sh", type: :file],
+        [path: "scripts/prepare_publication.py", type: :file]
       ],
       package: [
         name: "snakebridge",
@@ -29,8 +26,7 @@ end
       files: [docs: ["LICENSE", "guides"]],
       verify: [
         hex_build: true,
-        hex_publish_check: false,
-        context: ["SNAKEBRIDGE_DEPENDENCY_MODE"]
+        hex_publish_check: false
       ]
     ]
   ]

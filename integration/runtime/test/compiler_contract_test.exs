@@ -12,8 +12,8 @@ defmodule SnakeBridge.CompilerContractTest do
     on_exit(fn ->
       Code.compiler_options(old_options)
       Code.delete_path(directory)
-      :code.purge(SnakeBridge.DocumentedFixture)
-      :code.delete(SnakeBridge.DocumentedFixture)
+      :code.purge(SnakeFixture.DocumentedFixture)
+      :code.delete(SnakeFixture.DocumentedFixture)
       File.rm_rf!(directory)
     end)
 
@@ -36,18 +36,18 @@ defmodule SnakeBridge.CompilerContractTest do
 
     {:ok, plan} =
       Compiler.plan(symbols, [
-        %{module: "SnakeBridge.DocumentedFixture", name: "sqrt", identity: ["math", "sqrt"]}
+        %{module: "SnakeFixture.DocumentedFixture", name: "sqrt", identity: ["math", "sqrt"]}
       ])
 
     {:ok, [artifact]} = Compiler.emit(plan)
     source = Path.join(directory, "documented_fixture.ex")
     File.write!(source, artifact.source)
 
-    assert {:ok, [SnakeBridge.DocumentedFixture], _warnings} =
+    assert {:ok, [SnakeFixture.DocumentedFixture], _warnings} =
              Kernel.ParallelCompiler.compile_to_path([source], directory)
 
     Code.prepend_path(directory)
-    assert {:docs_v1, _, _, _, _, _, entries} = Code.fetch_docs(SnakeBridge.DocumentedFixture)
+    assert {:docs_v1, _, _, _, _, _, entries} = Code.fetch_docs(SnakeFixture.DocumentedFixture)
 
     assert Enum.any?(entries, fn
              {{:function, :sqrt, 3}, _, _, %{"en" => text}, _} -> text == documentation
@@ -55,11 +55,13 @@ defmodule SnakeBridge.CompilerContractTest do
            end)
 
     actual =
-      apply(SnakeBridge.DocumentedFixture, :__info__, [:functions])
-      |> Enum.reject(fn {name, _} -> name == :__snakebridge_exports__ end)
+      apply(SnakeFixture.DocumentedFixture, :__info__, [:functions])
+      |> Enum.reject(fn {name, _} ->
+        name in [:__snakebridge_exports__, :__snakebridge_abi__, :__snakebridge_generation__]
+      end)
       |> Enum.map(fn {name, arity} -> {Atom.to_string(name), arity} end)
 
-    assert :ok = Compiler.verify_exports(plan, %{"SnakeBridge.DocumentedFixture" => actual})
+    assert :ok = Compiler.verify_exports(plan, %{"SnakeFixture.DocumentedFixture" => actual})
   end
 
   test "node selection passes through the same generated binding and rejects unsupported owner placement" do
@@ -67,7 +69,7 @@ defmodule SnakeBridge.CompilerContractTest do
     target = Snakepit.worker("one", authority_id: "fixture")
     assert {:ok, context} = SnakeBridge.context(target, node: "another-owner")
     assert context.target.node == "another-owner"
-    outcome = apply(SnakeBridge.RuntimeFixture.Generated, :echo, [context, [1], %{}])
+    outcome = apply(SnakeFixture.Generated, :echo, [context, [1], %{}])
 
     assert %Snakepit.Core.Outcome{status: :rejected, error: %{code: :unsupported_placement}} =
              outcome

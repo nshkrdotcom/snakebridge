@@ -27,7 +27,7 @@ defmodule SnakeBridge.Compiler.Symbol do
   @type t :: %__MODULE__{
           identity: [String.t()], kind: atom(), provenance: map(),
           signatures: :unknown | [SnakeBridge.Compiler.Signature.t()],
-          doc: nil | String.t(), availability: :observed | :stub_only,
+          doc: nil | String.t(), availability: :observed | :stub_only | :missing | :import_error | :inspection_error,
           effects: term(), resource: term(), activity: term(), origin: term()
         }
 end
@@ -52,10 +52,12 @@ defmodule SnakeBridge.Compiler.Observation do
                 "var_keyword" => :var_keyword}
   @scalars ["unknown", "null", "boolean", "integer", "float", "text", "bytes"]
 
-  def normalize(%{"schema" => "snakebridge.observation/1", "symbols" => symbols} = raw) do
-    with true <- bounded_list?(symbols, 4096),
+  def normalize(%{"schema" => schema, "symbols" => symbols} = raw) when schema in ["snakebridge.observation/1", "snakebridge.observation/2"] do
+    with true <- bounded_list?(symbols, 4096) and bounded_list?(Map.get(raw, "failures", []), 4096),
          {:ok, _environment} <- environment(raw),
          {:ok, values} <- collect(symbols, &symbol/1),
+         {:ok, failed} <- collect(Map.get(raw, "failures", []), &failure/1),
+         values = values ++ failed,
          :ok <- unique(values, & &1.identity, :duplicate_observation) do
       {:ok, values}
     else
@@ -89,6 +91,21 @@ defmodule SnakeBridge.Compiler.Observation do
       error -> error
     end
   end
+
+  defp failure(%{"identity" => identity} = raw) do
+    if identity?(identity) and length(identity) >= 2 do
+      availability = case Map.get(raw, "availability") do
+        "missing" -> :missing
+        "import_error" -> :import_error
+        _ -> :inspection_error
+      end
+      {:ok, %Symbol{identity: identity, kind: nil, signatures: :unknown,
+        provenance: %{"source" => "inspection"}, availability: availability}}
+    else
+      {:error, :invalid_observation_failure}
+    end
+  end
+  defp failure(_), do: {:error, :invalid_observation_failure}
 
   defp symbol(%{"identity" => identity, "kind" => kind, "provenance" => provenance} = raw) do
     with true <- identity?(identity) and length(identity) >= 2,

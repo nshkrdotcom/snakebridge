@@ -21,28 +21,29 @@ defmodule SnakeBridge do
   def context(_, _), do: {:error, Snakepit.Core.Error.new(:invalid_context)}
 
   def call(context, module, member, args \\ [], kwargs \\ %{}) do
-    Runtime.invoke(context, %{kind: :call, module: module, path: path(member)}, args, kwargs)
+    Runtime.invoke(context, %{abi: 1, kind: :call, module: module, path: path(member)}, args, kwargs)
   end
 
   def construct(context, module, member, args \\ [], kwargs \\ %{}) do
-    Runtime.invoke(context, %{kind: :construct, module: module, path: path(member)}, args, kwargs)
+    Runtime.invoke(context, %{abi: 1, kind: :construct, module: module, path: path(member)}, args, kwargs)
   end
 
   def get(context, module, member),
-    do: Runtime.invoke(context, %{kind: :get, module: module, path: path(member)}, [], %{})
+    do: Runtime.invoke(context, %{abi: 1, kind: :get, module: module, path: path(member)}, [], %{})
 
   def method(context, receiver, member, args \\ [], kwargs \\ %{}),
-    do: Runtime.invoke(context, %{kind: :method, receiver: receiver, path: path(member)}, args, kwargs)
+    do: Runtime.invoke(context, %{abi: 1, kind: :method, receiver: receiver, path: path(member)}, args, kwargs)
 
   def attr(context, receiver, member),
-    do: Runtime.invoke(context, %{kind: :attr, receiver: receiver, path: path(member)}, [], %{})
+    do: Runtime.invoke(context, %{abi: 1, kind: :attr, receiver: receiver, path: path(member)}, [], %{})
 
   def set_attr(context, receiver, member, value),
-    do: Runtime.invoke(context, %{kind: :set_attr, receiver: receiver, path: path(member)}, [value], %{})
+    do: Runtime.invoke(context, %{abi: 1, kind: :set_attr, receiver: receiver, path: path(member)}, [value], %{})
 
   defdelegate open_scope(context, owner_id), to: Runtime
   defdelegate close_scope(context), to: Runtime
   defdelegate release(context, handle), to: Runtime
+  defdelegate materialize(context, handle), to: Runtime
   defdelegate next(context, handle), to: Runtime
   defdelegate close_cursor(context, handle), to: Runtime
 

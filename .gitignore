@@ -7,3 +7,8 @@ __pycache__/
 *.pyc
 .venv/
 verification-runs/
+
+/.publication/
+/integration/runtime/config/local.exs
+/python/dist/
+/integration/.runtime-*/

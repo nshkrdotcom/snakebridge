@@ -31,6 +31,11 @@ class Fixture:
         return self
 
     @staticmethod
+    async def asynchronous():
+        Fixture.events.append("executed")
+        return 42
+
+    @staticmethod
     def explode():
         raise ValueError("fixture failure")
 
@@ -177,6 +182,75 @@ class GuestTests(unittest.TestCase):
         self.assertEqual(outcome["status"], "completed")
         self.assertEqual(outcome["error"]["code"], "reply_encoding_failed")
         self.assertEqual(self.guest.resource_count, 0)
+
+
+    def request(self, operation, scope=None):
+        return {"request_id": "request-contract", "attempt_id": "attempt-contract",
+                "budget_ms": 1000, "scope": scope,
+                "trace": {"trace_id": "trace", "span_id": "span", "parent_span_id": None, "metadata": {}},
+                "operation": operation}
+
+    def test_awaitable_refused_without_executing_or_exporting(self):
+        Fixture.events.clear()
+        outcome = self.guest.execute(self.request(self.operation("asynchronous"), self.scope))
+        self.assertEqual(outcome["status"], "completed")
+        self.assertEqual(outcome["error"]["code"], "unsupported_awaitable")
+        self.assertEqual(Fixture.events, [])
+        self.assertEqual(self.guest.resource_count, 0)
+
+    def test_strict_copy_ref_and_materialization(self):
+        outcome = self.guest.execute(self.request(self.operation("new_object", result_policy={"mode": "strict_copy"}), self.scope))
+        self.assertEqual(outcome["error"]["code"], "non_copyable_value")
+        self.assertEqual(self.guest.resource_count, 0)
+        ref = self.invoke(self.operation("echo", [5], result_policy={"mode": "ref"}))
+        self.assertIsInstance(ref, Handle)
+        op = {"namespace": "snakebridge.python/1", "name": "materialize", "payload": {
+            "receiver": ref, "args": [], "kwargs": {}, "result_policy": {"mode": "strict_copy"}}}
+        self.assertEqual(self.invoke(op), [5, {}])
+        self.assertEqual(self.guest.resource_count, 1)
+
+    def test_cursor_value_failure_invalidates_instead_of_skipping(self):
+        cursor = self.guest.encode(self.scope, iter(["x" * 1_048_577, 42]))
+        op = {"namespace": "snakebridge.python/1", "name": "next", "payload": {"receiver": cursor, "args": [], "kwargs": {}}}
+        outcome = self.guest.execute(self.request(op, self.scope))
+        self.assertEqual(outcome["error"]["code"], "cursor_item_encoding_failed")
+        self.assertTrue(outcome["error"]["details"]["advanced"])
+        self.assertTrue(outcome["error"]["details"]["cursor_invalidated"])
+        with self.assertRaisesRegex(GuestError, "stale_handle"):
+            self.guest.next(self.scope, cursor)
+
+    def test_cursor_frame_failure_invalidates_before_publication(self):
+        cursor = self.guest.encode(self.scope, iter([1, 2]))
+        op = {"namespace": "snakebridge.python/1", "name": "next", "payload": {"receiver": cursor, "args": [], "kwargs": {}}}
+        def finalize(outcome):
+            if outcome["error"] is None:
+                raise ValueError("response frame too large")
+        outcome = self.guest.execute(self.request(op, self.scope), finalize=finalize)
+        self.assertEqual(outcome["error"]["code"], "cursor_item_encoding_failed")
+        self.assertEqual(self.guest.resource_count, 0)
+        with self.assertRaisesRegex(GuestError, "stale_handle"):
+            self.guest.next(self.scope, cursor)
+
+    def test_named_service_refuses_reflection_and_resources(self):
+        class Adapter:
+            def namespaces(self):
+                return ("app.echo/1",)
+            def prepare(self, name, payload):
+                if name != "echo":
+                    raise GuestError("unknown_operation")
+                return payload
+            def invoke(self, prepared):
+                return prepared
+        guest = Guest("worker-1", "incarnation-1", trust_profile="constrained_service", adapters=[Adapter()])
+        reflected = guest.execute(self.request(self.operation("new_object")))
+        self.assertEqual(reflected["status"], "rejected")
+        self.assertEqual(reflected["error"]["code"], "capability_unsupported")
+        scope_open = guest.execute(self.request({"namespace": "snakepit.resource", "name": "open_scope", "payload": {"scope": self.scope}}))
+        self.assertEqual(scope_open["status"], "rejected")
+        reply = guest.execute(self.request({"namespace": "app.echo/1", "name": "echo", "payload": {"hello": 1}}))
+        self.assertEqual(reply["value"], {"hello": 1})
+        self.assertEqual(guest.resource_count, 0)
+        self.assertNotIn("snakebridge.python/1", guest.capabilities["operations"])
 
 
 if __name__ == "__main__":

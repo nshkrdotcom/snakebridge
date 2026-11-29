@@ -5,10 +5,11 @@ defmodule SnakeBridge.RemoteWorkerTest do
   @moduletag :remote
 
   test "a separately operated TLS endpoint uses the same generated public binding" do
-    endpoint = System.fetch_env!("SNAKEBRIDGE_REMOTE_ENDPOINT")
-    worker = System.fetch_env!("SNAKEBRIDGE_REMOTE_WORKER_ID")
-    token_file = System.fetch_env!("SNAKEBRIDGE_REMOTE_TOKEN_FILE")
-    ca = System.fetch_env!("SNAKEBRIDGE_REMOTE_CA_FILE")
+    config = Application.fetch_env!(:snakebridge_runtime_fixture, :remote)
+    endpoint = Keyword.fetch!(config, :endpoint)
+    worker = Keyword.fetch!(config, :worker_id)
+    token_file = Keyword.fetch!(config, :token_file)
+    ca = Keyword.fetch!(config, :cacertfile)
     Bindings.compile()
 
     start_supervised!(
@@ -39,7 +40,7 @@ defmodule SnakeBridge.RemoteWorkerTest do
       )
 
     assert %Outcome{status: :completed, value: %{"value" => 21}, trace: trace} =
-             apply(SnakeBridge.RuntimeFixture.Generated, :echo, [context, [21], %{}])
+             apply(SnakeFixture.Generated, :echo, [context, [21], %{}])
 
     assert trace.trace_id == "remote-trace"
   end

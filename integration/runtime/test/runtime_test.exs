@@ -1,11 +1,12 @@
 defmodule SnakeBridge.RuntimeFixtureTest do
   use ExUnit.Case, async: false
   alias SnakeBridge.Runtime
-  alias SnakeBridge.RuntimeFixture.{Bindings, DirectSelector, Generated, Server}
+  alias SnakeBridge.RuntimeFixture.{Bindings, DirectSelector, Server}
+  alias SnakeFixture.Generated
   alias Snakepit.Core.{Handle, Outcome}
   @moduletag :grpc
   @moduletag timeout: 60_000
-  @compile {:no_warn_undefined, SnakeBridge.RuntimeFixture.Generated}
+  @compile {:no_warn_undefined, SnakeFixture.Generated}
 
   setup_all do
     Bindings.compile()

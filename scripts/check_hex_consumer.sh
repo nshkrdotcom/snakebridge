@@ -39,10 +39,8 @@ PY
 printf 'Hex consumer and evidence directory: %s\n' "$run_root"
 unset MIX_BUILD_PATH MIX_BUILD_ROOT MIX_DEPS_PATH MIX_LOCKFILE MIX_PATH ERL_LIBS
 unset HEX_API_KEY HEX_UNSAFE_HTTPS HEX_UNSAFE_REGISTRY HEX_NO_VERIFY_REPO_ORIGIN
-unset SNAKEBRIDGE_DEPENDENCY_MODE SNAKEPIT_ARTIFACT SNAKEBRIDGE_ARTIFACT
 export HEX_HOME="$run_root/hex"
 export MIX_ENV=test
-export SNAKE_CONSUMER_MODE=hex
 cd "$run_root/consumer"
 mix hex.repo set hexpm --url "$registry_url" --public-key "$public_key"
 mix hex.repo show hexpm --url

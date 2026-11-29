@@ -1,20 +1,18 @@
 defmodule SnakeBridge.OwnedRuntimeFixtureTest do
   use ExUnit.Case, async: false
-  alias SnakeBridge.RuntimeFixture.{Bindings, Generated}
+  alias SnakeBridge.RuntimeFixture.Bindings
+  alias SnakeFixture.Generated
   alias Snakepit.Core.{Handle, Outcome}
   alias Snakepit.Worker.{Lifecycle, Systemd}
   @moduletag :systemd
   @moduletag timeout: 90_000
-  @compile {:no_warn_undefined, SnakeBridge.RuntimeFixture.Generated}
+  @compile {:no_warn_undefined, SnakeFixture.Generated}
   @fixtures Path.expand("../fixtures", __DIR__)
 
   setup_all do
-    # An explicit inclusion and this environment flag are required before any
-    # system-manager operation. Ordinary test/CI commands leave this excluded.
-    assert System.get_env("SNAKEBRIDGE_RUN_SYSTEMD") == "1",
-           "Owned host qualification requires SNAKEBRIDGE_RUN_SYSTEMD=1 and --include systemd"
-
-    user = System.fetch_env!("SNAKEBRIDGE_SYSTEMD_USER")
+    config = Application.fetch_env!(:snakebridge_runtime_fixture, :owned)
+    assert Keyword.fetch!(config, :allow_systemd) == true
+    user = Keyword.fetch!(config, :user)
     {current_uid, 0} = System.cmd("id", ["-u"])
     {service_uid, 0} = System.cmd("id", ["-u", "--", user])
 
@@ -22,11 +20,12 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
            "The fixture service user must have the invoking user's UID to read its private token and working directory"
 
     Bindings.compile()
-    %{user: user}
+    %{user: user, python: Keyword.fetch!(config, :python)}
   end
 
   test "the actual owned composition launches, calls and proves containment reclaimed", %{
-    user: user
+    user: user,
+    python: python
   } do
     unique = Base.encode16(:crypto.strong_rand_bytes(12), case: :lower)
     root = Path.join(System.tmp_dir!(), "snakebridge-owned-" <> unique)
@@ -51,7 +50,6 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
     end)
 
     endpoint = "127.0.0.1:" <> Integer.to_string(free_loopback_port())
-    python = System.get_env("SNAKEBRIDGE_SYSTEMD_PYTHON") || System.find_executable("python3")
 
     {:ok, profile} =
       SnakeBridge.Guest.profile(

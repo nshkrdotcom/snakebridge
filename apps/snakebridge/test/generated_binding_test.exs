@@ -22,7 +22,7 @@ defmodule SnakeBridge.GeneratedBindingTest do
     }]}
     assert {:ok, symbols} = Compiler.normalize(raw)
     assert {:ok, plan} = Compiler.plan(symbols, [
-      %{module: "SnakeBridge.GeneratedFixture", name: "echo", identity: ["fixture", "echo"]}
+      %{module: "SnakeFixture.GeneratedFixture", name: "echo", identity: ["fixture", "echo"]}
     ])
     assert {:ok, [artifact]} = Compiler.emit(plan)
     [{module, _beam}] = Code.compile_string(artifact.source)

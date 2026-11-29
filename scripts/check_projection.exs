@@ -1,6 +1,6 @@
 defmodule ProjectionCheck do
   @internal ~w(snakepit_core snakepit_worker snakepit_grpc snakepit_pool
-               snakebridge_runtime snakebridge_compiler blitz weld)a
+               snakebridge_runtime snakebridge_compiler snakebridge_env snakebridge_observer blitz weld)a
 
   def run([name, path]) when name in ["snakepit", "snakebridge"] do
     root = Path.expand(path)
@@ -51,14 +51,6 @@ defmodule ProjectionCheck do
         require!(
           File.regular?(Path.join(root, "priv/python/snakebridge_channel/__main__.py")),
           "Runnable Python gRPC entry point missing"
-        )
-
-        require!(
-          not String.contains?(
-            File.read!(Path.join(root, "mix.exs")),
-            "SNAKEBRIDGE_DEPENDENCY_MODE"
-          ),
-          "detached Mix project still selects a source mode"
         )
 
         for file <- Path.wildcard(Path.join(root, "lib/**/*.ex")) do

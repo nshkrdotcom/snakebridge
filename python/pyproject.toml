@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "snakebridge-guest"
+version = "1.0.0"
+description = "SnakeBridge Python semantics and authenticated gRPC guest"
+requires-python = ">=3.10"
+dependencies = ["grpcio==1.85.4", "protobuf==7.36.2"]
+license = "MIT"
+
+[project.scripts]
+snakebridge-guest = "snakebridge_channel.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["snakebridge_guest*", "snakebridge_channel*"]
+
+[tool.setuptools.package-data]
+snakebridge_channel = ["schema_identity.json"]

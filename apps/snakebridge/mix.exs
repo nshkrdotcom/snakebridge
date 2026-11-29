@@ -6,6 +6,8 @@ defmodule SnakeBridge.MixProject do
      deps: [
        {:snakebridge_runtime, path: "../../core/snakebridge_runtime"},
        {:snakebridge_compiler, path: "../../core/snakebridge_compiler"},
+       {:snakebridge_env, path: "../../tools/snakebridge_env"},
+       {:snakebridge_observer, path: "../../tools/snakebridge_observer"},
        {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
      ],
      docs: [main: "readme", extras: ["../../README.md" | Path.wildcard("../../guides/*.md")]]]

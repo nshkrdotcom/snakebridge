@@ -8,7 +8,7 @@ SnakeBridge owns the meaning of Python operations. Snakepit owns neutral executi
 
 `SnakeBridge.Python` is the pure Python operation/value lowering inside the runtime project. The public runtime adds request identity, preserves context trace, validates references, and calls an injected executor. This effect boundary belongs to runtime because it is what a generated or dynamic caller uses. Splitting another Bridge Core project solely to give the lowering modules their own `mix.exs` would not create a smaller independent consumer closure. It would add a contract owner and coordination surface without eliminating a dependency.
 
-The composition project supplies the default executor, Python guest command/profile, explicit observation and build tools. These modules belong together because they assemble the initial product. They do not install Python or start workers when the OTP application is loaded.
+The composition project supplies the default executor and guest launch profile. The independent Env component owns environment resolution, explicit preparation plans and compatibility policy; Observer depends only on Env and the pure Compiler. It owns `SnakeBridge.Build` and the observer subprocess assets. No component installs Python or starts a worker on application load.
 
 ## Why no Bridge supervisor or scope manager
 
@@ -21,6 +21,8 @@ A host application supervises `Snakepit.Runtime`; that composition owns endpoint
 | Consumer | Native closure | State/process requirement |
 |---|---|---|
 | Offline plan/emission | Compiler only | None |
+| Environment resolution/preparation planning | Env only | Explicit effect boundary |
+| Explicit acquisition/build | Observer + Env + Compiler | Bounded Python observer only if acquiring |
 | Dynamic/generated caller with another executor | Runtime + Pit Core + consumer executor | Whatever that executor explicitly owns |
 | Initial Python host | Bridge composition + Pit composition | One host runtime; explicit endpoints/pools |
 | External Python service | Bridge Python assets + grpcio/protobuf | One Python process/session authority; no BEAM required beside it |
@@ -30,7 +32,7 @@ The published compiler-only closure remains larger than its source closure becau
 
 ## Cross-repository contracts
 
-The compiler emits calls to `SnakeBridge.Runtime.invoke/4` without importing that module. A single binding plan owns generated paths, names, arities and expected exports. The operation descriptor belongs to Bridge. Runtime lowers it to a Core Operation with namespace `snakebridge.python/1`; Python positional/keyword/receiver semantics stay in its payload.
+The compiler emits calls to `SnakeBridge.Runtime.invoke/4` without importing that module. A single binding plan owns generated paths, names, arities and expected exports. The operation descriptor belongs to Bridge and carries ABI 1 plus the immutable generation identity for generated calls. Structural semantics are fixed; compatibility policy is resolved by the host rather than baking an observed interpreter into a wrapper. Runtime lowers it to a Core Operation with namespace `snakebridge.python/1`; Python positional/keyword/receiver semantics stay in its payload.
 
 Core owns target, trace, budget, scope, handle, value and outcome meaning. The gRPC component owns transport envelopes and schema. Bridge's Python bindings implement that schema; generated or authored language bindings are projections, not competing schema owners. Resource references are checked at the caller, endpoint and guest against the authority each side can establish.
 

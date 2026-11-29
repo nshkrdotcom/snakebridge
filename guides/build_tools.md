@@ -1,6 +1,6 @@
 # Explicit observation and generation tools
 
-These commands run from `apps/snakebridge` in a source checkout, or the installed flat product root. The observer is an explicit effect shell around the [pure compiler](binding_compiler.md). It starts no runtime topology.
+These commands run from `tools/snakebridge_observer` in a source checkout, or the installed flat product root. The observer is an explicit effect shell around the [pure compiler](binding_compiler.md). It starts no runtime topology.
 
 ## Explicit build workflow
 
@@ -34,7 +34,7 @@ Supply `--manifest-sha256 HEX_DIGEST` to record a reviewed lock or environment
 manifest identity. The observer treats it as operator evidence; it does not
 install packages or verify the claimed manifest. Stub acquisition remains
 `not_observed`. These fields document the observed environment and do not prove
-that a later runtime matches it. Operators pin and qualify that environment.
+that a later runtime matches it. The host evaluates deployment compatibility independently; observation provenance is not a hardcoded execution condition.
 
 Write a JSON selection such as:
 
@@ -65,3 +65,8 @@ invalidates the generation context even when the emitted source would be the
 same. `mix snakebridge.check generated_math` checks stored file integrity only;
 it does not reobserve Python or attest runtime compatibility.
 
+## Build identity and compatibility
+
+`SnakeBridge.Build.generate/4` accepts explicit planner options (`namespace`, `reserved_modules`, `missing_policy`, `stub_only_policy`). The immutable `snakebridge.generation/2` manifest includes compiler semantic identity, ABI, canonical plan hash, options hash, observation/selection hashes, generation ID, namespace, evidence, and artifact hashes. The generation ID is computed before emission; emitted sources embed it and ABI 1. `verify_reproducibility/4` replans and compares recorded identity and emitted file hashes without importing Python. Diagnostic-stub emission, richer acquisition profiles, exhaustive discovery and CLI ergonomics are subsequent implementation work. No generated source embeds host-specific paths or mandates the observation interpreter.
+
+`PYTHONPATH=...` above is a child-only invocation override for uninstalled observer assets, not a configuration input. For programmatic use resolve an explicit interpreter with Env and use `SnakeBridge.Observer.profile/2`.

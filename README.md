@@ -11,15 +11,17 @@ Python semantics and reproducible bindings over Snakepit's portable execution co
 
 This repository is an architectural skeleton with executable contracts, an offline compiler, Python semantic guest, and actual gRPC server code. Native and real-wire qualification status is explicit in [verification](guides/verification.md); Python unit tests do not substitute for those gates.
 
-## Three source projects, one product
+## Five source projects, one product
 
 | Project | Source dependencies | Responsibility |
 |---|---|---|
 | `core/snakebridge_runtime` | `snakepit_core` | Python lowering, runtime invocation and guest object semantics |
 | `core/snakebridge_compiler` | None | Pure offline semantic model, selection, planning, emission and export comparison |
-| `apps/snakebridge` | Runtime + Compiler | Default integration, guest profile, explicit observer/build tools |
+| `tools/snakebridge_env` | None | Environment declaration, resolution, preparation planning and compatibility policy |
+| `tools/snakebridge_observer` | Env + Compiler | Bounded acquisition, observation assets and explicit generation/build tools |
+| `apps/snakebridge` | Runtime + Compiler + Env + Observer | Default integration and guest deployment profile |
 
-The root coordinates Blitz/Weld only. The compiler is a real dependency-free functional core. Runtime calls an injected executor and never imports a pool, worker implementation, or gRPC channel. The composition's default executor comes from Snakepit; a native host using that default explicitly includes Snakepit's composition as well.
+The root coordinates Blitz/Weld only. Source dependencies are fixed; explicit isolated publication staging translates the Runtime dependency into the public Snakepit package. The compiler is a real dependency-free functional core. Runtime calls an injected executor and never imports a pool, worker implementation, or gRPC channel. The composition's default executor comes from Snakepit; a native host using that default explicitly includes Snakepit's composition as well.
 
 Weld produces the existing `snakebridge` artifact with a dependency on the welded `snakepit` artifact. Snakepit owns the neutral contract once. Bridge does not embed a second copy of Core or Pit's private assets.
 
@@ -66,9 +68,11 @@ mix docs
 scripts/check_python.sh
 ```
 
-`integration/runtime` exercises actual public calls and the real gRPC guest. `scripts/check_runtime.sh` requires Elixir and Python gRPC dependencies and fails clearly when they are absent. `integration/consumer` and the projection scripts qualify the detached products together. Native `source` and projection `published` dependency modes are explicit; see [packaging](guides/composition_and_packaging.md).
+`integration/runtime` exercises actual public calls and the real gRPC guest. `scripts/check_runtime.sh` requires Elixir and Python gRPC dependencies and fails clearly when they are absent. `integration/consumer` and the projection scripts qualify the detached products together. The native source graph is fixed; publication uses an explicit isolated staging graph; see [packaging](guides/composition_and_packaging.md).
 
 ## Guides
+
+- [Explicit configuration](guides/configuration.md)
 
 - [Architecture and independent roles](guides/architecture.md)
 - [Direct, pooled, and networked Python calls](guides/calling_python.md)

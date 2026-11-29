@@ -23,7 +23,7 @@ Construct a context explicitly:
 
 A runtime-only consumer uses `SnakeBridge.Context.new/2` and supplies `executor:`. The composition defaults that port to `Snakepit.Executor`; a source host must include the Pit composition to use it. Missing executor capability is a configuration error before dispatch, not evidence that Python ran.
 
-A context contains a portable target and trusted local executor selection, optional scope, a duration budget, and trace. It contains no GenServer address, gRPC channel, or absolute monotonic timestamp. A fresh call consumes a fresh budget of that duration. To share one larger workflow deadline, the host passes a reduced remaining duration for each step.
+A context contains a portable target and trusted local executor selection/options, optional scope, duration budget, trace, explicit result policy, requirements, and optional generation-specific environment approvals. It contains no GenServer address, gRPC channel, or absolute monotonic timestamp. A fresh call consumes a fresh budget of that duration. To share one larger workflow deadline, the host passes a reduced remaining duration for each step.
 
 `node` belongs to target placement. Omission preserves the target's default `:local`. The Bridge composition's optional `node:` override changes that data only. The initial local executor rejects another selector. A future remote executor must supply real owner authentication/leases; a copied PID or an automatic `:rpc.call` is not a substitute.
 
@@ -46,5 +46,12 @@ Copied-value calls can use ordinary tasks because they hold no scope. The pool's
 ## Results and errors
 
 Every invocation returns the Core Outcome; a Python exception is a completed guest result with a bounded error. A local refusal is rejected. Loss after possible dispatch is unknown. The caller decides whether an application-level retry is safe. Request IDs and trace IDs do not provide exactly-once semantics.
+
+
+## Result policy and environment requirements
+
+`SnakeBridge.Context.with_result_policy/2` selects `:copy` (portable values plus scoped opaque leaves), `:strict_copy` (no handles exported) or `:ref` (root result exported as an authorized scoped reference). `SnakeBridge.materialize/2` requests a strict copied snapshot without releasing the handle. `Context.with_scope/2` preserves all other controls.
+
+A runtime instance is selected explicitly, for example `executor_options: [runtime: Snakepit.Runtime.ref(authority_id: "analysis", registry: MyHost.Registry)]`. This is local metadata, not part of the target/wire. `requirements:` contains neutral matching constraints. `generation_approvals:` optionally enforces approved environment/session fences keyed by generated identity; omission means structural-only dispatch, not a compatibility guarantee. See [configuration](configuration.md).
 
 Sources: `0200_architecture_requirements.md`; `snake20261128.zip::snake/historical_designs/03_snakepit_decomposition/snakepit_rearch/03_pool_layer.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/06-findings.md` (G-01/G-05, I-01/I-02, R-01/R-05).

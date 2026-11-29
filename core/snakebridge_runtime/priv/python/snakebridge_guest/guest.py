@@ -11,10 +11,12 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from importlib import import_module
+import inspect
 import math
 import threading
 from uuid import uuid4
 
+from .router import GuestRouter
 from .values import Bytes, Extension, Handle, GuestError, identifier, validate
 
 _TRACE = ContextVar("snakebridge_trace", default=None)
@@ -36,6 +38,8 @@ class _Transaction:
     aliases: dict = field(default_factory=dict)
     active: set = field(default_factory=set)
     remaining: int = 10_000
+    policy: str = "copy"
+    advanced: Handle | None = None
 
     def visit(self, depth):
         self.remaining -= 1
@@ -51,7 +55,8 @@ class Guest:
         "replay": False, "resume": False,
     }
 
-    def __init__(self, worker_id, incarnation_id, *, capacity=1024, scope_capacity=4096):
+    def __init__(self, worker_id, incarnation_id, *, capacity=1024, scope_capacity=4096,
+                 trust_profile="trusted_ffi", adapters=(), environment_claims=None):
         if not identifier(worker_id) or not identifier(incarnation_id):
             raise GuestError("invalid_worker_identity")
         if type(capacity) is not int or capacity < 1 or type(scope_capacity) is not int or scope_capacity < 1:
@@ -63,6 +68,24 @@ class Guest:
         self._scopes = {}
         self._objects = {}
         self._serial = threading.RLock()
+        self._router = GuestRouter(trust_profile, adapters)
+        self._revoked = set()
+        self.cleanup_failed = False
+        # Namespaces are exact semantic versions; legacy facts remain available.
+        reflective = trust_profile == "trusted_ffi"
+        self.capabilities = dict(type(self).capabilities) if reflective else {"serial": True}
+        self.capabilities.update({
+            "capability_schema": "snakepit.capabilities/1",
+            "operations": {ns: True for ns in self._router.namespaces},
+            "guarantees": {"serial_execution": True, "resource_scopes": reflective},
+            "extensions": {"snakebridge.python/1": {
+                "awaitables": "refuse", "result_policies": ["copy", "strict_copy", "ref"],
+                "pull_iterators": True}} if reflective else {},
+            "trust_profile": trust_profile, "claims": environment_claims or {},
+        })
+        if reflective:
+            self.capabilities["operations"]["snakepit.resource"] = True
+        validate(self.capabilities)
 
     @property
     def resource_count(self):
@@ -127,6 +150,7 @@ class Guest:
         with self._serial:
             for scope in list(self._scopes.values()):
                 self.close_scope(scope)
+            self.cleanup_failed = False
             return None
 
     def _handle(self, scope, resource_id, kind):
@@ -141,7 +165,10 @@ class Guest:
         expected = self._handle(scope, handle.id, handle.kind)
         if handle != expected:
             raise GuestError("stale_handle")
-        entry = self._objects.get((*key, handle.id))
+        object_key = (*key, handle.id)
+        if object_key in self._revoked:
+            raise GuestError("stale_handle")
+        entry = self._objects.get(object_key)
         if entry is None or entry[0] != handle.kind:
             raise GuestError("stale_handle")
         return entry[1]
@@ -171,6 +198,10 @@ class Guest:
             return output
 
     def _reference(self, scope, value, transaction):
+        if inspect.isawaitable(value):
+            raise GuestError("unsupported_awaitable")
+        if transaction.policy == "strict_copy":
+            raise GuestError("non_copyable_value")
         key = self._scope(scope)
         if key is None:
             raise GuestError("scope_required")
@@ -181,6 +212,8 @@ class Guest:
         if kind == "iterator":
             for stored_key, (stored_kind, stored_value) in self._objects.items():
                 if stored_kind == "iterator" and stored_value is value:
+                    if stored_key in self._revoked:
+                        raise GuestError("stale_handle")
                     if stored_key[:3] != key:
                         raise GuestError("cursor_owned")
                     handle = self._handle(scope, stored_key[3], kind)
@@ -280,8 +313,14 @@ class Guest:
             if handle.kind == "iterator":
                 finalizer = getattr(entry[1], "close", None)
                 if finalizer is not None:
-                    finalizer()
+                    self._revoked.add(object_key)
+                    try:
+                        finalizer()
+                    except Exception:
+                        self.cleanup_failed = True
+                        raise
             del self._objects[object_key]
+            self._revoked.discard(object_key)
             return None
 
     def next(self, scope, handle):
@@ -289,20 +328,51 @@ class Guest:
                      "payload": {"receiver": handle, "args": [], "kwargs": {}}}
         return self.invoke(scope, operation)
 
+    def _invalidate_advanced(self, scope, transaction):
+        handle = transaction.advanced
+        if handle is None:
+            return None
+        key = (*self._scope_key(scope), handle.id)
+        self._revoked.add(key)
+        try:
+            self.release(scope, handle)
+            return "completed"
+        except Exception:
+            # Retain the inaccessible object solely for session cleanup.
+            self.cleanup_failed = True
+            return "failed"
+
+    @staticmethod
+    def _policy(payload):
+        policy = payload.get("result_policy", {"mode": "copy"})
+        if type(policy) is not dict or set(policy) != {"mode"} or policy["mode"] not in ("copy", "strict_copy", "ref"):
+            raise GuestError("invalid_result_policy")
+        return policy["mode"]
+
     def _prepare(self, scope, operation):
-        if type(operation) is not dict or operation.get("namespace") != "snakebridge.python/1":
+        if type(operation) is not dict:
             raise GuestError("unsupported_operation")
+        namespace = operation.get("namespace")
+        adapter = self._router.authorize(namespace)
+        if adapter is not None:
+            # Named operations are copied-value-only in the initial profile.
+            if scope is not None:
+                raise GuestError("scope_unsupported")
+            self._preflight(None, operation.get("payload"))
+            return adapter.prepare(operation.get("name"), operation.get("payload"))
         name, payload = operation.get("name"), operation.get("payload")
         if type(payload) is not dict:
             raise GuestError("invalid_payload")
+        self._policy(payload)
+        keys = set(payload) - {"result_policy"}
         args, kwargs = payload.get("args"), payload.get("kwargs")
         if type(args) is not list or type(kwargs) is not dict or not all(type(k) is str for k in kwargs):
             raise GuestError("invalid_arguments")
-        if name in ("next", "close_cursor"):
-            if set(payload) != {"receiver", "args", "kwargs"} or args or kwargs:
+        if name in ("next", "close_cursor", "materialize"):
+            if keys != {"receiver", "args", "kwargs"} or args or kwargs:
                 raise GuestError("invalid_cursor_operation")
             handle = payload["receiver"]
-            if type(handle) is not Handle or handle.kind != "iterator":
+            if type(handle) is not Handle or (name != "materialize" and handle.kind != "iterator"):
                 raise GuestError("invalid_cursor")
         else:
             if name in ("call", "construct", "class_method", "static_method", "get"):
@@ -315,7 +385,7 @@ class Guest:
                     raise GuestError("invalid_receiver")
             else:
                 raise GuestError("unsupported_operation")
-            if set(payload) != expected:
+            if keys != expected:
                 raise GuestError("invalid_payload")
             path = payload.get("path")
             if type(path) is not list or not 1 <= len(path) <= 32 or not all(identifier(p, 1024) for p in path):
@@ -326,8 +396,18 @@ class Guest:
                 raise GuestError("unexpected_arguments")
         self._preflight(scope, payload)
 
-    def _dispatch(self, scope, operation, transaction):
+    def _dispatch(self, scope, operation, transaction, prepared=None):
         name, payload = operation["name"], operation["payload"]
+        adapter = self._router.authorize(operation["namespace"])
+        if adapter is not None:
+            transaction.policy = "strict_copy"
+            result = adapter.invoke(prepared)
+            return self._encode_result(None, result, transaction)
+        transaction.policy = self._policy(payload)
+        if name == "materialize":
+            if transaction.policy == "ref":
+                raise GuestError("invalid_result_policy")
+            return self._encode_result(scope, self._entry(scope, payload["receiver"]), transaction)
         if name == "close_cursor":
             return self.release(scope, payload["receiver"])
         if name == "next":
@@ -340,7 +420,8 @@ class Guest:
             except Exception:
                 self.release(scope, handle)
                 raise
-            return self._encode(scope, {"state": "item", "value": raw}, transaction, 0)
+            transaction.advanced = handle
+            return {"state": "item", "value": self._encode_result(scope, raw, transaction)}
         # Decode only after every nested handle is checked. Building a dict/set
         # may call arbitrary user __hash__ or __eq__ methods.
         args = self._decode(scope, payload["args"])
@@ -354,19 +435,38 @@ class Guest:
             setattr(subject, member, args[0])
             return None
         value = getattr(subject, member)
+        owned_coroutine = False
         if name not in ("get", "attr"):
+            owned_coroutine = inspect.iscoroutinefunction(value)
             value = value(*args, **kwargs)
+        return self._encode_result(scope, value, transaction, owned_coroutine=owned_coroutine)
+
+    def _encode_result(self, scope, value, transaction, *, owned_coroutine=False):
+        if inspect.isawaitable(value):
+            # Never cancel a foreign Task/Future. A never-started native coroutine
+            # produced by this call can be closed without running its body.
+            if owned_coroutine and inspect.iscoroutine(value) and inspect.getcoroutinestate(value) == inspect.CORO_CREATED:
+                value.close()
+            raise GuestError("unsupported_awaitable")
+        if transaction.policy == "ref":
+            return self._reference(scope, value, transaction)
         return self._encode(scope, value, transaction, 0)
 
     def invoke(self, scope, operation):
         """In-process semantic entry point; transports use execute for outcomes."""
         with self._serial:
-            self._prepare(scope, operation)
+            prepared = self._prepare(scope, operation)
             transaction = _Transaction()
-            result = self._dispatch(scope, operation, transaction)
-            validate(result)
-            self._objects.update(transaction.pending)
-            return result
+            try:
+                result = self._dispatch(scope, operation, transaction, prepared)
+                validate(result)
+                self._objects.update(transaction.pending)
+                return result
+            except Exception:
+                if transaction.advanced is not None:
+                    self._invalidate_advanced(scope, transaction)
+                    raise GuestError("cursor_item_encoding_failed") from None
+                raise
 
     def _resource(self, operation):
         payload, name = operation.get("payload"), operation.get("name")
@@ -425,12 +525,20 @@ class Guest:
                     raise GuestError("invalid_operation")
                 scope = request.get("scope")
                 if operation.get("namespace") == "snakepit.resource":
+                    if self._router.trust_profile != "trusted_ffi":
+                        raise GuestError("capability_unsupported")
+                    proposed = operation.get("payload", {}).get("scope")
+                    if operation.get("name") == "open_scope":
+                        if scope is not None:
+                            raise GuestError("invalid_scope")
+                    elif scope is None or proposed != scope:
+                        raise GuestError("invalid_scope")
                     started = True
                     result = self._resource(operation)
                 else:
-                    self._prepare(scope, operation)
+                    prepared = self._prepare(scope, operation)
                     started = True
-                    result = self._dispatch(scope, operation, transaction)
+                    result = self._dispatch(scope, operation, transaction, prepared)
                 validate(result)
                 outcome.update(status="completed", value=result)
                 if finalize is not None:
@@ -444,9 +552,16 @@ class Guest:
                     message = str(error).encode("utf-8", "replace")[:2048].decode("utf-8", "ignore")
                 except Exception:
                     message = type(error).__name__
+                details = {"exception_type": type(error).__name__}
+                if self.cleanup_failed:
+                    details["cleanup_status"] = "failed"
+                if transaction.advanced is not None:
+                    code = "cursor_item_encoding_failed"
+                    details.update(advanced=True, cursor_invalidated=True,
+                                   cleanup_status=self._invalidate_advanced(scope, transaction))
+                    message = "Cursor advanced but its item could not be published"
                 outcome.update(status="completed" if started else "rejected", value=None,
-                               error={"code": code, "message": message,
-                                      "details": {"exception_type": type(error).__name__}})
+                               error={"code": code, "message": message, "details": details})
                 if finalize is not None:
                     finalize(outcome)
             finally:

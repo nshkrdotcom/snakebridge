@@ -3,16 +3,13 @@ defmodule SnakeBridge.Workspace.MixProject do
   @compile {:no_warn_undefined, Blitz}
 
   def project do
-    mode = dependency_mode!()
-    source_env = fn _ -> %{"SNAKEBRIDGE_DEPENDENCY_MODE" => "source"} end
-
     [
       app: :snakebridge_workspace,
       version: "1.0.0",
       elixir: "~> 1.18",
       elixirc_paths: [],
-      build_path: Path.join([__DIR__, "_build", "tooling", mode]),
-      deps_path: Path.join([__DIR__, "deps", "tooling", mode]),
+      build_path: Path.join([__DIR__, "_build", "tooling"]),
+      deps_path: Path.join([__DIR__, "deps", "tooling"]),
       deps: [
         {:blitz, "== 0.5.0", only: [:dev, :test], runtime: false},
         {:weld, "== 0.20.3", only: [:dev, :test], runtime: false},
@@ -30,28 +27,17 @@ defmodule SnakeBridge.Workspace.MixProject do
       ],
       blitz_workspace: [
         root: __DIR__,
-        projects: ["apps/*", "core/*"],
+        projects: ["apps/*", "core/*", "tools/*"],
         tasks: [
-          deps_get: [args: ["deps.get"], preflight?: false, env: source_env],
-          compile: [args: ["compile", "--warnings-as-errors"], env: source_env],
+          deps_get: [args: ["deps.get"], preflight?: false],
+          compile: [args: ["compile", "--warnings-as-errors"]],
           test: [
             args: ["test", "--warnings-as-errors"],
-            mix_env: "test",
-            env: source_env
+            mix_env: "test"
           ]
         ]
       ]
     ]
-  end
-
-  defp dependency_mode! do
-    case System.get_env("SNAKEBRIDGE_DEPENDENCY_MODE", "source") do
-      mode when mode in ["source", "published"] ->
-        mode
-
-      other ->
-        Mix.raise("SNAKEBRIDGE_DEPENDENCY_MODE must be source or published: #{inspect(other)}")
-    end
   end
 
   defp docs(args) do
@@ -64,7 +50,7 @@ defmodule SnakeBridge.Workspace.MixProject do
               command: "mix",
               args: argv,
               cd: Path.join(__DIR__, "apps/snakebridge"),
-              env: %{"MIX_ENV" => "dev", "SNAKEBRIDGE_DEPENDENCY_MODE" => "source"}
+              env: %{"MIX_ENV" => "dev"}
             )
           ]
         }

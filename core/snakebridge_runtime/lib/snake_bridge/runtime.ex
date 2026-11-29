@@ -9,22 +9,49 @@ defmodule SnakeBridge.Runtime do
   allocated here at the calling edge, outside the pure Snakepit execution core.
   """
   alias SnakeBridge.{Context, Python}
-  alias Snakepit.Core.{Contract, Error, Handle, Operation, Outcome, Request, Scope, Target, Trace, Value}
+  alias Snakepit.Core.{Contract, Error, Handle, Operation, Outcome, Request, Requirements, Scope, Target, Trace, Value}
   alias Snakepit.Core.Value.Extension
 
   def invoke(context, descriptor, args, kwargs) do
-    submit(context, Python.lower(descriptor, args, kwargs))
+    if is_map(descriptor) and Map.get(descriptor, :abi) == 1 do
+      with {:ok, configured} <- generation_context(context, descriptor) do
+        submit(configured, Python.lower(descriptor, args, kwargs))
+      else
+        {:error, error} -> rejection(context, error)
+      end
+    else
+      rejection(context, Error.new(:unsupported_binding_abi))
+    end
   end
 
+  # A host that supplies approvals selects enforced compatibility. Nil means
+  # structural-only dispatch, not a claim that an environment is compatible.
+  defp generation_context(%Context{generation_approvals: approvals} = context, %{generation_id: generation}) when is_map(approvals) do
+    with {:ok, fences} <- Map.fetch(approvals, generation),
+         {:ok, requirements} <- Requirements.with_approved_fences(context.requirements, fences) do
+      {:ok, %{context | requirements: requirements}}
+    else
+      _ -> {:error, Error.new(:environment_not_approved)}
+    end
+  end
+  defp generation_context(%Context{} = context, _), do: {:ok, context}
+  defp generation_context(_, _), do: {:error, Error.new(:invalid_context)}
+
   def next(context, handle), do: submit(context, Python.cursor_operation(:next, handle))
-  def close_cursor(context, handle), do: submit(context, Python.cursor_operation(:close_cursor, handle))
+  def close_cursor(%Context{} = context, handle), do: submit(%{context | requirements: nil}, Python.cursor_operation(:close_cursor, handle))
+  def close_cursor(context, _), do: rejection(context, Error.new(:invalid_context))
+  def materialize(%Context{} = context, %Handle{} = handle) do
+    submit(%{context | result_policy: :strict_copy}, {:ok, %Operation{namespace: "snakebridge.python/1", name: "materialize",
+      payload: %{"receiver" => handle, "args" => [], "kwargs" => %{}}}})
+  end
+  def materialize(context, _), do: rejection(context, Error.new(:invalid_handle))
 
   def open_scope(%Context{} = context, owner_id) do
     request = %{resource_request(context, :open_scope, %{}) | scope: nil}
     with :ok <- Target.validate(context.target),
          :ok <- Request.validate(request),
          true <- Contract.id?(owner_id) do
-      case capture(fn -> context.executor.open_scope(context.target, owner_id, resource_options(request)) end) do
+      case capture(fn -> context.executor.open_scope(context.target, owner_id, resource_options(context, request)) end) do
         {:ok, result} -> scope_result(request, context.target, owner_id, result)
         {:error, reason} -> scope_unknown(request, reason)
       end
@@ -54,11 +81,13 @@ defmodule SnakeBridge.Runtime do
   def release(context, _), do: rejection(context, Error.new(:scope_required))
 
   defp submit(%Context{} = context, {:ok, %Operation{} = operation}) do
+    operation = if operation.name == "close_cursor", do: operation,
+      else: %{operation | payload: Map.put(operation.payload, "result_policy", %{"mode" => Atom.to_string(context.result_policy)})}
     request = request(context, operation)
 
     with :ok <- Request.validate(request),
          :ok <- handles(operation.payload, context.scope) do
-      settle(request, fn -> context.executor.invoke(context.target, request, caller: self()) end)
+      settle(request, fn -> context.executor.invoke(context.target, request, Keyword.put(context.executor_options, :caller, self())) end)
     else
       {:error, error} -> Outcome.rejected(request, error)
     end
@@ -67,10 +96,10 @@ defmodule SnakeBridge.Runtime do
   defp submit(context, _), do: rejection(context, Error.new(:invalid_context))
 
   defp resource(context, action, arguments, payload) do
-    request = resource_request(context, action, payload)
+    request = resource_request(%{context | requirements: nil}, action, payload)
     with :ok <- Target.validate(context.target), :ok <- Request.validate(request) do
       settle(request, fn ->
-        apply(context.executor, action, [context.target | arguments] ++ [resource_options(request)])
+        apply(context.executor, action, [context.target | arguments] ++ [resource_options(context, request)])
       end)
     else
       {:error, error} -> Outcome.rejected(request, error)
@@ -80,8 +109,9 @@ defmodule SnakeBridge.Runtime do
   defp resource_request(context, action, payload),
     do: request(context, %Operation{namespace: "snakepit.resource", name: Atom.to_string(action), payload: payload})
 
-  defp resource_options(request), do: [caller: self(), request_id: request.request_id,
-    attempt_id: request.attempt_id, trace: request.trace, budget_ms: request.budget_ms]
+  defp resource_options(%Context{} = context, request), do: Keyword.merge(context.executor_options,
+    [caller: self(), request_id: request.request_id, attempt_id: request.attempt_id, trace: request.trace,
+      budget_ms: request.budget_ms, requirements: request.requirements])
 
   defp settle(request, call) do
     case capture(call) do
@@ -139,6 +169,7 @@ defmodule SnakeBridge.Runtime do
     %Request{request_id: identifier(), attempt_id: identifier(), operation: operation,
              budget_ms: if(is_struct(context, Context), do: context.budget_ms, else: 1),
              scope: if(is_struct(context, Context), do: context.scope, else: nil),
+             requirements: if(is_struct(context, Context), do: context.requirements, else: nil),
              trace: trace(context)}
   end
 

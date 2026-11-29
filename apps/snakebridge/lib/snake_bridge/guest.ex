@@ -9,21 +9,46 @@ defmodule SnakeBridge.Guest do
   """
 
   def profile(opts) when is_list(opts) do
-    python = Keyword.get(opts, :python) || System.find_executable("python3")
+    resolution = Keyword.get(opts, :resolution)
+    resolved = case resolution do
+      %SnakeBridge.Env.Resolution{} = value -> {:ok, value}
+      nil -> SnakeBridge.Env.existing(Keyword.get(opts, :python), [])
+      _ -> {:error, :invalid_environment_resolution}
+    end
     worker = Keyword.get(opts, :worker_id)
     listen = Keyword.get(opts, :listen)
     token_file = Keyword.get(opts, :token_file)
 
-    with true <- is_binary(python) and is_binary(worker) and is_binary(listen) and is_binary(token_file),
+    with {:ok, resolution} <- resolved,
+         true <- is_binary(worker) and is_binary(listen) and is_binary(token_file),
          {:ok, security} <- security(opts),
-         {:ok, paths} <- python_paths() do
-      args = ["-m", "snakebridge_channel", "--listen", listen, "--worker-id", worker,
-              "--token-file", token_file] ++ security
-      {:ok, [command: python, args: args, env: [{"PYTHONPATH", Enum.join(paths, ":")}]]}
+         {:ok, environment} <- launch_environment(resolution, Keyword.get(opts, :distribution, :bundled)) do
+      prefix = if Keyword.get(opts, :distribution, :bundled) == :installed, do: ["-I"], else: []
+      args = prefix ++ ["-m", "snakebridge_channel", "--listen", listen, "--worker-id", worker,
+              "--token-file", token_file] ++ security ++ flags(opts)
+      {:ok, [command: resolution.executable, args: args, env: environment]}
     else
       {:error, _} = error -> error
       _ -> {:error, :invalid_guest_profile}
     end
+  end
+
+  defp launch_environment(resolution, :installed), do: {:ok, resolution.environment}
+  defp launch_environment(resolution, :bundled) do
+    with {:ok, paths} <- python_paths() do
+      separator = if match?({:win32, _}, :os.type()), do: ";", else: ":"
+      {:ok, [{"PYTHONPATH", Enum.join(paths, separator)} | resolution.environment]}
+    end
+  end
+  defp launch_environment(_, _), do: {:error, :invalid_guest_distribution}
+  defp flags(opts) do
+    for {key, flag} <- [session_ttl_ms: "--session-ttl-ms", max_frame_bytes: "--max-frame-bytes",
+      maximum_concurrent_rpcs: "--maximum-concurrent-rpcs", trust_profile: "--trust-profile",
+      environment_file: "--environment-file"], value = Keyword.get(opts, key), not is_nil(value),
+      reduce: [] do
+        acc -> acc ++ [flag, to_string(value)]
+    end
+    |> Kernel.++(Enum.flat_map(Keyword.get(opts, :adapters, []), &["--adapter", &1]))
   end
 
   def python_paths do

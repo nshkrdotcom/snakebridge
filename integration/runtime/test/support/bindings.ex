@@ -26,7 +26,7 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
     selections =
       Enum.map(kinds, fn {name, _, path} ->
         %{
-          module: "SnakeBridge.RuntimeFixture.Generated",
+          module: "SnakeFixture.Generated",
           name: name,
           identity: ["snakebridge_fixture" | path]
         }
@@ -37,8 +37,8 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
     {:ok, [artifact]} = Compiler.emit(plan)
     # Profile modules run serially but may share one Mix test VM. Remove the
     # prior test-only definition before recompiling this exact emitted source.
-    :code.purge(SnakeBridge.RuntimeFixture.Generated)
-    :code.delete(SnakeBridge.RuntimeFixture.Generated)
+    :code.purge(SnakeFixture.Generated)
+    :code.delete(SnakeFixture.Generated)
     Code.compile_string(artifact.source)
     :ok
   end

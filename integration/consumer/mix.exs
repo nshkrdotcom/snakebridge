@@ -13,19 +13,5 @@ defmodule SnakeConsumer.MixProject do
 
   def application, do: [extra_applications: [:logger, :crypto]]
 
-  defp deps do
-    case System.get_env("SNAKE_CONSUMER_MODE", "hex") do
-      "hex" ->
-        [{:snakepit, "~> 1.0.0"}, {:snakebridge, "~> 1.0.0"}]
-
-      "path" ->
-        [
-          {:snakepit, path: System.fetch_env!("SNAKEPIT_ARTIFACT"), override: true},
-          {:snakebridge, path: System.fetch_env!("SNAKEBRIDGE_ARTIFACT")}
-        ]
-
-      other ->
-        Mix.raise("SNAKE_CONSUMER_MODE must be path or hex: #{inspect(other)}")
-    end
-  end
+  defp deps, do: [{:snakepit, "~> 1.0.0"}, {:snakebridge, "~> 1.0.0"}]
 end

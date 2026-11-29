@@ -1,48 +1,10 @@
-# Build, dependency selection and qualification
+# Native development, publication and integration
 
-The repository root is tooling only. The three ordinary Mix projects are the Python runtime integration and
-offline compiler under `core/`, and the composition under `apps/`.
-Blitz and Weld stay at the root. The compiler has no dependencies; the runtime
-depends only on Snakepit's neutral core in a source checkout. ExDoc is a
-development dependency of the composition and tooling root.
+The tooling root coordinates five independent Mix components: Runtime, Compiler, Env, Observer and composition. See [composition and packaging](composition_and_packaging.md). Blitz and Weld remain tooling-only. Ordinary compilation does not launch Python or install packages.
 
-## Source and published dependency modes
+## Fixed source dependencies and explicit publication
 
-`snakebridge_runtime/mix.exs` makes one explicit build-time choice:
-
-| Mode | Native Mix dependency seen by the build |
-| --- | --- |
-| `source` (default) | `{:snakepit_core, path: "../../../snakepit/core/snakepit_core"}` |
-| `published` | `{:snakepit, "~> 1.0.0"}` |
-
-Set `SNAKEBRIDGE_DEPENDENCY_MODE` to select the mode. Unknown values are errors.
-The choice does not depend on `MIX_ENV`, missing directories, or whether a
-package happens to be installed. Normal source development therefore retains
-the core-only boundary. Root source CI explicitly selects `source`. The Weld
-wrapper explicitly selects `published` before Weld evaluates the native Mix
-projects, so real Weld receives the intended ordinary `:snakepit` dependency.
-
-This is a small composition correction to the requested cross-repository
-mapping. Weld's supplied schema 2 accepts app-keyed canonical declarations with
-`requirement` and `opts`; it does not document a source app identity rename.
-`hex: :snakepit` alone would leave `:snakepit_core` as the Mix dependency app.
-This repository does not claim that package aliases solve that mismatch, add
-unsupported manifest keys, or copy the Pit core into Bridge.
-
-The dependency selector lives directly in the selected runtime project's
-`mix.exs`. The manifest also records the tooling root and wrapper as structural
-inputs and declares the public mode context. Root tooling caches are separated
-by mode. Source component directories stay independent, and Weld owns isolated
-probe, baseline and generated-product builds. Qualification always runs fresh;
-no proof reuse is claimed from a context label alone. Actual environment
-propagation through the installed Weld probes and source baseline remains a
-native qualification gate.
-
-The resulting flat artifact must have a fixed versioned `:snakepit` dependency,
-no selector or helper, no `:snakepit_core` dependency, and no copied Pit source
-or private assets. `scripts/check_projection.exs` checks those boundaries before
-real Weld verification. The external Pit package must be available either from
-official Hex or from the documented signed candidate registry.
+Runtime's authored dependency is `{:snakepit_core, path: "../../../snakepit/core/snakepit_core"}`. There is no dependency-mode environment variable or Mix environment alias for publication. `scripts/prepare_publication.py` creates a content-addressed isolated workspace under `.publication/`, replaces that exact declaration with `{:snakepit, "~> 1.0.0"}`, and checks staged authored files before reuse. The source tree is never edited. `scripts/weld.sh` evaluates the staged native graph with real Weld. This is an explicit caller-side adaptation, not an undocumented Weld manifest key or a package alias. The actual Weld projection must retain the public dependency and no private apps or copied Pit modules. The staging operation was exercised; native Weld execution was unavailable.
 
 ## Native source and docs
 
@@ -54,7 +16,7 @@ scripts/check.sh
 ```
 
 The script resolves tooling and component dependencies, compiles and tests all
-three source projects via Blitz, runs the offline downstream compiler/Docs
+five source projects via Blitz, runs the offline downstream compiler/Docs
 fixture, builds composition docs, then checks formatting. Individual projects
 retain `mix deps.get`, `mix compile` and `mix test`. Run `mix format` explicitly
 when applying formatting; the qualification script does not edit sources.
@@ -73,8 +35,8 @@ scripts/verify_weld.sh
 ```
 
 The wrapper passes the real CLI through unchanged apart from the explicit root
-and build mode. The manifest selects `apps/snakebridge`; the internal closure
-must select runtime and compiler and leave Snakepit external. Flat mode uses
+and isolated publication workspace. The manifest selects `apps/snakebridge`; the internal closure
+must select Runtime, Compiler, Env and Observer and leave Snakepit external. Flat mode uses
 mapped source tests. It does not support `verify.artifact_tests` or configured
 smoke, so the independent consumer is outside the artifact manifest.
 
@@ -155,40 +117,34 @@ blocked dependency download, static inspection, or independent Python probe
 cannot be reported as native, Weld, downstream, or actual public gRPC success.
 Keep the individual outcomes and exact commands in the handoff.
 
-## Explicit runtime qualification profiles
+## Explicit runtime integration profiles
 
 ```sh
 scripts/check_runtime.sh --offline
 scripts/check_python.sh
 scripts/check_runtime.sh
-scripts/check_runtime.sh --remote
+scripts/check_runtime.sh --remote --config /absolute/path/remote.exs
+scripts/check_runtime.sh --owned --config /absolute/path/owned.exs
 ```
 
-The offline profile compiles generated bindings into real BEAM files and checks
-their Docs chunks. The default runtime profile uses separately managed local
-Python gRPC processes through attached endpoints. `--remote` selects only the
-independently managed TLS test, requiring `SNAKEBRIDGE_REMOTE_ENDPOINT`,
-`SNAKEBRIDGE_REMOTE_WORKER_ID`, `SNAKEBRIDGE_REMOTE_TOKEN_FILE` and
-`SNAKEBRIDGE_REMOTE_CA_FILE`. The scripts use explicit test file lists because
-ExUnit inclusion filters override exclusions. Remote and Systemd tests also
-carry distinct profile tags rather than the local `:grpc` tag.
+Remote/owned configuration is a trusted Elixir Config file loaded only in an isolated fixture copy. No custom process environment variable selects a topology or carries its options. Example remote file:
 
-Owned OS reclamation is a distinct host qualification:
-
-```sh
-SNAKEBRIDGE_RUN_SYSTEMD=1 SNAKEBRIDGE_SYSTEMD_USER=fixture-account \
-  scripts/check_runtime.sh --owned
+```elixir
+import Config
+config :snakebridge_runtime_fixture, :remote,
+  endpoint: "worker.example.org:7443", worker_id: "remote-worker",
+  token_file: "/run/secrets/worker.token", cacertfile: "/etc/worker-ca.pem"
 ```
 
-This explicit profile starts and reclaims a real Systemd containment unit. It
-requires systemd 254+, unified cgroup v2, GNU timeout/sync/find, system-manager
-permission, and a configured service account resolving to the invoking test
-UID so the private fixture directory and token stay readable without broader
-permissions. `SNAKEBRIDGE_SYSTEMD_PYTHON` may select an absolute environment
-interpreter. The test retains durable records if reclamation cannot be proved.
-Controlled lifecycle/provider unit tests and attached-process fixtures do not
-qualify this owned profile, and none of these native profiles ran in the
-authoring environment.
+Owned file:
+
+```elixir
+import Config
+config :snakebridge_runtime_fixture, :owned,
+  allow_systemd: true, user: "fixture-account", python: "/absolute/venv/bin/python"
+```
+
+The owned profile requires the Systemd system manager, version 254+, cgroup v2, controller permissions and a service account resolving to the invoking UID. It retains records on unresolved reclamation. Attachment and deterministic provider fixtures do not prove physical reclamation. Separate test file lists avoid inadvertently selecting remote or owned profiles. The local/default profile is an attached fixture; no provider is auto-selected.
 
 ## Supplied tool contracts
 

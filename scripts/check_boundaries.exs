@@ -1,17 +1,28 @@
 Mix.start()
 
-unless System.get_env("SNAKEBRIDGE_DEPENDENCY_MODE", "source") == "source",
-  do: raise("Source boundary checks require SNAKEBRIDGE_DEPENDENCY_MODE=source")
-
 expected = [
   snakebridge_runtime: [:snakepit_core],
   snakebridge_compiler: [],
-  snakebridge: [:snakebridge_runtime, :snakebridge_compiler]
+  snakebridge_env: [],
+  snakebridge_observer: [:snakebridge_env, :snakebridge_compiler],
+  snakebridge: [
+    :snakebridge_runtime,
+    :snakebridge_compiler,
+    :snakebridge_env,
+    :snakebridge_observer
+  ]
 ]
 
 for {app, required} <- expected do
-  group = if app == :snakebridge, do: "apps", else: "core"
+  group =
+    cond do
+      app == :snakebridge -> "apps"
+      app in [:snakebridge_env, :snakebridge_observer] -> "tools"
+      true -> "core"
+    end
+
   path = Path.join([__DIR__, "..", group, Atom.to_string(app)])
+
   Mix.Project.in_project(app, path, fn _ ->
     config = Mix.Project.config()
     unless config[:app] == app, do: raise("Wrong source app for #{app}")
@@ -22,7 +33,12 @@ for {app, required} <- expected do
     unless Enum.sort(internal) == Enum.sort(required),
       do: raise("Wrong internal dependencies for #{app}: #{inspect(internal)}")
 
-    if app in [:snakebridge_compiler, :snakebridge_runtime] do
+    if app in [
+         :snakebridge_compiler,
+         :snakebridge_runtime,
+         :snakebridge_env,
+         :snakebridge_observer
+       ] do
       unless Enum.sort(names) == Enum.sort(required),
         do: raise("Unexpected dependency in independent component #{app}")
     end
@@ -32,4 +48,4 @@ for {app, required} <- expected do
   end)
 end
 
-IO.puts("Native Mix source dependency boundaries match the three-project composition.")
+IO.puts("Native Mix source dependency boundaries match the five-project composition.")

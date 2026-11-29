@@ -7,11 +7,5 @@ defmodule SnakeBridge.Runtime.MixProject do
 
   def application, do: [extra_applications: [:crypto]]
 
-  defp pit_dep do
-    case System.get_env("SNAKEBRIDGE_DEPENDENCY_MODE", "source") do
-      "source" -> {:snakepit_core, path: "../../../snakepit/core/snakepit_core"}
-      "published" -> {:snakepit, "~> 1.0.0"}
-      other -> Mix.raise("SNAKEBRIDGE_DEPENDENCY_MODE must be source or published, got: #{inspect(other)}")
-    end
-  end
+  defp pit_dep, do: {:snakepit_core, path: "../../../snakepit/core/snakepit_core"}
 end

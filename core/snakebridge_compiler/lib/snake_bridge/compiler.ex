@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Compiler.Plan do
   @moduledoc "The only authority for selected targets, generated names and exports."
   @enforce_keys [:bindings]
-  defstruct [:bindings]
+  defstruct [:bindings, options: []]
   @type t :: %__MODULE__{bindings: [map()]}
 end
 
@@ -23,31 +23,78 @@ defmodule SnakeBridge.Compiler do
   """
   alias SnakeBridge.Compiler.{Artifact, Observation, Plan, Symbol}
 
-  @reserved ~w(after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__)
+  @reserved ~w(after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__ __snakebridge_abi__ __snakebridge_generation__)
 
   defdelegate normalize(observations), to: Observation
   defdelegate environment(observations), to: Observation
 
-  def plan(symbols, selections) when is_list(symbols) and is_list(selections) do
+  def semantic_id, do: "snakebridge.compiler/2"
+  def runtime_abi, do: "snakebridge.abi/1"
+  def plan(symbols, selections, opts \\ [])
+  def plan(symbols, selections, opts) when is_list(symbols) and is_list(selections) and is_list(opts) do
     with true <- Observation.bounded_list?(symbols, 4096) and Observation.bounded_list?(selections, 4096),
          {:ok, index} <- index(symbols),
-         {:ok, bindings} <- Observation.collect(selections, &binding(index, &1)),
+         :ok <- validate_options(opts),
+         {:ok, bindings} <- selected_bindings(index, selections, opts),
+         :ok <- namespace_ownership(bindings, opts),
          :ok <- no_collisions(bindings) do
-      {:ok, %Plan{bindings: Enum.sort_by(bindings, &{&1.module, &1.name, &1.arity})}}
+      {:ok, %Plan{bindings: Enum.sort_by(bindings, &{&1.module, &1.name, &1.arity}), options: Enum.sort(opts)}}
     else
       false -> {:error, :selection_limit}
       {:error, _} = error -> error
     end
   end
-  def plan(_, _), do: {:error, :invalid_selection}
+  def plan(_, _, _), do: {:error, :invalid_selection}
 
-  def emit(%Plan{bindings: bindings}) do
+  defp validate_options(opts) do
+    if Keyword.keyword?(opts) and Enum.uniq(Keyword.keys(opts)) == Keyword.keys(opts) and
+         Enum.all?(Keyword.keys(opts), &(&1 in [:namespace, :reserved_modules, :missing_policy, :stub_only_policy, :input_identity])) and
+         Keyword.get(opts, :missing_policy, :strict) in [:strict, :omit] and
+         Keyword.get(opts, :stub_only_policy, :strict) in [:strict, :allow_unverified] and
+         (is_nil(opts[:namespace]) or module?(opts[:namespace])) and
+         (is_nil(opts[:input_identity]) or (is_binary(opts[:input_identity]) and byte_size(opts[:input_identity]) == 64)) and
+         is_list(Keyword.get(opts, :reserved_modules, [])) and Enum.all?(Keyword.get(opts, :reserved_modules, []), &module?/1),
+      do: :ok, else: {:error, :invalid_plan_options}
+  end
+
+  defp selected_bindings(index, selections, opts) do
+    with {:ok, bindings} <- Observation.collect(selections, fn selection ->
+      case binding(index, selection) do
+        {:ok, %{symbol: %{availability: :observed}} = selected} -> {:ok, selected}
+        {:ok, %{symbol: %{availability: :stub_only}} = selected} ->
+          if Keyword.get(opts, :stub_only_policy, :strict) == :allow_unverified,
+            do: {:ok, selected}, else: {:error, {:unverified_symbol, selection.identity}}
+        {:error, {:missing_observation, _}} = error ->
+          if Keyword.get(opts, :missing_policy, :strict) == :omit and Map.get(selection, :optional, false),
+            do: {:ok, nil}, else: error
+        error -> error
+      end
+    end), do: {:ok, Enum.reject(bindings, &is_nil/1)}
+  end
+
+  defp namespace_ownership(bindings, opts) do
+    namespace = opts[:namespace]
+    reserved = Keyword.get(opts, :reserved_modules, [])
+    if Enum.all?(bindings, fn binding ->
+      module = binding.module
+      not Enum.any?(["Snakepit", "SnakeBridge", "Elixir"], &(module == &1 or String.starts_with?(module, &1 <> "."))) and
+        module not in reserved and (is_nil(namespace) or module == namespace or String.starts_with?(module, namespace <> "."))
+    end), do: :ok, else: {:error, :namespace_conflict}
+  end
+
+  def plan_digest(%Plan{} = plan), do: digest(:erlang.term_to_binary(plan, [:deterministic]))
+  def generation_id(%Plan{} = plan), do: digest(:erlang.term_to_binary({semantic_id(), runtime_abi(), plan_digest(plan)}, [:deterministic]))
+  defp digest(data), do: :crypto.hash(:sha256, data) |> Base.encode16(case: :lower)
+
+  def emit(%Plan{bindings: bindings} = plan) do
     files = bindings |> Enum.group_by(& &1.module) |> Enum.sort_by(&elem(&1, 0))
     {:ok, Enum.map(files, fn {module, selected} ->
       exports = Enum.map(selected, &{&1.name, &1.arity})
-      definitions = Enum.map_join(selected, "\n", &definition/1)
+      definitions = Enum.map_join(selected, "\n", &definition(&1, generation_id(plan)))
       source = "defmodule #{module} do\n  @moduledoc false\n" <>
-        "  def __snakebridge_exports__, do: #{inspect(exports, limit: :infinity)}\n\n" <>
+        "  def __snakebridge_exports__, do: #{inspect(exports, limit: :infinity)}\n" <>
+        "  def __snakebridge_abi__, do: 1\n" <>
+        "  def __snakebridge_generation__, do: #{inspect(generation_id(plan))}\n\n" <>
         definitions <> "end\n"
       %Artifact{module: module, path: output_path(module), source: source, exports: exports}
     end)}
@@ -73,19 +120,23 @@ defmodule SnakeBridge.Compiler do
 
   defp binding(index, %{module: module, name: name, identity: identity}) do
     with true <- module?(module) and name?(name),
-         {:ok, symbol} <- Map.fetch(index, identity) do
+         {:ok, symbol} <- Map.fetch(index, identity),
+         :ok <- available_shape(symbol) do
       [python_module | path] = identity
       receiver? = symbol.kind in [:method, :attr, :set_attr]
       path = if receiver?, do: [List.last(path)], else: path
-      descriptor = %{kind: symbol.kind, module: python_module, path: path}
+      descriptor = %{abi: 1, kind: symbol.kind, module: python_module, path: path}
       {:ok, %{module: module, name: name, arity: if(receiver?, do: 4, else: 3),
               receiver?: receiver?, descriptor: descriptor, symbol: symbol}}
     else
       false -> {:error, :invalid_selection}
       :error -> {:error, {:missing_observation, identity}}
+      {:error, _} = error -> error
     end
   end
   defp binding(_, _), do: {:error, :invalid_selection}
+  defp available_shape(%{kind: nil, identity: identity}), do: {:error, {:missing_observation, identity}}
+  defp available_shape(_), do: :ok
 
   defp module?(value), do: is_binary(value) and byte_size(value) <= 512 and length(String.split(value, ".")) <= 32 and Regex.match?(~r/\A[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*\z/, value)
   defp name?(value), do: is_binary(value) and byte_size(value) <= 128 and value not in @reserved and Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, value)
@@ -106,9 +157,9 @@ defmodule SnakeBridge.Compiler do
     path <> ".ex"
   end
 
-  defp definition(binding) do
+  defp definition(binding, generation) do
     arguments = if binding.receiver?, do: "context, receiver, args, kwargs", else: "context, args, kwargs"
-    descriptor = inspect(binding.descriptor, limit: :infinity, printable_limit: :infinity)
+    descriptor = inspect(Map.put(binding.descriptor, :generation_id, generation), limit: :infinity, printable_limit: :infinity)
     descriptor = if binding.receiver?, do: "Map.put(#{descriptor}, :receiver, receiver)", else: descriptor
     doc = inspect(binding.symbol.doc || false, limit: :infinity, printable_limit: :infinity)
     "  @doc #{doc}\n" <>

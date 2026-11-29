@@ -22,17 +22,20 @@ shutil.copytree(pit, run / "artifacts" / "snakepit", ignore=ignore)
 shutil.copytree(bridge, run / "artifacts" / "snakebridge", ignore=ignore)
 shutil.copytree(repo / "integration" / "consumer", run / "consumer",
                 ignore=shutil.ignore_patterns("deps", "_build", "mix.lock"))
+project = run / "consumer" / "mix.exs"
+source = project.read_text()
+old = 'defp deps, do: [{:snakepit, "~> 1.0.0"}, {:snakebridge, "~> 1.0.0"}]'
+new = 'defp deps, do: [{:snakepit, path: "../artifacts/snakepit", override: true}, {:snakebridge, path: "../artifacts/snakebridge"}]'
+if source.count(old) != 1:
+    raise SystemExit("consumer declaration changed")
+project.write_text(source.replace(old, new))
 fixture = repo / "integration" / "runtime"
 shutil.copytree(fixture / "test", run / "consumer" / "test", dirs_exist_ok=True, ignore=ignore)
 shutil.copytree(fixture / "fixtures", run / "consumer" / "fixtures", ignore=ignore)
 PY
 printf 'Detached consumer and evidence directory: %s\n' "$run_root"
 unset MIX_BUILD_PATH MIX_BUILD_ROOT MIX_DEPS_PATH MIX_LOCKFILE MIX_PATH ERL_LIBS
-unset SNAKEBRIDGE_DEPENDENCY_MODE
 export MIX_ENV=test
-export SNAKE_CONSUMER_MODE=path
-export SNAKEPIT_ARTIFACT="$run_root/artifacts/snakepit"
-export SNAKEBRIDGE_ARTIFACT="$run_root/artifacts/snakebridge"
 cd "$run_root/consumer"
 mix deps.get
 mix compile --warnings-as-errors

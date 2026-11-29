@@ -18,6 +18,5 @@ export MIX_ENV=dev
 mix deps.get
 mix run --no-start "$repo_root/scripts/schema_vectors.exs" authored "$work/authored.json"
 mix run --no-start "$repo_root/scripts/schema_vectors.exs" "$work/elixir" "$work/generated.json"
-export PYTHONPATH="$repo_root/apps/snakebridge/priv/python:$repo_root/core/snakebridge_runtime/priv/python${PYTHONPATH:+:$PYTHONPATH}"
-python3 "$repo_root/scripts/check_schema.py" "$work/canonical.pb" "$work/authored.json" "$work/generated.json"
+PYTHONPATH="$repo_root/apps/snakebridge/priv/python:$repo_root/core/snakebridge_runtime/priv/python" python3 "$repo_root/scripts/check_schema.py" "$work/canonical.pb" "$work/authored.json" "$work/generated.json"
 printf 'Schema qualification evidence retained at %s\n' "$work"

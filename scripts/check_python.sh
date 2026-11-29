@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export PYTHONPATH="$repo_root/apps/snakebridge/priv/python:$repo_root/core/snakebridge_runtime/priv/python${PYTHONPATH:+:$PYTHONPATH}"
-python3 -m unittest discover -s "$repo_root/core/snakebridge_runtime/test/python" -p 'test_*.py' -v
-python3 -m unittest discover -s "$repo_root/apps/snakebridge/test/python" -p 'test_*.py' -v
-# An optional unittest skip is useful during local editing, but this gate must
-# not report full channel acceptance without the real network dependencies.
+paths="$repo_root/apps/snakebridge/priv/python:$repo_root/core/snakebridge_runtime/priv/python:$repo_root/tools/snakebridge_observer/priv/python"
+for group in core/snakebridge_runtime apps/snakebridge tools/snakebridge_observer; do
+  PYTHONPATH="$paths" python3 -m unittest discover -s "$repo_root/$group/test/python" -p 'test_*.py' -v
+done
 python3 "$repo_root/scripts/check_toolchain.py" grpc

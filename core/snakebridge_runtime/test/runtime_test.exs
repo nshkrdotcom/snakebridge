@@ -38,22 +38,22 @@ defmodule SnakeBridge.RuntimeTest do
   test "target selection never changes the Python operation or supplied causality" do
     for selector <- [{:worker, "direct"}, {:pool, "cpu"}, {"custom", "remote"}] do
       assert {:ok, ctx} = context(selector)
-      result = Runtime.invoke(ctx, %{abi: 1, kind: :call, module: "fixture", path: ["echo"]}, [nil], %{"timeout" => 4})
+      result = Runtime.invoke(ctx, %{abi: 2, kind: :call, module: "fixture", path: ["echo"]}, [nil], %{"timeout" => 4})
       assert %Outcome{status: :completed, trace: %Trace{trace_id: "trace-1"}} = result
       {kind, id} = selector
       assert result.value["target"] == [to_string(kind), id]
       assert result.value["budget_ms"] == 1000
-      assert result.value["namespace"] == "snakebridge.python/1"
+      assert result.value["namespace"] == "snakebridge.python/2"
       assert result.value["name"] == "call"
       assert result.value["payload"]["args"] == [nil]
-      assert result.value["payload"]["kwargs"] == %{"timeout" => 4}
+      assert result.value["payload"]["kwargs"] == SnakeBridge.Python.dict([["timeout", 4]])
       assert result.value["payload"]["path"] == ["echo"]
     end
   end
 
   test "omission and explicit None remain different requests" do
     assert {:ok, ctx} = context({:worker, "direct"})
-    descriptor = %{abi: 1, kind: :call, module: "fixture", path: ["echo"]}
+    descriptor = %{abi: 2, kind: :call, module: "fixture", path: ["echo"]}
     one = Runtime.invoke(ctx, descriptor, [], %{})
     two = Runtime.invoke(ctx, descriptor, [nil], %{})
     assert one.value["payload"]["args"] == []
@@ -70,6 +70,6 @@ defmodule SnakeBridge.RuntimeTest do
     assert {:error, %{code: :invalid_context}} = Context.new(target, executor: Direct, node: "other-owner")
     assert {:ok, ctx} = context({:worker, "direct"})
     assert %Outcome{status: :rejected} =
-             Runtime.invoke(ctx, %{abi: 1, kind: :call, module: "fixture", path: ["echo"]}, [], ctx)
+             Runtime.invoke(ctx, %{abi: 2, kind: :call, module: "fixture", path: ["echo"]}, [], ctx)
   end
 end

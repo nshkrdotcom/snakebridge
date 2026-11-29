@@ -49,3 +49,14 @@ for {app, required} <- expected do
 end
 
 IO.puts("Native Mix source dependency boundaries match the five-project composition.")
+
+
+root = Path.expand("..", __DIR__)
+modules = for path <- Path.wildcard(Path.join(root, "{apps,core,tools}/*/lib/**/*.ex")),
+              [_, name] <- Regex.scan(~r/^\s*defmodule\s+([A-Za-z0-9_.]+)\s+do/m, File.read!(path)),
+              do: {name, path}
+for {name, paths} <- Enum.group_by(modules, &elem(&1, 0), &elem(&1, 1)), length(paths) != 1,
+  do: raise("Duplicate source module #{name}: #{inspect(paths)}")
+assets = Path.wildcard(Path.join(root, "{apps,core,tools}/*/priv/python/*/__init__.py"))
+for {name, paths} <- Enum.group_by(assets, &(Path.basename(Path.dirname(&1)))), length(paths) != 1,
+  do: raise("Duplicate Python package #{name}: #{inspect(paths)}")

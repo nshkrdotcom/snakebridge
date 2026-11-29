@@ -32,7 +32,7 @@ The published compiler-only closure remains larger than its source closure becau
 
 ## Cross-repository contracts
 
-The compiler emits calls to `SnakeBridge.Runtime.invoke/4` without importing that module. A single binding plan owns generated paths, names, arities and expected exports. The operation descriptor belongs to Bridge and carries ABI 1 plus the immutable generation identity for generated calls. Structural semantics are fixed; compatibility policy is resolved by the host rather than baking an observed interpreter into a wrapper. Runtime lowers it to a Core Operation with namespace `snakebridge.python/1`; Python positional/keyword/receiver semantics stay in its payload.
+The compiler emits calls to `SnakeBridge.Runtime.invoke/4` without importing that module. A single binding plan owns generated paths, names, arities and expected exports. The operation descriptor belongs to Bridge and carries ABI 2 plus the immutable generation identity for generated calls. Structural semantics are fixed; compatibility policy is resolved by the host rather than baking an observed interpreter into a wrapper. Runtime lowers it to a Core Operation with namespace `snakebridge.python/2`; Python positional/keyword/receiver semantics stay in its payload.
 
 Core owns target, trace, budget, scope, handle, value and outcome meaning. The gRPC component owns transport envelopes and schema. Bridge's Python bindings implement that schema; generated or authored language bindings are projections, not competing schema owners. Resource references are checked at the caller, endpoint and guest against the authority each side can establish.
 

@@ -41,9 +41,9 @@ defmodule SnakeBridge.Env do
     executable = System.find_executable(python)
     environment = Keyword.get(opts, :environment, [])
     if is_binary(executable) and is_list(environment) and Enum.all?(environment, fn
-      {key, value} when is_binary(key) and is_binary(value) -> key != "PYTHONPATH"
+      {key, value} when is_binary(key) and is_binary(value) -> key not in ["PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONSTARTUP"] and key != "" and not String.contains?(key, ["=", <<0>>]) and not String.contains?(value, <<0>>)
       _ -> false
-    end) do
+    end) and length(Enum.uniq_by(environment, &elem(&1, 0))) == length(environment) do
       {:ok, %Resolution{executable: Path.expand(executable), environment: environment,
         evidence: %Evidence{facts: Keyword.get(opts, :evidence, %{}), source: :operator_attested}}}
     else
@@ -51,6 +51,41 @@ defmodule SnakeBridge.Env do
     end
   end
   def existing(_, _), do: {:error, :invalid_interpreter}
+
+  @doc "Validate an explicitly constructed local resolution without discovering an interpreter."
+  def valid_resolution?(%Resolution{executable: executable, environment: environment, evidence: %Evidence{}}) do
+    is_binary(executable) and Path.type(executable) == :absolute and is_list(environment) and
+      Enum.all?(environment, fn
+        {key, value} when is_binary(key) and is_binary(value) ->
+          key not in ["PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONSTARTUP"] and key != "" and
+            not String.contains?(key, ["=", <<0>>]) and not String.contains?(value, <<0>>)
+        _ -> false
+      end) and length(Enum.uniq_by(environment, &elem(&1, 0))) == length(environment)
+  end
+  def valid_resolution?(_), do: false
+
+  @doc "Run a bundled entry point in isolated Python with verified package origins."
+  def bundled_args(assets, modules, entry, args) do
+    # Each asset is {root, package}. Only these roots and explicit workload roots
+    # enter sys.path; verify the package selected by Python before executing it.
+    script = """
+    import importlib.util, pathlib, runpy, sys
+    n, m = int(sys.argv[1]), int(sys.argv[2])
+    entry = sys.argv[3]
+    pairs = list(zip(sys.argv[4:4+2*n:2], sys.argv[5:4+2*n:2]))
+    roots = sys.argv[4+2*n:4+2*n+m]
+    sys.path[:0] = list(dict.fromkeys([root for root, _ in pairs] + roots))
+    for root, package in pairs:
+        spec = importlib.util.find_spec(package)
+        expected = pathlib.Path(root, package, '__init__.py').resolve()
+        if spec is None or spec.origin is None or pathlib.Path(spec.origin).resolve() != expected:
+            raise RuntimeError('bundled package origin mismatch')
+    sys.argv = [entry] + sys.argv[4+2*n+m:]
+    runpy.run_module(entry, run_name='__main__')
+    """
+    ["-I", "-c", script, Integer.to_string(length(assets)), Integer.to_string(length(modules)), entry] ++
+      Enum.flat_map(assets, fn {root, package} -> [root, package] end) ++ modules ++ args
+  end
 end
 
 defmodule SnakeBridge.Env.Compatibility do

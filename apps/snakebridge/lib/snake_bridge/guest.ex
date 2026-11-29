@@ -9,6 +9,11 @@ defmodule SnakeBridge.Guest do
   """
 
   def profile(opts) when is_list(opts) do
+    if valid_options?(opts), do: profile_validated(opts), else: {:error, :invalid_guest_profile}
+  end
+  def profile(_), do: {:error, :invalid_guest_profile}
+
+  defp profile_validated(opts) do
     resolution = Keyword.get(opts, :resolution)
     resolved = case resolution do
       %SnakeBridge.Env.Resolution{} = value -> {:ok, value}
@@ -20,31 +25,48 @@ defmodule SnakeBridge.Guest do
     token_file = Keyword.get(opts, :token_file)
 
     with {:ok, resolution} <- resolved,
-         true <- is_binary(worker) and is_binary(listen) and is_binary(token_file),
+         true <- SnakeBridge.Env.valid_resolution?(resolution),
+         true <- is_binary(worker) and byte_size(worker) in 1..256 and is_binary(listen) and is_binary(token_file),
          {:ok, security} <- security(opts),
-         {:ok, environment} <- launch_environment(resolution, Keyword.get(opts, :distribution, :bundled)) do
-      prefix = if Keyword.get(opts, :distribution, :bundled) == :installed, do: ["-I"], else: []
-      args = prefix ++ ["-m", "snakebridge_channel", "--listen", listen, "--worker-id", worker,
-              "--token-file", token_file] ++ security ++ flags(opts)
-      {:ok, [command: resolution.executable, args: args, env: environment]}
+         args = ["--listen", listen, "--worker-id", worker, "--token-file", token_file] ++ security ++ flags(opts),
+         {:ok, command_args} <- launch_args(Keyword.get(opts, :distribution, :bundled), Keyword.get(opts, :module_roots, []), args) do
+      {:ok, [command: resolution.executable, args: command_args, env: resolution.environment]}
     else
       {:error, _} = error -> error
       _ -> {:error, :invalid_guest_profile}
     end
   end
 
-  defp launch_environment(resolution, :installed), do: {:ok, resolution.environment}
-  defp launch_environment(resolution, :bundled) do
-    with {:ok, paths} <- python_paths() do
-      separator = if match?({:win32, _}, :os.type()), do: ";", else: ":"
-      {:ok, [{"PYTHONPATH", Enum.join(paths, separator)} | resolution.environment]}
+  defp launch_args(:installed, [], args), do: {:ok, ["-I", "-m", "snakebridge_channel", "--installed" | args]}
+  defp launch_args(:bundled, roots, args) do
+    with {:ok, runtime} <- private_for(SnakeBridge.Runtime),
+         {:ok, composition} <- private_for(__MODULE__) do
+      {:ok, SnakeBridge.Env.bundled_args([{Path.join(runtime, "python"), "snakebridge_guest"},
+        {Path.join(composition, "python"), "snakebridge_channel"}], roots, "snakebridge_channel", args)}
     end
   end
-  defp launch_environment(_, _), do: {:error, :invalid_guest_distribution}
+  defp launch_args(_, _, _), do: {:error, :invalid_guest_distribution}
+
+  defp valid_options?(opts) do
+    keys = [:resolution, :python, :worker_id, :listen, :token_file, :distribution, :module_roots,
+      :insecure_loopback, :tls_cert, :tls_key, :client_ca, :session_ttl_ms, :max_frame_bytes,
+      :maximum_concurrent_rpcs, :trust_profile, :environment_file, :adapters]
+    Keyword.keyword?(opts) and Enum.uniq(Keyword.keys(opts)) == Keyword.keys(opts) and
+      Enum.all?(Keyword.keys(opts), &(&1 in keys)) and
+      (Keyword.has_key?(opts, :resolution) != Keyword.has_key?(opts, :python)) and
+      bounded?(Keyword.get(opts, :session_ttl_ms, 30_000), 300, 300_000) and
+      bounded?(Keyword.get(opts, :max_frame_bytes, 8_388_608), 4096, 8_388_608) and
+      bounded?(Keyword.get(opts, :maximum_concurrent_rpcs, 32), 2, 128) and
+      Keyword.get(opts, :trust_profile, :trusted_ffi) in [:trusted_ffi, :constrained_service, "trusted_ffi", "constrained_service"] and
+      is_list(Keyword.get(opts, :adapters, [])) and Enum.all?(Keyword.get(opts, :adapters, []), &is_binary/1) and
+      is_list(Keyword.get(opts, :module_roots, [])) and
+      Enum.all?(Keyword.get(opts, :module_roots, []), &(is_binary(&1) and Path.type(&1) == :absolute))
+  end
+  defp bounded?(value, low, high), do: is_integer(value) and value >= low and value <= high
   defp flags(opts) do
     for {key, flag} <- [session_ttl_ms: "--session-ttl-ms", max_frame_bytes: "--max-frame-bytes",
       maximum_concurrent_rpcs: "--maximum-concurrent-rpcs", trust_profile: "--trust-profile",
-      environment_file: "--environment-file"], value = Keyword.get(opts, key), not is_nil(value),
+      environment_file: "--environment-file"], value = Keyword.get(opts, key, Map.get(%{session_ttl_ms: 30_000, max_frame_bytes: 8_388_608, maximum_concurrent_rpcs: 32, trust_profile: :trusted_ffi}, key)), not is_nil(value),
       reduce: [] do
         acc -> acc ++ [flag, to_string(value)]
     end
@@ -71,7 +93,10 @@ defmodule SnakeBridge.Guest do
 
   defp security(opts) do
     case Keyword.get(opts, :insecure_loopback, false) do
-      true -> {:ok, ["--insecure-loopback"]}
+      true ->
+        if is_binary(opts[:listen]) and (String.starts_with?(opts[:listen], "127.0.0.1:") or String.starts_with?(opts[:listen], "[::1]:")) and
+           not Enum.any?([:tls_cert, :tls_key, :client_ca], &Keyword.has_key?(opts, &1)),
+          do: {:ok, ["--insecure-loopback"]}, else: {:error, :invalid_loopback_configuration}
       false ->
         cert = Keyword.get(opts, :tls_cert)
         key = Keyword.get(opts, :tls_key)
@@ -82,6 +107,7 @@ defmodule SnakeBridge.Guest do
         else
           {:error, :tls_configuration_required}
         end
+      _ -> {:error, :invalid_security_configuration}
     end
   end
 end

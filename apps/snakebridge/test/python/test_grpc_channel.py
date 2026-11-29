@@ -43,13 +43,13 @@ class GRPCChannelTests(unittest.TestCase):
 
     def hello(self, client_id="client"):
         return self.body(self.stub.Hello(self.frame(dict(client_id=client_id, worker_id="worker",
-            session_ttl_ms=600, max_frame_bytes=8_388_608)), metadata=self.metadata, timeout=2))
+            session_ttl_ms=600, max_frame_bytes=8_388_608, body_contract="snakepit.body/2")), metadata=self.metadata, timeout=2))
 
     def invocation(self, hello, module="builtins", path="sum", args=None):
         from snakebridge_channel import wire
         request = dict(request_id="request", attempt_id="attempt", budget_ms=2000, scope=None,
             trace=dict(trace_id="trace", span_id="span", parent_span_id=None, metadata={"source": "wire-test"}),
-            operation=dict(namespace="snakebridge.python/1", name="call",
+            operation=dict(namespace="snakebridge.python/2", name="call",
                            payload=dict(module=module, path=[path], args=args if args is not None else [[1, 2, 3]], kwargs={})))
         fence = {key: hello[key] for key in ("worker_id", "incarnation_id", "session_id")}
         return self.frame(dict(fence, request=wire.encode_request(request)))
@@ -58,7 +58,7 @@ class GRPCChannelTests(unittest.TestCase):
         from snakebridge_channel import wire
         with self.assertRaises(self.grpc.RpcError) as failure:
             self.stub.Hello(self.frame(dict(client_id="client", worker_id="worker",
-                session_ttl_ms=600, max_frame_bytes=8_388_608)), timeout=2)
+                session_ttl_ms=600, max_frame_bytes=8_388_608, body_contract="snakepit.body/2")), timeout=2)
         self.assertEqual(self.grpc.StatusCode.UNAUTHENTICATED, failure.exception.code())
         hello = self.hello()
         self.assertEqual(hello["session_id"], self.hello()["session_id"])

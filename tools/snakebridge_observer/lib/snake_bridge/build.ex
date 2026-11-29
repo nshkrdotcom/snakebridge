@@ -15,7 +15,8 @@ defmodule SnakeBridge.Build do
   @manifest "generation.etf"
 
   def generate(observation_path, selection_path, destination, opts \\ []) do
-    with {:ok, observations} <- read_data(observation_path),
+    with :ok <- publication_options(opts),
+         {:ok, observations} <- read_data(observation_path),
          {:ok, selections} <- read_data(selection_path),
          {:ok, symbols} <- Compiler.normalize(observations),
          {:ok, environment} <- Compiler.environment(observations),
@@ -30,7 +31,8 @@ defmodule SnakeBridge.Build do
         "runtime_abi" => Compiler.runtime_abi(),
         "generation_id" => Compiler.generation_id(plan),
         "plan_sha256" => Compiler.plan_digest(plan),
-        "options_sha256" => digest(:erlang.term_to_binary(Enum.sort(opts), [:deterministic])),
+        "plan_encoding" => Compiler.plan_encoding(),
+        "options_sha256" => digest(:erlang.term_to_binary(Compiler.canonical_options(opts), [:deterministic])),
         "namespace" => Keyword.get(opts, :namespace),
         "environment" => environment,
         "observations_sha256" => digest(:erlang.term_to_binary(observations, [:deterministic])),
@@ -54,7 +56,7 @@ defmodule SnakeBridge.Build do
          true <- is_list(files) and length(files) <= 4096,
          {:ok, _environment} <- Compiler.environment(manifest),
          :ok <- manifest_identity(manifest),
-         :ok <- manifest_files(files),
+         :ok <- manifest_files(files, manifest["namespace"]),
          :ok <- verify_file_set(destination, files),
          :ok <- verify_files(destination, files),
          :ok <- verify_context(manifest, opts) do
@@ -66,6 +68,10 @@ defmodule SnakeBridge.Build do
   end
 
   defp verify_context(_manifest, []), do: :ok
+  defp verify_context(manifest, [manifest_sha256: expected]) when is_binary(expected) do
+    if digest(:erlang.term_to_binary(manifest, [:deterministic])) == expected,
+      do: :ok, else: {:error, :manifest_identity_mismatch}
+  end
   defp verify_context(manifest, opts) when is_list(opts) do
     if Keyword.keyword?(opts) and Enum.sort(Keyword.keys(opts)) == [:observations, :selections] do
       with {:ok, observations} <- read_data(Keyword.fetch!(opts, :observations)),
@@ -87,7 +93,8 @@ defmodule SnakeBridge.Build do
   defp verify_context(_, _), do: {:error, :invalid_verification_context}
 
   def verify_reproducibility(destination, observation_path, selection_path, opts \\ []) do
-    with {:ok, manifest} <- verify(destination, observations: observation_path, selections: selection_path),
+    with :ok <- publication_options(opts),
+         {:ok, manifest} <- verify(destination, observations: observation_path, selections: selection_path),
          {:ok, observations} <- read_data(observation_path),
          {:ok, selections} <- read_data(selection_path),
          {:ok, symbols} <- Compiler.normalize(observations),
@@ -98,7 +105,7 @@ defmodule SnakeBridge.Build do
            manifest["runtime_abi"] == Compiler.runtime_abi() and
            manifest["plan_sha256"] == Compiler.plan_digest(plan) and
            manifest["generation_id"] == Compiler.generation_id(plan) and
-           manifest["options_sha256"] == digest(:erlang.term_to_binary(Enum.sort(opts), [:deterministic])) and
+           manifest["options_sha256"] == digest(:erlang.term_to_binary(Compiler.canonical_options(opts), [:deterministic])) and
            manifest["files"] == Enum.map(artifacts, fn artifact ->
              %{"path" => artifact.path, "module" => artifact.module,
                "exports" => Enum.map(artifact.exports, &Tuple.to_list/1), "sha256" => digest(artifact.source)}
@@ -175,16 +182,41 @@ defmodule SnakeBridge.Build do
 
   defp manifest_identity(manifest) do
     keys = ~w(generation_id plan_sha256 options_sha256 observations_sha256 selections_sha256)
-    if is_binary(manifest["compiler_id"]) and manifest["runtime_abi"] == Compiler.runtime_abi() and
+    fields = ~w(schema compiler_id runtime_abi generation_id plan_sha256 plan_encoding options_sha256 namespace environment observations_sha256 selections_sha256 files)
+    if Enum.sort(Map.keys(manifest)) == Enum.sort(fields) and
+         manifest["compiler_id"] == Compiler.semantic_id() and manifest["runtime_abi"] == Compiler.runtime_abi() and
+         manifest["plan_encoding"] == Compiler.plan_encoding() and Compiler.module?(manifest["namespace"]) and
+         manifest["generation_id"] == Compiler.generation_id_from_digest(manifest["plan_sha256"]) and
          Enum.all?(keys, fn key -> is_binary(manifest[key]) and Regex.match?(~r/^[0-9a-f]{64}$/, manifest[key]) end),
       do: :ok, else: {:error, :invalid_generation_manifest}
   end
 
-  defp manifest_files(files) do
-    if Enum.all?(files, fn
-      %{"path" => path, "sha256" => digest} when is_binary(path) and is_binary(digest) -> safe_path?(path)
+  defp manifest_files(files, namespace) do
+    valid = Enum.all?(files, fn
+      %{"path" => path, "module" => module, "exports" => exports, "sha256" => hash} = file
+          when is_binary(path) and is_binary(hash) and is_list(exports) ->
+        map_size(file) == 4 and Compiler.module?(module) and
+          (module == namespace or String.starts_with?(module, namespace <> ".")) and
+          safe_path?(path) and path == Compiler.output_path(module) and
+          Regex.match?(~r/^[0-9a-f]{64}$/, hash) and
+          length(exports) <= 4096 and Enum.uniq(exports) == exports and
+          Enum.all?(exports, fn
+            [name, arity] -> Compiler.name?(name) and arity in [3, 4]
+            _ -> false
+          end)
       _ -> false
-    end), do: :ok, else: {:error, :invalid_generation_manifest}
+    end)
+    if valid and length(Enum.uniq_by(files, & &1["path"])) == length(files) and
+         length(Enum.uniq_by(files, & &1["module"])) == length(files),
+      do: :ok, else: {:error, :invalid_generation_manifest}
+  end
+
+  defp publication_options(opts) do
+    if Keyword.keyword?(opts) and Enum.uniq(Keyword.keys(opts)) == Keyword.keys(opts) and
+         Enum.all?(Keyword.keys(opts), &(&1 in [:namespace, :reserved_modules, :missing_policy, :stub_only_policy])) and
+         Compiler.module?(opts[:namespace]) and Keyword.has_key?(opts, :reserved_modules) and
+         is_list(opts[:reserved_modules]) and Enum.all?(opts[:reserved_modules], &Compiler.module?/1),
+      do: :ok, else: {:error, :explicit_namespace_and_reserved_inventory_required}
   end
 
   defp verify_file_set(destination, files) do

@@ -46,7 +46,7 @@ Convert it without executing Elixir and generate a new output directory:
 
 ```sh
 PYTHONPATH=priv/python python3 -m snakebridge_observe.etf selection.json selection.etf
-mix snakebridge.generate observations.etf selection.etf generated_math
+mix snakebridge.generate observations.etf selection.etf generated_math ExampleMath
 mix snakebridge.check generated_math observations.etf selection.etf
 ```
 
@@ -67,6 +67,6 @@ it does not reobserve Python or attest runtime compatibility.
 
 ## Build identity and compatibility
 
-`SnakeBridge.Build.generate/4` accepts explicit planner options (`namespace`, `reserved_modules`, `missing_policy`, `stub_only_policy`). The immutable `snakebridge.generation/2` manifest includes compiler semantic identity, ABI, canonical plan hash, options hash, observation/selection hashes, generation ID, namespace, evidence, and artifact hashes. The generation ID is computed before emission; emitted sources embed it and ABI 1. `verify_reproducibility/4` replans and compares recorded identity and emitted file hashes without importing Python. Diagnostic-stub emission, richer acquisition profiles, exhaustive discovery and CLI ergonomics are subsequent implementation work. No generated source embeds host-specific paths or mandates the observation interpreter.
+`SnakeBridge.Build.generate/4` requires explicit `namespace` and `reserved_modules` (an empty inventory is explicit), with optional `missing_policy` and `stub_only_policy`. The immutable `snakebridge.generation/2` manifest includes compiler semantic identity, ABI, versioned canonical plan encoding and hash, options hash, observation/selection hashes, generation ID, namespace, evidence, and artifact hashes. The generation ID is computed before emission; emitted sources embed it and ABI 2. `verify_reproducibility/4` replans and compares recorded identity and emitted file hashes without importing Python. Diagnostic-stub emission, richer acquisition profiles, exhaustive discovery and CLI ergonomics are subsequent implementation work. No generated source embeds host-specific paths or mandates the observation interpreter.
 
 `PYTHONPATH=...` above is a child-only invocation override for uninstalled observer assets, not a configuration input. For programmatic use resolve an explicit interpreter with Env and use `SnakeBridge.Observer.profile/2`.

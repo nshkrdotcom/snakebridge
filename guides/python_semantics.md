@@ -49,10 +49,21 @@ The initial profile does not advertise push streaming, host callbacks, async gen
 
 ## Initial activity, trust and result contracts
 
-The versioned reflective namespace is `snakebridge.python/1`. `trusted_ffi` registers that namespace; `constrained_service` registers only explicit `app.*` versioned named-operation adapters. The latter has no generic reflection or resource-control operation by default. Adapter preparation is validation-only; invocation returns a semantic result to the one Guest settlement/staging pipeline. No adapter owns a separate resource table. Deployment must trust the adapter code itself.
+The versioned reflective namespace is `snakebridge.python/2`. `trusted_ffi` registers that namespace; `constrained_service` registers only explicit `app.*` versioned named-operation adapters. The latter has no generic reflection or resource-control operation by default. Adapter preparation is validation-only; invocation returns a semantic result to the one Guest settlement/staging pipeline. No adapter owns a separate resource table. Deployment must trust the adapter code itself.
 
 The initial ordinary-awaitable policy is `refuse`: an awaitable is not returned as a successful opaque handle. A newly created native coroutine can be closed without executing its body; an arbitrary external task is not cancelled. Async event-loop ownership is a separate later profile.
 
 After a cursor advances, a failure anywhere in value validation or complete-frame encoding invalidates it terminally. The completed error `cursor_item_encoding_failed` identifies advancement, invalidation and cleanup status. No later pull silently skips the item. Failed/hung finalization retains cleanup responsibility and blocks session reuse; uncertain delivery remains unknown. `:copy`, `:strict_copy`, and `:ref` are Context controls, not Python kwargs. Materialization is a copied snapshot with the reference lifetime unchanged.
 
 Sources: `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/04-runtime-lifecycle.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/06-findings.md` (R-06–R-13); `snake20261128.zip::snake/historical_designs/06_alternative_runtimes_and_distribution/ferrousbridge/03_b_resource_lifecycle_design.md`; `snake20261128.zip::snake/historical_designs/06_alternative_runtimes_and_distribution/elixir_py/0240_claude.md`.
+
+### ABI 2 changes
+
+Python dictionaries use the ordered `python/dict` extension even when all keys
+are strings. Ordered keyword pair lists preserve insertion order; ordinary maps
+are unordered conveniences. Duplicate keyword names are refused. Managed cursor
+handles are not reflective receivers or ordinary nested arguments. Awaitables,
+futures and asynchronous iterables are not published as managed values. Cursor
+cleanup revokes the handle before invoking user code, retains unresolved failure,
+and never automatically repeats arbitrary finalizers. The guest retires an
+uncertain incarnation rather than equating a new lease with recovery.

@@ -61,7 +61,7 @@ class WireTests(unittest.TestCase):
         guest.open_scope(scope)
         request = dict(request_id="r", attempt_id="a", budget_ms=1000, scope=scope,
             trace=dict(trace_id="t", span_id="s", parent_span_id=None, metadata={}),
-            operation=dict(namespace="snakebridge.python/1", name="call",
+            operation=dict(namespace="snakebridge.python/2", name="call",
                 payload=dict(module="builtins", path=["eval"],
                              args=["[object() for _ in range(30)]"], kwargs={})))
         encoded = []
@@ -90,7 +90,8 @@ class LeaseTests(unittest.TestCase):
         self.assertEqual(sid, lease.claim_cleanup(4.0))
         self.assertIsNone(lease.claim_cleanup(4.0))
         lease.cleanup_finished(sid, True)
-        self.assertNotEqual(sid, lease.open("other", 4.1)["session_id"])
+        with self.assertRaises(LeaseError):
+            lease.open("other", 4.1)
 
     def test_expiry_does_not_pretend_running_python_stopped(self):
         lease = Lease(ttl_ms=3000)

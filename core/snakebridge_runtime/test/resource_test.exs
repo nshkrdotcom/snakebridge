@@ -65,8 +65,10 @@ defmodule SnakeBridge.ResourceTest do
       assert %Outcome{status: :completed, error: nil} = outcome
       assert outcome.request_id == opts[:request_id]
       assert outcome.attempt_id == opts[:attempt_id]
-      assert outcome.trace == context.trace
-      assert opts[:trace] == context.trace
+      assert outcome.trace == opts[:trace]
+      assert outcome.trace.trace_id == context.trace.trace_id
+      assert outcome.trace.parent_span_id == context.trace.span_id
+      refute opts[:trace].span_id == context.trace.span_id
       assert opts[:caller] == self()
       assert opts[:budget_ms] == 1000
       outcome
@@ -86,7 +88,9 @@ defmodule SnakeBridge.ResourceTest do
       assert_receive {:resource_call, ^action, opts}
       assert outcome.request_id == opts[:request_id]
       assert outcome.attempt_id == opts[:attempt_id]
-      assert outcome.trace == context.trace
+      assert outcome.trace == opts[:trace]
+      assert outcome.trace.trace_id == context.trace.trace_id
+      assert outcome.trace.parent_span_id == context.trace.span_id
     end
   end
 
@@ -99,7 +103,7 @@ defmodule SnakeBridge.ResourceTest do
       assert error.details["request_id"] == opts[:request_id]
       assert error.details["attempt_id"] == opts[:attempt_id]
       assert error.details["trace_id"] == context.trace.trace_id
-      assert opts[:trace] == context.trace
+      refute opts[:trace].span_id == context.trace.span_id
       assert opts[:caller] == self()
       if worker == "known-error", do: assert(error.details["cause"] == "offline")
     end

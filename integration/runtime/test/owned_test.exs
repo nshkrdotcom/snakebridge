@@ -57,17 +57,11 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
         listen: endpoint,
         token_file: token,
         python: python,
-        insecure_loopback: true
+        insecure_loopback: true,
+        module_roots: [@fixtures]
       )
 
-    environment = System.find_executable("env") || flunk("POSIX env executable is required")
-    {"PYTHONPATH", paths} = List.keyfind(Keyword.fetch!(profile, :env), "PYTHONPATH", 0)
-
-    command = [
-      environment,
-      "PYTHONPATH=" <> paths <> ":" <> @fixtures,
-      Keyword.fetch!(profile, :command) | Keyword.fetch!(profile, :args)
-    ]
+    command = [Keyword.fetch!(profile, :command) | Keyword.fetch!(profile, :args)]
 
     intent = %{
       id: "snakebridge-fixture-" <> unique,
@@ -109,7 +103,7 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
         trace: Snakepit.trace(trace_id: "owned-origin", span_id: "owned-call")
       )
 
-    assert %Outcome{status: :completed, value: %{"value" => 17}} =
+    assert %Outcome{status: :completed, value: %Snakepit.Core.Value.Extension{namespace: "python", name: "dict", value: [["value", 17], ["kwargs", %Snakepit.Core.Value.Extension{name: "dict", value: []}]]}} =
              Generated.echo(context, [17], %{})
 
     {:ok, scope} = SnakeBridge.open_scope(context, "owned-test-owner")
@@ -126,9 +120,10 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
 
     assert %{phase: :running, capacity_owned: true} = Lifecycle.status(custodian)
     assert {:ok, {:present, _receipt}} = Systemd.inspect(intent, provider_options)
-    Lifecycle.retire(custodian, :fixture_complete)
+    [{worker, _}] = Registry.lookup(Snakepit.Registry, {"owned-fixture", :worker, "owned"})
+    assert :ok = Snakepit.Worker.Endpoint.drain(worker, scope_policy: :wait)
     await(fn -> match?(%{phase: :gone, capacity_owned: false}, Lifecycle.status(custodian)) end)
-    assert {:ok, :absent} = Systemd.inspect(intent, provider_options)
+    assert {:ok, []} = Systemd.inventory(provider_options)
     stop_supervised!(Snakepit.Runtime)
   end
 

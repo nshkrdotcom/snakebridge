@@ -17,6 +17,7 @@ from . import MAX_FRAME_BYTES, PROTOCOL
 
 MAX_JSON_DEPTH = 128
 MAX_VALUE_BYTES = 1_048_576
+MAX_INTEGER_BYTES = 4096
 MAX_BUDGET_MS = 86_400_000
 _DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)\Z", re.ASCII)
 _SCOPE_IDS = ("authority_id", "authority_epoch", "worker_id", "incarnation_id", "id", "owner_id")
@@ -43,7 +44,7 @@ def decimal_encode(value):
 
 
 def decimal_decode(value):
-    if type(value) is not str or len(value) > MAX_VALUE_BYTES or not _DECIMAL.fullmatch(value):
+    if type(value) is not str or len(value) > MAX_INTEGER_BYTES or value == "-0" or not _DECIMAL.fullmatch(value):
         raise WireError("invalid_integer")
     negative = value.startswith("-")
     digits = value[1:] if negative else value
@@ -99,6 +100,24 @@ def _pairs(pairs):
     return result
 
 
+def _structural_integer(value):
+    if len(value) > 20:
+        raise WireError("invalid_integer")
+    number = decimal_decode(value)
+    if not -(2**63) <= number < 2**64:
+        raise WireError("invalid_integer")
+    return number
+
+
+def _finite_float(value):
+    if len(value) > 64:
+        raise WireError("invalid_float")
+    number = float(value)
+    if not math.isfinite(number):
+        raise WireError("nonfinite_float")
+    return number
+
+
 def _invalid_constant(_value):
     raise WireError("nonfinite_float")
 
@@ -109,7 +128,8 @@ def decode_body(body, *, maximum=MAX_FRAME_BYTES):
     _scan_json(body)
     try:
         result = json.loads(body.decode("utf-8"), object_pairs_hook=_pairs,
-                            parse_int=decimal_decode, parse_constant=_invalid_constant)
+                            parse_int=_structural_integer, parse_float=_finite_float,
+                            parse_constant=_invalid_constant)
     except (ValueError, UnicodeError, RecursionError) as error:
         raise WireError("invalid_json") from error
     if type(result) is not dict:
@@ -222,6 +242,8 @@ def decode_value(value, *, max_depth=32, max_items=10_000, max_bytes=MAX_VALUE_B
                 raw = base64.b64decode(item, validate=True)
             except (ValueError, binascii.Error) as error:
                 raise WireError("invalid_bytes") from error
+            if base64.b64encode(raw).decode("ascii") != item:
+                raise WireError("invalid_bytes")
             charge(depth, len(raw))
             return Bytes(raw)
         if kind == "extension" and identifier(node["namespace"]) and identifier(node["name"]):
@@ -296,7 +318,7 @@ def _scope(scope, encode):
         raise WireError("invalid_scope")
     result = {key: _identity(scope[key]) for key in _SCOPE_IDS}
     generation = scope["generation"]
-    if type(generation) is not int or generation < 0:
+    if type(generation) is not int or not 0 <= generation <= 2**32 - 1:
         raise WireError("invalid_scope")
     function = encode_value if encode else decode_value
     pool = function(scope["pool"], max_depth=4, max_items=64, max_bytes=4096)

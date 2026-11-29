@@ -24,7 +24,7 @@ defmodule SnakeBridge.BuildTest do
     selected = [%{"module" => "Example.Math", "name" => "sqrt", "identity" => ["math", "sqrt"]}]
     File.write!(input, :erlang.term_to_binary(observation))
     File.write!(selection, :erlang.term_to_binary(selected))
-    assert {:ok, manifest} = Build.generate(input, selection, destination)
+    assert {:ok, manifest} = Build.generate(input, selection, destination, namespace: "Example", reserved_modules: [])
     assert {:ok, ^manifest} = Build.verify(destination)
     assert manifest["environment"] == environment
     assert {:ok, ^manifest} = Build.verify(destination, observations: input, selections: selection)
@@ -37,7 +37,7 @@ defmodule SnakeBridge.BuildTest do
     File.write!(Path.join(destination, "unexpected.ex"), "defmodule Unexpected do end")
     assert {:error, :generation_file_set_changed} = Build.verify(destination)
     File.rm!(Path.join(destination, "unexpected.ex"))
-    assert {:error, :destination_exists} = Build.generate(input, selection, destination)
+    assert {:error, :destination_exists} = Build.generate(input, selection, destination, namespace: "Example", reserved_modules: [])
     [file] = manifest["files"]
     File.write!(Path.join(destination, file["path"]), "defmodule Corrupt do end")
     assert {:error, {:hash_mismatch, _}} = Build.verify(destination)

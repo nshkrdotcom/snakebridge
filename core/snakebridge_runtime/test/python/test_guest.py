@@ -55,15 +55,15 @@ class GuestTests(unittest.TestCase):
         payload = {"module": __name__, "path": ["Fixture", name],
                    "args": args or [], "kwargs": kwargs or {}}
         payload.update(descriptor)
-        return {"namespace": "snakebridge.python/1", "name": "call", "payload": payload}
+        return {"namespace": "snakebridge.python/2", "name": "call", "payload": payload}
 
     def invoke(self, operation, scope=None):
         return self.guest.invoke(scope or self.scope, operation)
 
     def test_none_and_omission_are_distinct(self):
-        self.assertEqual(self.invoke(self.operation("echo")), ["omitted", {}])
+        self.assertEqual(self.invoke(self.operation("echo")), ["omitted", Extension("python", "dict", [])])
         self.assertEqual(self.invoke(self.operation("echo", [None], {"timeout": 4})),
-                         [None, {"timeout": 4}])
+                         [None, Extension("python", "dict", [["timeout", 4]])])
 
     def test_static_parameter_named_self_is_not_removed(self):
         self.assertEqual(self.invoke(self.operation("static_self", [17])), 17)
@@ -71,7 +71,7 @@ class GuestTests(unittest.TestCase):
     def test_handle_use_and_stale_incarnation_rejection(self):
         handle = self.invoke(self.operation("new_object"))
         self.assertIsInstance(handle, Handle)
-        operation = {"namespace": "snakebridge.python/1", "name": "method",
+        operation = {"namespace": "snakebridge.python/2", "name": "method",
                      "payload": {"receiver": handle, "path": ["add"], "args": [4], "kwargs": {}}}
         self.assertEqual(self.invoke(operation), 5)
         stale = dataclasses.replace(handle, incarnation_id="incarnation-old")
@@ -204,14 +204,14 @@ class GuestTests(unittest.TestCase):
         self.assertEqual(self.guest.resource_count, 0)
         ref = self.invoke(self.operation("echo", [5], result_policy={"mode": "ref"}))
         self.assertIsInstance(ref, Handle)
-        op = {"namespace": "snakebridge.python/1", "name": "materialize", "payload": {
+        op = {"namespace": "snakebridge.python/2", "name": "materialize", "payload": {
             "receiver": ref, "args": [], "kwargs": {}, "result_policy": {"mode": "strict_copy"}}}
-        self.assertEqual(self.invoke(op), [5, {}])
+        self.assertEqual(self.invoke(op), [5, Extension("python", "dict", [])])
         self.assertEqual(self.guest.resource_count, 1)
 
     def test_cursor_value_failure_invalidates_instead_of_skipping(self):
         cursor = self.guest.encode(self.scope, iter(["x" * 1_048_577, 42]))
-        op = {"namespace": "snakebridge.python/1", "name": "next", "payload": {"receiver": cursor, "args": [], "kwargs": {}}}
+        op = {"namespace": "snakebridge.python/2", "name": "next", "payload": {"receiver": cursor, "args": [], "kwargs": {}}}
         outcome = self.guest.execute(self.request(op, self.scope))
         self.assertEqual(outcome["error"]["code"], "cursor_item_encoding_failed")
         self.assertTrue(outcome["error"]["details"]["advanced"])
@@ -221,7 +221,7 @@ class GuestTests(unittest.TestCase):
 
     def test_cursor_frame_failure_invalidates_before_publication(self):
         cursor = self.guest.encode(self.scope, iter([1, 2]))
-        op = {"namespace": "snakebridge.python/1", "name": "next", "payload": {"receiver": cursor, "args": [], "kwargs": {}}}
+        op = {"namespace": "snakebridge.python/2", "name": "next", "payload": {"receiver": cursor, "args": [], "kwargs": {}}}
         def finalize(outcome):
             if outcome["error"] is None:
                 raise ValueError("response frame too large")
@@ -248,9 +248,9 @@ class GuestTests(unittest.TestCase):
         scope_open = guest.execute(self.request({"namespace": "snakepit.resource", "name": "open_scope", "payload": {"scope": self.scope}}))
         self.assertEqual(scope_open["status"], "rejected")
         reply = guest.execute(self.request({"namespace": "app.echo/1", "name": "echo", "payload": {"hello": 1}}))
-        self.assertEqual(reply["value"], {"hello": 1})
+        self.assertEqual(reply["value"], Extension("python", "dict", [["hello", 1]]))
         self.assertEqual(guest.resource_count, 0)
-        self.assertNotIn("snakebridge.python/1", guest.capabilities["operations"])
+        self.assertNotIn("snakebridge.python/2", guest.capabilities["operations"])
 
 
 if __name__ == "__main__":

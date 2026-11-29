@@ -13,7 +13,7 @@ defmodule SnakeBridge.Runtime do
   alias Snakepit.Core.Value.Extension
 
   def invoke(context, descriptor, args, kwargs) do
-    if is_map(descriptor) and Map.get(descriptor, :abi) == 1 do
+    if is_map(descriptor) and Map.get(descriptor, :abi) == 2 do
       with {:ok, configured} <- generation_context(context, descriptor) do
         submit(configured, Python.lower(descriptor, args, kwargs))
       else
@@ -41,7 +41,7 @@ defmodule SnakeBridge.Runtime do
   def close_cursor(%Context{} = context, handle), do: submit(%{context | requirements: nil}, Python.cursor_operation(:close_cursor, handle))
   def close_cursor(context, _), do: rejection(context, Error.new(:invalid_context))
   def materialize(%Context{} = context, %Handle{} = handle) do
-    submit(%{context | result_policy: :strict_copy}, {:ok, %Operation{namespace: "snakebridge.python/1", name: "materialize",
+    submit(%{context | result_policy: :strict_copy}, {:ok, %Operation{namespace: "snakebridge.python/2", name: "materialize",
       payload: %{"receiver" => handle, "args" => [], "kwargs" => %{}}}})
   end
   def materialize(context, _), do: rejection(context, Error.new(:invalid_handle))
@@ -161,7 +161,7 @@ defmodule SnakeBridge.Runtime do
   end
 
   defp rejection(context, error) do
-    operation = %Operation{namespace: "snakebridge.python/1", name: "invalid", payload: nil}
+    operation = %Operation{namespace: "snakebridge.python/2", name: "invalid", payload: nil}
     Outcome.rejected(request(context, operation), error)
   end
 
@@ -173,7 +173,8 @@ defmodule SnakeBridge.Runtime do
              trace: trace(context)}
   end
 
-  defp trace(%Context{trace: %Trace{} = trace}), do: trace
+  defp trace(%Context{trace: %Trace{} = trace}),
+    do: %{trace | parent_span_id: trace.span_id, span_id: :crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}
   defp trace(_), do: %Trace{trace_id: identifier(), span_id: :crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}
   defp identifier, do: :crypto.strong_rand_bytes(16) |> Base.encode16(case: :lower)
 

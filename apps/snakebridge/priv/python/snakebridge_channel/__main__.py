@@ -1,12 +1,43 @@
 """Explicit user-managed or host-owned guest process entry point."""
 import argparse
 import json
+import os
+from pathlib import Path
 from importlib import import_module
 import sys
+import hashlib
+from importlib import metadata, util
+
+
+def verify_installed():
+    distribution = metadata.distribution("snakebridge-guest")
+    files = {str(entry): entry for entry in distribution.files or ()}
+    names = ("snakebridge_channel/__init__.py", "snakebridge_channel/__main__.py",
+             "snakebridge_channel/protocol_pb2.py", "snakebridge_channel/protocol_pb2_grpc.py",
+             "snakebridge_channel/schema_identity.json", "snakebridge_guest/__init__.py")
+    if not all(name in files for name in names):
+        raise ValueError("incomplete guest distribution")
+    paths = {name: Path(distribution.locate_file(files[name])).resolve() for name in names}
+    for package in ("snakebridge_channel", "snakebridge_guest"):
+        spec = util.find_spec(package)
+        if spec is None or spec.origin is None or Path(spec.origin).resolve() != paths[package + "/__init__.py"]:
+            raise ValueError("guest package origin mismatch")
+    if Path(__file__).resolve() != paths["snakebridge_channel/__main__.py"]:
+        raise ValueError("guest entry point origin mismatch")
+    data = paths["snakebridge_channel/schema_identity.json"].read_bytes()
+    if len(data) > 4096:
+        raise ValueError("invalid schema identity")
+    identity = json.loads(data)
+    if identity.get("protocol") != 1 or identity.get("body_contract") != "snakepit.body/2" or identity.get("runtime_abi") != "snakebridge.abi/2":
+        raise ValueError("guest distribution contract mismatch")
+    for name, key in (("protocol_pb2.py", "bindings_sha256"), ("protocol_pb2_grpc.py", "grpc_bindings_sha256")):
+        if hashlib.sha256(paths["snakebridge_channel/" + name].read_bytes()).hexdigest() != identity.get(key):
+            raise ValueError("guest binding identity mismatch")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Run the authenticated SnakeBridge gRPC guest")
+    parser.add_argument("--installed", action="store_true", help="require assembled distribution identity")
     parser.add_argument("--listen", required=True)
     parser.add_argument("--worker-id", required=True)
     parser.add_argument("--token-file", required=True)
@@ -26,6 +57,8 @@ def main():
     except ImportError:
         parser.exit(2, "SnakeBridge channel requires grpcio and protobuf in this Python environment.\n")
     try:
+        if args.installed or (Path(__file__).resolve().parent / "schema_identity.json").is_file():
+            verify_installed()
         adapters = []
         for entry in args.adapter:
             module, separator, factory = entry.partition(":")
@@ -39,12 +72,21 @@ def main():
             if len(data) > 65536:
                 raise ValueError("environment claims exceed limit")
             claims = {"operator_attested": json.loads(data)}
+        launch_secret = None
+        credentials = os.environ.get("CREDENTIALS_DIRECTORY")
+        if credentials:
+            proof = Path(credentials) / "snakepit-launch-proof"
+            if proof.is_file():
+                with proof.open("rb") as handle:
+                    launch_secret = handle.read(33)
+                if len(launch_secret) != 32:
+                    raise ValueError("invalid launch credential")
         server, service, endpoint = create_server(listen=args.listen, worker_id=args.worker_id,
             token=read_token(args.token_file), tls_cert=args.tls_cert, tls_key=args.tls_key,
             client_ca=args.client_ca, insecure_loopback=args.insecure_loopback,
             session_ttl_ms=args.session_ttl_ms, max_frame_bytes=args.max_frame_bytes,
             maximum_concurrent_rpcs=args.maximum_concurrent_rpcs, trust_profile=args.trust_profile,
-            adapters=adapters, environment_claims=claims)
+            adapters=adapters, environment_claims=claims, launch_secret=launch_secret)
         server.start()
         service.start()
     except (ValueError, OSError, ImportError, AttributeError):

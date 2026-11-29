@@ -46,6 +46,7 @@ def identifier(value, max_bytes=256):
 
 
 def _integer_bytes(value, budget):
+    budget = min(budget, 4096)
     sign = 1 if value < 0 else 0
     value = abs(value)
     if value == 0:
@@ -59,6 +60,8 @@ def _integer_bytes(value, budget):
         digits += 1
     while digits > 1 and value < 10 ** (digits - 1):
         digits -= 1
+    if digits + sign > budget:
+        raise GuestError("value_limit")
     return digits + sign
 
 
@@ -74,7 +77,7 @@ def validate(value, *, max_depth=32, max_items=10_000, max_bytes=1_048_576):
                      "scope_id", "owner_id", "id", "kind")
             if not all(identifier(getattr(node, name)) for name in names):
                 raise GuestError("invalid_handle")
-            if type(node.scope_generation) is not int or node.scope_generation < 0:
+            if type(node.scope_generation) is not int or not 0 <= node.scope_generation <= 2**32 - 1:
                 raise GuestError("invalid_handle")
             node = asdict(node)
         remaining -= 1

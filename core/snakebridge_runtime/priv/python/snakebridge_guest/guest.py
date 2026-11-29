@@ -6,7 +6,8 @@ It never kills processes, retries calls, reconnects, schedules a pool, or claims
 that cancellation stopped arbitrary Python. The serial lock is enforced here
 so other clients cannot bypass an Elixir endpoint's concurrency assumptions.
 """
-from collections.abc import Iterator
+from collections.abc import AsyncIterable, Iterator
+from concurrent.futures import Future
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -21,7 +22,7 @@ from .values import Bytes, Extension, Handle, GuestError, identifier, validate
 
 _TRACE = ContextVar("snakebridge_trace", default=None)
 _SCOPE_FIELDS = ("authority_id", "authority_epoch", "worker_id", "incarnation_id",
-                 "id", "owner_id", "generation")
+                 "id", "owner_id", "generation", "pool")
 
 
 def current_trace():
@@ -49,7 +50,7 @@ class _Transaction:
 
 class Guest:
     capabilities = {
-        "language": "python", "semantics": "snakebridge.python/1", "serial": True,
+        "language": "python", "semantics": "snakebridge.python/2", "serial": True,
         "scopes": True, "handles": True, "pull_iterators": True,
         "callbacks": False, "push_streams": False, "durable_jobs": False,
         "replay": False, "resume": False,
@@ -78,7 +79,7 @@ class Guest:
             "capability_schema": "snakepit.capabilities/1",
             "operations": {ns: True for ns in self._router.namespaces},
             "guarantees": {"serial_execution": True, "resource_scopes": reflective},
-            "extensions": {"snakebridge.python/1": {
+            "extensions": {"snakebridge.python/2": {
                 "awaitables": "refuse", "result_policies": ["copy", "strict_copy", "ref"],
                 "pull_iterators": True}} if reflective else {},
             "trust_profile": trust_profile, "claims": environment_claims or {},
@@ -97,12 +98,15 @@ class Guest:
         return scope["authority_id"], scope["authority_epoch"], scope["id"]
 
     def _validate_scope(self, scope):
-        if type(scope) is not dict or not all(name in scope for name in _SCOPE_FIELDS):
+        if type(scope) is not dict or set(scope) != set(_SCOPE_FIELDS):
             raise GuestError("invalid_scope")
-        if not all(identifier(scope[name]) for name in _SCOPE_FIELDS if name != "generation"):
+        if not all(identifier(scope[name]) for name in _SCOPE_FIELDS if name not in ("generation", "pool")):
             raise GuestError("invalid_scope")
-        if type(scope["generation"]) is not int or scope["generation"] < 0:
+        if type(scope["generation"]) is not int or not 0 <= scope["generation"] <= 2**32 - 1:
             raise GuestError("invalid_scope")
+        if scope["pool"] is not None and type(scope["pool"]) is not dict:
+            raise GuestError("invalid_scope")
+        validate(scope["pool"], max_depth=4, max_items=64, max_bytes=4096)
         if scope["worker_id"] != self.worker_id or scope["incarnation_id"] != self.incarnation_id:
             raise GuestError("stale_scope")
 
@@ -134,10 +138,15 @@ class Guest:
             if key not in self._scopes:
                 return None
             self._scope(scope)
+            failed = False
             for object_key, (kind, _obj) in list(self._objects.items()):
                 if object_key[:3] == key:
-                    self.release(scope, self._handle(scope, object_key[3], kind))
-            # A finalizer exception retains the scope and remaining obligations.
+                    try:
+                        self.release(scope, self._handle(scope, object_key[3], kind))
+                    except BaseException:
+                        failed = True
+            if failed:
+                raise GuestError("cleanup_unresolved")
             del self._scopes[key]
             return None
 
@@ -149,8 +158,12 @@ class Guest:
         """
         with self._serial:
             for scope in list(self._scopes.values()):
-                self.close_scope(scope)
-            self.cleanup_failed = False
+                try:
+                    self.close_scope(scope)
+                except BaseException:
+                    self.cleanup_failed = True
+            if self.cleanup_failed:
+                raise GuestError("cleanup_unresolved")
             return None
 
     def _handle(self, scope, resource_id, kind):
@@ -173,7 +186,7 @@ class Guest:
             raise GuestError("stale_handle")
         return entry[1]
 
-    def _preflight(self, scope, value):
+    def _preflight(self, scope, value, *, managed_cursor=False):
         validate(value)
         self._scope(scope)
         pending = [value]
@@ -181,6 +194,8 @@ class Guest:
             node = pending.pop()
             if type(node) is Handle:
                 self._entry(scope, node)
+                if node.kind == "iterator" and not managed_cursor:
+                    raise GuestError("managed_cursor_requires_cursor_operation")
             elif type(node) is Extension:
                 pending.append(node.value)
             elif type(node) is list:
@@ -197,9 +212,31 @@ class Guest:
             self._objects.update(transaction.pending)
             return output
 
+    @staticmethod
+    def _reject_activity(value):
+        # Inspect only exact builtin containers; never traverse arbitrary user
+        # attributes or cancel activity owned by an unknown caller.
+        seen, pending, remaining = set(), [(value, 0)], 10_000
+        while pending:
+            node, depth = pending.pop()
+            remaining -= 1
+            if depth > 32 or remaining < 0:
+                raise GuestError("value_limit")
+            if inspect.isawaitable(node) or isinstance(node, (AsyncIterable, Future)):
+                raise GuestError("unsupported_awaitable")
+            if type(node) in (dict, list, tuple, set, frozenset) and id(node) not in seen:
+                seen.add(id(node))
+                count = len(node) * (2 if type(node) is dict else 1)
+                if count > remaining - len(pending):
+                    raise GuestError("value_limit")
+                if type(node) is dict:
+                    for key, child in node.items():
+                        pending.extend(((key, depth + 1), (child, depth + 1)))
+                else:
+                    pending.extend((child, depth + 1) for child in node)
+
     def _reference(self, scope, value, transaction):
-        if inspect.isawaitable(value):
-            raise GuestError("unsupported_awaitable")
+        self._reject_activity(value)
         if transaction.policy == "strict_copy":
             raise GuestError("non_copyable_value")
         key = self._scope(scope)
@@ -229,6 +266,8 @@ class Guest:
 
     def _encode(self, scope, value, transaction, depth):
         transaction.visit(depth)
+        if inspect.isawaitable(value) or isinstance(value, (AsyncIterable, Future)):
+            raise GuestError("unsupported_awaitable")
         if value is None or type(value) in (bool, int, str):
             return value
         if type(value) is bytes:
@@ -249,8 +288,6 @@ class Guest:
             def child(item):
                 return self._encode(scope, item, transaction, depth + 1)
             if type(value) is dict:
-                if all(type(key) is str for key in value):
-                    return {key: child(item) for key, item in value.items()}
                 return Extension("python", "dict", [[child(key), child(item)] for key, item in value.items()])
             items = [child(item) for item in value]
             if type(value) is list:
@@ -310,21 +347,23 @@ class Guest:
                 return None
             if entry[0] != handle.kind:
                 raise GuestError("stale_handle")
-            if handle.kind == "iterator":
-                finalizer = getattr(entry[1], "close", None)
-                if finalizer is not None:
-                    self._revoked.add(object_key)
-                    try:
+            if object_key in self._revoked:
+                raise GuestError("cleanup_unresolved")
+            self._revoked.add(object_key)
+            try:
+                if handle.kind == "iterator":
+                    finalizer = getattr(entry[1], "close", None)
+                    if finalizer is not None:
                         finalizer()
-                    except Exception:
-                        self.cleanup_failed = True
-                        raise
+            except BaseException:
+                self.cleanup_failed = True
+                raise GuestError("cleanup_unresolved") from None
             del self._objects[object_key]
             self._revoked.discard(object_key)
             return None
 
     def next(self, scope, handle):
-        operation = {"namespace": "snakebridge.python/1", "name": "next",
+        operation = {"namespace": "snakebridge.python/2", "name": "next",
                      "payload": {"receiver": handle, "args": [], "kwargs": {}}}
         return self.invoke(scope, operation)
 
@@ -332,8 +371,6 @@ class Guest:
         handle = transaction.advanced
         if handle is None:
             return None
-        key = (*self._scope_key(scope), handle.id)
-        self._revoked.add(key)
         try:
             self.release(scope, handle)
             return "completed"
@@ -366,10 +403,11 @@ class Guest:
         self._policy(payload)
         keys = set(payload) - {"result_policy"}
         args, kwargs = payload.get("args"), payload.get("kwargs")
-        if type(args) is not list or type(kwargs) is not dict or not all(type(k) is str for k in kwargs):
+        if type(args) is not list:
             raise GuestError("invalid_arguments")
+        pairs = self._keyword_pairs(kwargs)
         if name in ("next", "close_cursor", "materialize"):
-            if keys != {"receiver", "args", "kwargs"} or args or kwargs:
+            if keys != {"receiver", "args", "kwargs"} or args or pairs:
                 raise GuestError("invalid_cursor_operation")
             handle = payload["receiver"]
             if type(handle) is not Handle or (name != "materialize" and handle.kind != "iterator"):
@@ -390,11 +428,26 @@ class Guest:
             path = payload.get("path")
             if type(path) is not list or not 1 <= len(path) <= 32 or not all(identifier(p, 1024) for p in path):
                 raise GuestError("invalid_path")
-            if name in ("get", "attr") and (args or kwargs):
+            if name in ("get", "attr") and (args or pairs):
                 raise GuestError("unexpected_arguments")
-            if name == "set_attr" and (len(args) != 1 or kwargs):
+            if name == "set_attr" and (len(args) != 1 or pairs):
                 raise GuestError("unexpected_arguments")
-        self._preflight(scope, payload)
+        if name == "materialize" and payload["receiver"].kind == "iterator":
+            raise GuestError("managed_cursor_requires_cursor_operation")
+        self._preflight(scope, payload, managed_cursor=name in ("next", "close_cursor"))
+
+    @staticmethod
+    def _keyword_pairs(kwargs):
+        if type(kwargs) is dict:
+            return list(kwargs.items())
+        if type(kwargs) is not Extension or (kwargs.namespace, kwargs.name) != ("python", "dict") or type(kwargs.value) is not list:
+            raise GuestError("invalid_arguments")
+        seen = set()
+        for pair in kwargs.value:
+            if type(pair) is not list or len(pair) != 2 or type(pair[0]) is not str or pair[0] in seen:
+                raise GuestError("invalid_keyword")
+            seen.add(pair[0])
+        return kwargs.value
 
     def _dispatch(self, scope, operation, transaction, prepared=None):
         name, payload = operation["name"], operation["payload"]
@@ -417,15 +470,18 @@ class Guest:
             except StopIteration:
                 self.release(scope, handle)
                 return {"state": "done", "value": None}
-            except Exception:
-                self.release(scope, handle)
+            except BaseException:
+                try:
+                    self.release(scope, handle)
+                except BaseException:
+                    pass  # Preserve the primary error; cleanup_failed is monotonic.
                 raise
             transaction.advanced = handle
             return {"state": "item", "value": self._encode_result(scope, raw, transaction)}
         # Decode only after every nested handle is checked. Building a dict/set
         # may call arbitrary user __hash__ or __eq__ methods.
         args = self._decode(scope, payload["args"])
-        kwargs = self._decode(scope, payload["kwargs"])
+        kwargs = {key: self._decode(scope, item) for key, item in self._keyword_pairs(payload["kwargs"])}
         subject = (self._entry(scope, payload["receiver"]) if "receiver" in payload
                    else import_module(payload["module"]))
         for segment in payload["path"][:-1]:
@@ -490,8 +546,14 @@ class Guest:
                 if handle != self._handle(scope, handle.id, handle.kind):
                     raise GuestError("stale_handle")
                 handles.append(handle)
+            failed = False
             for handle in handles:
-                self.release(scope, handle)
+                try:
+                    self.release(scope, handle)
+                except BaseException:
+                    failed = True
+            if failed:
+                raise GuestError("cleanup_unresolved")
             return None
         raise GuestError("unsupported_operation")
 
@@ -536,6 +598,10 @@ class Guest:
                     started = True
                     result = self._resource(operation)
                 else:
+                    # External adapter preparation is trusted code, not proof of
+                    # non-dispatch if it throws after a side effect.
+                    if self._router.authorize(operation.get("namespace")) is not None:
+                        started = True
                     prepared = self._prepare(scope, operation)
                     started = True
                     result = self._dispatch(scope, operation, transaction, prepared)
@@ -545,14 +611,13 @@ class Guest:
                     encoding = True
                     finalize(outcome)
                 self._objects.update(transaction.pending)
-            except Exception as error:
+            except BaseException as error:
                 code = error.code if isinstance(error, GuestError) else (
                     "reply_encoding_failed" if encoding else "python_exception")
-                try:
-                    message = str(error).encode("utf-8", "replace")[:2048].decode("utf-8", "ignore")
-                except Exception:
-                    message = type(error).__name__
-                details = {"exception_type": type(error).__name__}
+                # No arbitrary repr/str hook or sensitive exception payload in
+                # a channel error, even for trusted FFI by default.
+                message = code
+                details = {}
                 if self.cleanup_failed:
                     details["cleanup_status"] = "failed"
                 if transaction.advanced is not None:

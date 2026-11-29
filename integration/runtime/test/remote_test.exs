@@ -39,7 +39,18 @@ defmodule SnakeBridge.RemoteWorkerTest do
         trace: Snakepit.trace(trace_id: "remote-trace", span_id: "remote-call")
       )
 
-    assert %Outcome{status: :completed, value: %{"value" => 21}, trace: trace} =
+    assert %Outcome{
+             status: :completed,
+             value: %Snakepit.Core.Value.Extension{
+               namespace: "python",
+               name: "dict",
+               value: [
+                 ["value", 21],
+                 ["kwargs", %Snakepit.Core.Value.Extension{name: "dict", value: []}]
+               ]
+             },
+             trace: trace
+           } =
              apply(SnakeFixture.Generated, :echo, [context, [21], %{}])
 
     assert trace.trace_id == "remote-trace"

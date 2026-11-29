@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from .etf import encode
 
@@ -14,7 +15,12 @@ from .etf import encode
 def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=None):
     if os.name != "posix" or not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
         raise RuntimeError("observer_requires_posix_waitid_and_process_groups")
-    command = [sys.executable, "-m", "snakebridge_observe.worker", "--module", module]
+    root = str(Path(__file__).resolve().parent.parent)
+    # Propagate the actual selected import paths explicitly, even under -I.
+    # Empty paths are not implicit cwd authority.
+    roots = list(dict.fromkeys([root] + [p for p in sys.path if p and os.path.isabs(p)]))
+    bootstrap = "import sys,runpy; n=int(sys.argv[1]); sys.path[:0]=sys.argv[2:2+n]; sys.argv=['snakebridge_observe.worker']+sys.argv[2+n:]; runpy.run_module('snakebridge_observe.worker',run_name='__main__')"
+    command = [sys.executable, "-I", "-c", bootstrap, str(len(roots)), *roots, "--module", module]
     if manifest_sha256 is not None:
         command.extend(["--manifest-sha256", manifest_sha256])
     for symbol in symbols:
@@ -50,7 +56,7 @@ def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=No
                 raise RuntimeError("observation_timeout")
             time.sleep(0.005)
         if returncode != 0:
-            raise RuntimeError("observation_failed: " + chunks["stderr"].decode("utf-8", "replace")[-2048:])
+            raise RuntimeError("observation_failed")
         return json.loads(chunks["stdout"])
     finally:
         # The child and any descendants it keeps in this process group belong
@@ -89,7 +95,7 @@ def main():
         else:
             sys.stdout.buffer.write(output)
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as error:
-        print(str(error), file=sys.stderr)
+        print("Observation failed: " + (str(error) if isinstance(error, RuntimeError) else type(error).__name__), file=sys.stderr)
         raise SystemExit(1) from None
 
 

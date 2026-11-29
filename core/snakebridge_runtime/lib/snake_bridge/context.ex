@@ -18,7 +18,7 @@ defmodule SnakeBridge.Context do
         }
 
   def new(%Target{} = target, opts) when is_list(opts) do
-    if Keyword.keyword?(opts) and Enum.all?(Keyword.keys(opts), &(&1 in [:executor, :budget_ms, :scope, :trace, :requirements, :executor_options, :result_policy, :generation_approvals])) do
+    if Keyword.keyword?(opts) and Enum.uniq(Keyword.keys(opts)) == Keyword.keys(opts) and Enum.all?(Keyword.keys(opts), &(&1 in [:executor, :budget_ms, :scope, :trace, :requirements, :executor_options, :result_policy, :generation_approvals])) do
       build(target, opts)
     else
       {:error, Error.new(:invalid_context, "Use explicit executor, budget_ms, scope and trace controls")}
@@ -38,7 +38,7 @@ defmodule SnakeBridge.Context do
     approvals = Keyword.get(opts, :generation_approvals)
     with :ok <- Target.validate(target),
          :ok <- Requirements.validate(requirements),
-         true <- Keyword.keyword?(executor_options) and policy in [:copy, :strict_copy, :ref] and valid_approvals?(approvals),
+         true <- Keyword.keyword?(executor_options) and Enum.uniq(Keyword.keys(executor_options)) == Keyword.keys(executor_options) and policy in [:copy, :strict_copy, :ref] and valid_approvals?(approvals),
          :ok <- validate_executor(executor),
          true <- is_integer(budget) and budget in 1..86_400_000,
          :ok <- validate_optional(scope, Scope),

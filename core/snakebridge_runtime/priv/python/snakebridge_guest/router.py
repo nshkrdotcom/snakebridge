@@ -2,7 +2,7 @@
 from typing import Protocol
 from .values import GuestError, identifier
 
-REFLECTION = "snakebridge.python/1"
+REFLECTION = "snakebridge.python/2"
 RESOURCE = "snakepit.resource"
 
 class GuestAdapter(Protocol):

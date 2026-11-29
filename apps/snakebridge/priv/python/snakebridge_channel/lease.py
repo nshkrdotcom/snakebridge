@@ -16,9 +16,12 @@ class Lease:
         self.ttl_ms = ttl_ms
         self._lock = threading.Lock()
         self._session = None
+        self._unsafe = False
 
     def open(self, client_id, now):
         with self._lock:
+            if self._unsafe:
+                raise LeaseError("incarnation_retired")
             if self._session is not None:
                 if self._session["client_id"] != client_id:
                     raise LeaseError("session_busy")
@@ -39,6 +42,7 @@ class Lease:
             raise LeaseError("session_lost")
         if now >= session["deadline"]:
             session["closing"] = True
+            self._unsafe = True
         if session["closing"] or session["quarantined"]:
             raise LeaseError("session_lost")
         return session
@@ -61,10 +65,12 @@ class Lease:
             if self._session and self._session["session_id"] == session_id:
                 self._session["active"] = False
 
-    def close(self, session_id):
+    def close(self, session_id, *, unsafe=False, now=None):
         with self._lock:
             if self._session is None or self._session["session_id"] != session_id:
                 raise LeaseError("session_lost")
+            self._unsafe |= (unsafe or self._session["active"] or
+                             (now is not None and now >= self._session["deadline"]))
             self._session["closing"] = True
 
     def claim_cleanup(self, now):
@@ -74,6 +80,7 @@ class Lease:
                 return None
             if now >= session["deadline"]:
                 session["closing"] = True
+                self._unsafe = True
             if session["closing"] and not any(session[k] for k in ("active", "cleaning", "quarantined")):
                 session["cleaning"] = True
                 return session["session_id"]
@@ -88,5 +95,6 @@ class Lease:
                 else:
                     # A failed finalizer retains ownership obligations. A hung
                     # finalizer never gets here; both cases prevent re-admission.
+                    self._unsafe = True
                     session["quarantined"] = True
 

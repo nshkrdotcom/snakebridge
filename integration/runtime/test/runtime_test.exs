@@ -68,10 +68,44 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     for worker <- ["one", "two"] do
       context = ctx(Snakepit.worker(worker, authority_id: "direct"))
 
-      assert %Outcome{status: :completed, value: %{"value" => nil, "kwargs" => %{"timeout" => 4}}} =
+      assert %Outcome{
+               status: :completed,
+               value: %Snakepit.Core.Value.Extension{
+                 namespace: "python",
+                 name: "dict",
+                 value: [
+                   ["value", nil],
+                   [
+                     "kwargs",
+                     %Snakepit.Core.Value.Extension{
+                       namespace: "python",
+                       name: "dict",
+                       value: [["timeout", 4]]
+                     }
+                   ]
+                 ]
+               }
+             } =
                Generated.echo(context, [nil], %{"timeout" => 4})
 
-      assert %Outcome{status: :completed, value: %{"value" => nil, "kwargs" => %{"timeout" => 4}}} =
+      assert %Outcome{
+               status: :completed,
+               value: %Snakepit.Core.Value.Extension{
+                 namespace: "python",
+                 name: "dict",
+                 value: [
+                   ["value", nil],
+                   [
+                     "kwargs",
+                     %Snakepit.Core.Value.Extension{
+                       namespace: "python",
+                       name: "dict",
+                       value: [["timeout", 4]]
+                     }
+                   ]
+                 ]
+               }
+             } =
                SnakeBridge.call(context, "snakebridge_fixture", "echo", [nil], %{"timeout" => 4})
     end
 
@@ -96,7 +130,17 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     cpu = Snakepit.pool("cpu", authority_id: "pools")
     gpu = Snakepit.pool("gpu", authority_id: "pools")
 
-    assert %Outcome{status: :completed, value: %{"value" => 2}} =
+    assert %Outcome{
+             status: :completed,
+             value: %Snakepit.Core.Value.Extension{
+               namespace: "python",
+               name: "dict",
+               value: [
+                 ["value", 2],
+                 ["kwargs", %Snakepit.Core.Value.Extension{name: "dict", value: []}]
+               ]
+             }
+           } =
              Generated.echo(ctx(cpu), [2], %{})
 
     {:ok, scope} = Runtime.open_scope(ctx(cpu), "test-owner")
@@ -122,7 +166,17 @@ defmodule SnakeBridge.RuntimeFixtureTest do
 
     assert Process.alive?(sibling)
 
-    assert %Outcome{status: :completed, value: %{"value" => 3}} =
+    assert %Outcome{
+             status: :completed,
+             value: %Snakepit.Core.Value.Extension{
+               namespace: "python",
+               name: "dict",
+               value: [
+                 ["value", 3],
+                 ["kwargs", %Snakepit.Core.Value.Extension{name: "dict", value: []}]
+               ]
+             }
+           } =
              Generated.echo(ctx(gpu), [3], %{})
 
     assert %Outcome{status: :completed, value: 12} = Generated.add(scoped, handle, [2], %{})
@@ -144,7 +198,17 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     target = Snakepit.pool("explicit", authority_id: "custom")
     assert {:ok, _, DirectSelector} = Snakepit.Executor.resolve(target)
 
-    assert %Outcome{status: :completed, value: %{"value" => 12}} =
+    assert %Outcome{
+             status: :completed,
+             value: %Snakepit.Core.Value.Extension{
+               namespace: "python",
+               name: "dict",
+               value: [
+                 ["value", 12],
+                 ["kwargs", %Snakepit.Core.Value.Extension{name: "dict", value: []}]
+               ]
+             }
+           } =
              Generated.echo(ctx(target), [12], %{})
   end
 

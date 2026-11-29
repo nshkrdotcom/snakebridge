@@ -19,15 +19,15 @@ defmodule SnakeBridge.Python do
     do: %Extension{namespace: "python", name: "float", value: Atom.to_string(value)}
 
   def lower(%{kind: kind, path: path} = descriptor, args, kwargs)
-      when is_list(args) and is_map(kwargs) and not is_struct(kwargs) do
+      when is_list(args) do
     with true <- kind in @callable ++ @instance ++ [:get],
          true <- path?(path),
-         true <- Enum.all?(kwargs, fn {key, _} -> is_binary(key) end),
-         true <- argument_shape?(kind, args, kwargs),
+         {:ok, pairs} <- keyword_pairs(kwargs),
+         true <- argument_shape?(kind, args, pairs),
          {:ok, subject} <- subject(kind, descriptor),
-         payload = Map.merge(subject, %{"path" => path, "args" => args, "kwargs" => kwargs}),
+         payload = Map.merge(subject, %{"path" => path, "args" => args, "kwargs" => dict(pairs)}),
          :ok <- Value.validate(payload) do
-      {:ok, %Operation{namespace: "snakebridge.python/1", name: Atom.to_string(kind), payload: payload}}
+      {:ok, %Operation{namespace: "snakebridge.python/2", name: Atom.to_string(kind), payload: payload}}
     else
       {:error, _} = error -> error
       _ -> {:error, Error.new(:invalid_python_operation)}
@@ -36,12 +36,32 @@ defmodule SnakeBridge.Python do
   def lower(_, _, _), do: {:error, Error.new(:invalid_python_operation)}
 
   def cursor_operation(name, %Handle{kind: "iterator"} = handle) when name in [:next, :close_cursor] do
-    {:ok, %Operation{namespace: "snakebridge.python/1", name: Atom.to_string(name),
+    {:ok, %Operation{namespace: "snakebridge.python/2", name: Atom.to_string(name),
                      payload: %{"receiver" => handle, "args" => [], "kwargs" => %{}}}}
   end
   def cursor_operation(_, _), do: {:error, Error.new(:invalid_cursor)}
 
-  defp subject(kind, %{receiver: %Handle{} = handle}) when kind in @instance,
+  defp keyword_pairs(kwargs) when is_map(kwargs) and not is_struct(kwargs),
+    do: keyword_pairs(Map.to_list(kwargs))
+  defp keyword_pairs(kwargs) when is_list(kwargs) do
+    if Enum.all?(kwargs, fn
+      {key, _} when is_binary(key) -> String.valid?(key)
+      [key, _] when is_binary(key) -> String.valid?(key)
+      _ -> false
+    end) do
+      pairs = Enum.map(kwargs, fn
+        {key, value} -> [key, value]
+        pair -> pair
+      end)
+      keys = Enum.map(pairs, &hd/1)
+      if Enum.uniq(keys) == keys, do: {:ok, pairs}, else: {:error, Error.new(:duplicate_keyword)}
+    else
+      {:error, Error.new(:invalid_keywords)}
+    end
+  end
+  defp keyword_pairs(_), do: {:error, Error.new(:invalid_keywords)}
+
+  defp subject(kind, %{receiver: %Handle{kind: kind_name} = handle}) when kind in @instance and kind_name != "iterator",
     do: {:ok, %{"receiver" => handle}}
   defp subject(kind, %{module: module}) when kind in @module_targets do
     if is_binary(module) and byte_size(module) in 1..1024 and String.valid?(module),
@@ -53,8 +73,8 @@ defmodule SnakeBridge.Python do
     is_list(path) and length(path) in 1..32 and
       Enum.all?(path, &(is_binary(&1) and byte_size(&1) in 1..1024 and String.valid?(&1)))
   end
-  defp argument_shape?(kind, args, kwargs) when kind in [:get, :attr], do: args == [] and kwargs == %{}
-  defp argument_shape?(:set_attr, [_], kwargs), do: kwargs == %{}
+  defp argument_shape?(kind, args, kwargs) when kind in [:get, :attr], do: args == [] and kwargs == []
+  defp argument_shape?(:set_attr, [_], kwargs), do: kwargs == []
   defp argument_shape?(:set_attr, _, _), do: false
   defp argument_shape?(_, _, _), do: true
 end

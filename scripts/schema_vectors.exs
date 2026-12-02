@@ -1,12 +1,4 @@
-[mode, output] = System.argv()
-
-if mode != "authored" do
-  # Each mode runs in a separate BEAM. Replacing these three modules here is
-  # deliberate: compare actual protoc output against the authored DSL rather
-  # than assuming that a text comparison proves protobuf compatibility.
-  Code.compiler_options(ignore_module_conflict: true)
-  for file <- Path.wildcard(Path.join(mode, "**/*.pb.ex")), do: Code.compile_file(file)
-end
+[output] = System.argv()
 
 alias Snakepit.Channel.Frame
 alias Snakepit.Channel.Endpoint.Service

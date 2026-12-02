@@ -101,8 +101,9 @@ python3 scripts/check_toolchain.py generate
 
 `grpc` requires Erlang, Elixir, Mix, Python `grpc` and `google.protobuf`.
 `generate` additionally requires `protoc`, `protoc-gen-elixir`, and Python
-`grpc_tools`. The authored standard-library bindings can be compiled without
-regeneration, but actual compiler equivalence is a separate required gate:
+`grpc_tools`. The schema gate requires `protoc-gen-elixir` 0.17.1. It compares
+the complete regenerated Elixir tree with Pit's checked-in output before
+checking cross-language descriptor, RPC and wire compatibility.
 
 ```sh
 scripts/check_schema.sh ../snakepit

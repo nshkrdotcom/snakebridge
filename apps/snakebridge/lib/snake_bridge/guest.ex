@@ -51,8 +51,7 @@ defmodule SnakeBridge.Guest do
     keys = [:resolution, :python, :worker_id, :listen, :token_file, :distribution, :module_roots,
       :insecure_loopback, :tls_cert, :tls_key, :client_ca, :session_ttl_ms, :max_frame_bytes,
       :maximum_concurrent_rpcs, :trust_profile, :environment_file, :adapters]
-    Keyword.keyword?(opts) and Enum.uniq(Keyword.keys(opts)) == Keyword.keys(opts) and
-      Enum.all?(Keyword.keys(opts), &(&1 in keys)) and
+    Keyword.keyword?(opts) and match?({:ok, _}, Keyword.validate(opts, keys)) and
       (Keyword.has_key?(opts, :resolution) != Keyword.has_key?(opts, :python)) and
       bounded?(Keyword.get(opts, :session_ttl_ms, 30_000), 300, 300_000) and
       bounded?(Keyword.get(opts, :max_frame_bytes, 8_388_608), 4096, 8_388_608) and

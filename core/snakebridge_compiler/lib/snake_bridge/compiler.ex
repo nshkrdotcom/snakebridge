@@ -47,8 +47,8 @@ defmodule SnakeBridge.Compiler do
   def plan(_, _, _), do: {:error, :invalid_selection}
 
   defp validate_options(opts) do
-    if Keyword.keyword?(opts) and Enum.uniq(Keyword.keys(opts)) == Keyword.keys(opts) and
-         Enum.all?(Keyword.keys(opts), &(&1 in [:namespace, :reserved_modules, :missing_policy, :stub_only_policy, :input_identity])) and
+    keys = [:namespace, :reserved_modules, :missing_policy, :stub_only_policy, :input_identity]
+    if Keyword.keyword?(opts) and match?({:ok, _}, Keyword.validate(opts, keys)) and
          Keyword.get(opts, :missing_policy, :strict) in [:strict, :omit] and
          Keyword.get(opts, :stub_only_policy, :strict) in [:strict, :allow_unverified] and
          (is_nil(opts[:namespace]) or module?(opts[:namespace])) and

@@ -32,14 +32,14 @@ SQLite and direct guest writes are under architecture review. The release requir
 Create a private persistent directory, open it once to initialize the job schema, then have Systemd run the following command independently of the BEAM:
 
 ```sh
-/opt/app/venv/bin/python -m snakebridge_channel.jobs /var/lib/myapp/jobs
+/opt/app/venv/bin/python -m snakebridge_channel.jobs /var/lib/myapp/jobs --release-id billing-2026-12
 ```
 
-Use the assembled Python package or set the service’s `PYTHONPATH` to the installed welded product’s `priv/python`. Run as the store owner, set `KillMode=control-group` and `Restart=on-failure`, and enable the service at boot. Each directory serves one trusted Python environment. A service restart drops its Python heap and resolves unfinished claims as unknown.
+Use the assembled Python package or set the service’s `PYTHONPATH` to the installed welded product’s `priv/python`. Run as the store owner, set `KillMode=control-group` and `Restart=on-failure`, and enable the service at boot. The worker claims queued jobs whose release ID exactly matches its deployment. Jobs for other releases remain queued until claimed by a matching worker, cancelled, or expired. A service restart drops its Python heap and resolves unfinished claims as unknown.
 
 ```elixir
 {:ok, store} = Snakepit.Jobs.open("/var/lib/myapp/jobs")
-{:ok, id} = SnakeBridge.submit(store, "invoice-73/v1", "math", "sqrt", [81], %{}, 30_000)
+{:ok, id} = SnakeBridge.submit(store, "invoice-73/v1", "billing-2026-12", "math", "sqrt", [81], %{}, 30_000)
 # A fresh BEAM can reopen the directory and use the saved id.
 Snakepit.result(store, id)  # {:ok, 9.0} after completion
 ```

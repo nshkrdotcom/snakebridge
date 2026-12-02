@@ -65,14 +65,14 @@ def predict():
     pythonpath = paths + os.pathsep + str(root)
 
     def submit(key):
-        return f'SnakeBridge.submit(s,"{key}","fixture","record",[dir,"{key}"],%{{}},60_000)'
+        return f'SnakeBridge.submit(s,"{key}","fixture-A","fixture","record",[dir,"{key}"],%{{}},60_000)'
 
     def state(key):
         with sqlite3.connect(database) as db:
-            row = db.execute("SELECT state FROM jobs_v1 WHERE submission_key=?", (key,)).fetchone()
+            row = db.execute("SELECT state FROM jobs_v2 WHERE submission_key=?", (key,)).fetchone()
             return row and row[0]
 
-    guest = [sys.executable, "-m", "snakebridge_channel.jobs", str(root)]
+    guest = [sys.executable, "-m", "snakebridge_channel.jobs", str(root), "--release-id", "fixture-A"]
     subprocess.run(["systemd-run", "--user", "--collect", "--unit", unit,
                     "--property=KillMode=control-group", "--property=Restart=on-failure",
                     "--property=LimitFSIZE=131072", "--setenv=LITELLM_LOCAL_MODEL_COST_MAP=True",
@@ -93,7 +93,7 @@ def predict():
         wait(lambda: state("first") == "completed")
         beam(prelude + 'id=File.read!(Path.join(dir,"id")); {:ok,42}=Snakepit.result(s,id); '
              + '{:ok,^id}=' + submit("first") +
-             '; {:error,:submission_conflict}=SnakeBridge.submit(s,"first","math","sqrt",[4],%{},60_000)')
+             '; {:error,:submission_conflict}=SnakeBridge.submit(s,"first","fixture-A","math","sqrt",[4],%{},60_000)')
         release.unlink()
         beam(prelude + '{:ok,id}=' + submit("second") + '; File.write!(Path.join(dir,"second"),id)')
         wait(lambda: "second" in effect.read_text())
@@ -109,10 +109,10 @@ def predict():
         beam(prelude + '{:ok,_}=' + submit("storage"))
         wait(lambda: state("storage") == "unknown")
         assert effect.read_text().splitlines().count("storage") == 1
-        beam(prelude + '{:ok,_}=SnakeBridge.submit(s,"deadline","time","sleep",[30],%{},1500)')
+        beam(prelude + '{:ok,_}=SnakeBridge.submit(s,"deadline","fixture-A","time","sleep",[30],%{},1500)')
         wait(lambda: state("deadline") == "unknown")
         if dspex:
-            beam(prelude + '{:ok,id}=SnakeBridge.submit(s,"predict","fixture","predict",[],%{},60_000); '
+            beam(prelude + '{:ok,id}=SnakeBridge.submit(s,"predict","fixture-A","fixture","predict",[],%{},60_000); '
                  + 'File.write!(Path.join(dir,"prediction"),id)')
             wait(lambda: state("predict") in ("completed", "failed", "unknown"))
             beam(prelude + 'id=File.read!(Path.join(dir,"prediction")); {:ok,"four"}=Snakepit.result(s,id)')

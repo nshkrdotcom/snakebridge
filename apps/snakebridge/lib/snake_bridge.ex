@@ -24,6 +24,15 @@ defmodule SnakeBridge do
     Runtime.invoke(context, %{abi: 2, kind: :call, module: module, path: path(member)}, args, kwargs)
   end
 
+  @doc "Submit a copied-value Python call to a local durable worker."
+  def submit(store, key, module, member, args, kwargs, budget_ms) do
+    descriptor = %{kind: :call, module: module, path: path(member)}
+    with {:ok, operation} <- SnakeBridge.Python.lower(descriptor, args, kwargs) do
+      payload = Map.put(operation.payload, "result_policy", %{"mode" => "strict_copy"})
+      apply(Snakepit, :submit, [store, key, %{operation | payload: payload}, budget_ms])
+    end
+  end
+
   def construct(context, module, member, args \\ [], kwargs \\ %{}) do
     Runtime.invoke(context, %{abi: 2, kind: :construct, module: module, path: path(member)}, args, kwargs)
   end

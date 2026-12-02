@@ -67,6 +67,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
 
     for worker <- ["one", "two"] do
       context = ctx(Snakepit.worker(worker, authority_id: "direct"))
+      assert %Outcome{status: :completed, value: 3.0} = Generated.sqrt(context, [9], %{})
 
       assert %Outcome{
                status: :completed,

@@ -43,4 +43,5 @@ mix compile --warnings-as-errors
 # a test also tagged remote/systemd. Never load those host profiles by accident.
 mix test test/composition_test.exs test/compiler_contract_test.exs test/runtime_test.exs \
   --warnings-as-errors --include grpc
+python3 "$repo_root/scripts/check_job_recovery.py" "$PWD"
 printf '%s\n' 'Detached path-consumer checks completed. Exact Hex consumption is a separate gate.'

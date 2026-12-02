@@ -7,6 +7,7 @@ this content-addressed copy and reused by subsequent explicit Weld commands.
 import hashlib
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import os
@@ -51,6 +52,13 @@ def stage(repo):
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(raw)
                 destination.chmod(mode)
+            # Weld resolves the checkout root and inventories tracked inputs.
+            # Give this isolated projection its own local repository.
+            subprocess.run(["git", "init", "-q", str(temporary)], check=True)
+            subprocess.run(["git", "add", "--", "."], cwd=temporary, check=True)
+            subprocess.run(["git", "-c", "user.name=Weld staging", "-c",
+                            "user.email=staging@localhost", "-c", "commit.gpgsign=false",
+                            "commit", "-qm", "Stage publication sources"], cwd=temporary, check=True)
             try:
                 temporary.rename(target)
             except OSError:

@@ -65,4 +65,5 @@ PY
 mix compile --warnings-as-errors
 mix test test/composition_test.exs test/compiler_contract_test.exs test/runtime_test.exs \
   --warnings-as-errors --include grpc
+python3 "$repo_root/scripts/check_job_recovery.py" "$PWD"
 printf '%s\n' 'Ordinary signed Hex consumer checks completed against the supplied exact package bytes.'

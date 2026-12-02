@@ -7,15 +7,16 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
       {"echo", "call", ["echo"]},
       {"counter", "construct", ["Counter"]},
       {"add", "method", ["Counter", "add"]},
-      {"block", "call", ["block_after_dispatch"]}
+      {"block", "call", ["block_after_dispatch"]},
+      {"sqrt", "call", ["sqrt"]}
     ]
 
     raw = %{
       "schema" => "snakebridge.observation/1",
       "symbols" =>
-        Enum.map(kinds, fn {_, kind, path} ->
+        Enum.map(kinds, fn {name, kind, path} ->
           %{
-            "identity" => ["snakebridge_fixture" | path],
+            "identity" => [if(name == "sqrt", do: "math", else: "snakebridge_fixture") | path],
             "kind" => kind,
             "provenance" => %{"source" => "checked-in-fixture"},
             "signatures" => "unknown"
@@ -28,7 +29,7 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
         %{
           module: "SnakeFixture.Generated",
           name: name,
-          identity: ["snakebridge_fixture" | path]
+          identity: [if(name == "sqrt", do: "math", else: "snakebridge_fixture") | path]
         }
       end)
 

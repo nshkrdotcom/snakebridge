@@ -1,0 +1,107 @@
+"""Local durable worker. Run under a service manager independent of the BEAM."""
+import argparse
+from contextlib import closing
+import fcntl
+import os
+from pathlib import Path
+import signal
+import sqlite3
+import stat
+import time
+from uuid import uuid4
+
+from snakebridge_guest import Guest
+from . import wire
+
+
+def now_ms():
+    return time.time_ns() // 1_000_000
+
+
+def execute(guest, job_id, raw, remaining):
+    operation = wire.decode_body(raw.encode())
+    operation["payload"] = wire.decode_value(operation["payload"])
+    if operation["namespace"] == "snakepit.resource":
+        return "failed", '{"code":"scope_unsupported"}'
+    request = dict(operation=operation, request_id=job_id, attempt_id=job_id,
+                   trace=dict(trace_id=job_id, span_id=job_id[:16]), scope=None,
+                   budget_ms=min(remaining, wire.MAX_BUDGET_MS))
+    reply = guest.execute(request)
+    if reply["error"] is not None:
+        return "failed", wire.encode_body(reply["error"]).decode()
+    return "completed", wire.encode_body(wire.encode_value(reply["value"])).decode()
+
+
+def run_next(db, guest):
+    # The transaction ends before Python starts. Host submission, cancellation
+    # and reads can proceed while a callable is blocked.
+    row = db.execute(
+        "UPDATE jobs_v1 SET state='running', incarnation=? WHERE id=("
+        "SELECT id FROM jobs_v1 WHERE state='queued' AND deadline_ms>? ORDER BY rowid LIMIT 1"
+        ") RETURNING id, operation, deadline_ms, budget_ms",
+        (guest.incarnation_id, now_ms())).fetchall()
+    if not row:
+        return False
+
+    job_id, operation, deadline, budget_ms = row[0]
+    remaining = min(budget_ms, deadline - now_ms())
+    if remaining <= 0:
+        state, result = "failed", '{"code":"deadline_exceeded"}'
+    else:
+        # Default SIGALRM terminates even a blocked native call. The manager
+        # contains descendants and restarts us. Recovery records uncertainty.
+        signal.setitimer(signal.ITIMER_REAL, remaining / 1000)
+        try:
+            state, result = execute(guest, job_id, operation, remaining)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+
+    updated = db.execute(
+        "UPDATE jobs_v1 SET state=?,outcome=?,terminal_ms=? "
+        "WHERE id=? AND incarnation=? AND state IN ('running','cancel_requested')",
+        (state, result, now_ms(), job_id, guest.incarnation_id))
+    if updated.rowcount != 1:
+        raise RuntimeError("lost job claim")
+    return True
+
+
+def serve(directory, *, guest_factory=Guest):
+    if not directory.is_absolute() or directory.is_symlink():
+        raise ValueError("an absolute private store directory is required")
+    fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if stat.S_IMODE(os.fstat(fd).st_mode) & 0o077:
+            raise ValueError("private store directory required")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        uri = (directory / "jobs.sqlite3").as_uri() + "?mode=rw"
+        with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
+            db.execute("PRAGMA synchronous=FULL")
+            if (db.execute("PRAGMA application_id").fetchone() != (0x534A4F42,) or
+                    db.execute("PRAGMA user_version").fetchone() != (1,)):
+                raise ValueError("unsupported job store")
+            guest = guest_factory("jobs", uuid4().hex)
+            db.execute("UPDATE jobs_v1 SET state='unknown',terminal_ms=? "
+                       "WHERE state IN ('running','cancel_requested')", (now_ms(),))
+            while True:
+                if db.execute("SELECT 1 FROM jobs_v1 WHERE state='queued' LIMIT 1").fetchone() is None:
+                    time.sleep(0.1)
+                    continue
+                now = now_ms()
+                db.execute("UPDATE jobs_v1 SET state='expired',terminal_ms=? "
+                           "WHERE state='queued' AND deadline_ms<=?", (now, now))
+                if not run_next(db, guest):
+                    time.sleep(0.1)
+    finally:
+        os.close(fd)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    signal.signal(signal.SIGALRM, signal.SIG_DFL)
+    serve(args.directory)
+
+
+if __name__ == "__main__":
+    main()

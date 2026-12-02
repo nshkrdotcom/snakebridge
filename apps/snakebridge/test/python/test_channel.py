@@ -9,10 +9,12 @@ from snakebridge_channel.lease import Lease, LeaseError
 class WireTests(unittest.TestCase):
     def test_neutral_values_are_unambiguous_and_round_trip(self):
         handle = Handle("a", "e", "w", "i", "s", 0, "owner", "h", "object")
-        value = {"type": "handle", "value": [None, True, 10**5000, -19, 1.25,
+        value = {"type": "handle", "value": [None, True, 10**4095, -19, 1.25,
                  "hello", Bytes(b"\x00\xff"), Extension("python", "tuple", [1]), handle]}
         self.assertEqual(value, wire.decode_value(wire.encode_value(value)))
         self.assertEqual("map", wire.encode_value(value)["type"])
+        with self.assertRaises(wire.WireError):
+            wire.encode_value(10**4096)
 
     def test_json_bounds_are_checked_before_parsing(self):
         with self.assertRaises(wire.WireError):

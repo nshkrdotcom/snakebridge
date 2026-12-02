@@ -25,6 +25,27 @@ The root coordinates Blitz/Weld only. Source dependencies are fixed; explicit is
 
 Weld produces the existing `snakebridge` artifact with a dependency on the welded `snakepit` artifact. Snakepit owns the neutral contract once. Bridge does not embed a second copy of Core or Pit's private assets.
 
+## Durable Python jobs (prototype)
+
+SQLite and direct guest writes are under architecture review. The release requirement is durable acceptance and recovery without silent replay.
+
+Create a private persistent directory, open it once to initialize the job schema, then have Systemd run the following command independently of the BEAM:
+
+```sh
+/opt/app/venv/bin/python -m snakebridge_channel.jobs /var/lib/myapp/jobs
+```
+
+Use the assembled Python package or set the service’s `PYTHONPATH` to the installed welded product’s `priv/python`. Run as the store owner, set `KillMode=control-group` and `Restart=on-failure`, and enable the service at boot. Each directory serves one trusted Python environment. A service restart drops its Python heap and resolves unfinished claims as unknown.
+
+```elixir
+{:ok, store} = Snakepit.Jobs.open("/var/lib/myapp/jobs")
+{:ok, id} = SnakeBridge.submit(store, "invoice-73/v1", "math", "sqrt", [81], %{}, 30_000)
+# A fresh BEAM can reopen the directory and use the saved id.
+Snakepit.result(store, id)  # {:ok, 9.0} after completion
+```
+
+Cancellation settles queued work immediately. An active job can finish after cancellation was requested. The trusted worker reserves SIGALRM for its hard deadline. Use copied inputs and results. Keep refs, iterators and callbacks with their synchronous scope owner. Submitting an identical key and input recovers the original ID through the retention window. `Snakepit.Jobs.prune/1` removes terminal rows at least seven days old. Schedule it according to the application’s retention needs. One store holds up to 1,024 rows including retained results.
+
 ## Calling Python
 
 After your host explicitly starts a Snakepit topology:

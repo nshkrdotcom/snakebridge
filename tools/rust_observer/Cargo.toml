@@ -1,0 +1,9 @@
+[package]
+name = "snakebridge-rust-observer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+syn = { version = "2", features = ["full"] }
+serde_json = "1"

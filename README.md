@@ -11,6 +11,8 @@ Python semantics and reproducible bindings over Snakepit's portable execution co
 
 This repository is an architectural skeleton with executable contracts, an offline compiler, Python semantic guest, and actual gRPC server code. Native and real-wire qualification status is explicit in [verification](guides/verification.md); Python unit tests do not substitute for those gates.
 
+See [multilingual generation](guides/multilingual.md) for the Rust observer, paired emitters and shared invocation path.
+
 ## Five source projects, one product
 
 | Project | Source dependencies | Responsibility |

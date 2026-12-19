@@ -12,6 +12,16 @@ defmodule SnakeBridge.Runtime do
   alias Snakepit.Core.{Contract, Error, Handle, Operation, Outcome, Request, Requirements, Scope, Target, Trace, Value}
   alias Snakepit.Core.Value.Extension
 
+  def invoke(context, %{abi: "snakebridge.rust/1"} = descriptor, args, kwargs) do
+    with {:ok, approved} <- generation_context(context, descriptor),
+         {:ok, configured, operation} <- SnakeBridge.Rust.lower(approved, descriptor, args, kwargs) do
+      submit(configured, {:ok, operation})
+      |> SnakeBridge.Rust.check_result(descriptor.result)
+    else
+      {:error, error} -> rejection(context, error, "snakebridge.rust/1")
+    end
+  end
+
   def invoke(context, descriptor, args, kwargs) do
     if is_map(descriptor) and Map.get(descriptor, :abi) == 2 do
       with {:ok, configured} <- generation_context(context, descriptor) do
@@ -81,7 +91,7 @@ defmodule SnakeBridge.Runtime do
   def release(context, _), do: rejection(context, Error.new(:scope_required))
 
   defp submit(%Context{} = context, {:ok, %Operation{} = operation}) do
-    operation = if operation.name == "close_cursor", do: operation,
+    operation = if operation.namespace != "snakebridge.python/2" or operation.name == "close_cursor", do: operation,
       else: %{operation | payload: Map.put(operation.payload, "result_policy", %{"mode" => Atom.to_string(context.result_policy)})}
     request = request(context, operation)
 
@@ -160,8 +170,9 @@ defmodule SnakeBridge.Runtime do
     {:error, %{error | details: details}}
   end
 
-  defp rejection(context, error) do
-    operation = %Operation{namespace: "snakebridge.python/2", name: "invalid", payload: nil}
+  defp rejection(context, error), do: rejection(context, error, "snakebridge.python/2")
+  defp rejection(context, error, namespace) do
+    operation = %Operation{namespace: namespace, name: "invalid", payload: nil}
     Outcome.rejected(request(context, operation), error)
   end
 

@@ -74,3 +74,21 @@ trees separate. Review inventory.json for omissions, failures and file
 digests. Register generated/native modules in the consumer guest using
 snakebridge-guest from native/rust/crates/guest. The generated EXPORT
 constants form its dispatch table. This build never starts a guest.
+
+### Mix entry
+
+With the observer project available, run
+`mix snakebridge.bind libraries.json generated` or add `--full` with
+a fresh destination. Example trusted build input follows.
+
+    [
+      {"language":"python","package":"math","module":"Client.Math"},
+      {"language":"rust","package":"text_ops","source":"src/lib.rs","module":"Client.Text"}
+    ]
+
+Set executable per entry to a selected interpreter or built Rust observer
+if not on PATH. Input paths resolve from the manifest. Alternatively supply
+inventory instead of package and source to read recorded JSON, including
+on Windows where the current isolated Python observer cannot run. Live
+observation executes trusted build tools. It never installs dependencies.
+System.cmd here is a build-time launcher only. Runtime custody belongs to Sub.

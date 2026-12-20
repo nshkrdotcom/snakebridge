@@ -12,7 +12,7 @@ from pathlib import Path
 from .etf import encode
 
 
-def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=None):
+def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=None, surface="preferred"):
     if os.name != "posix" or not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
         raise RuntimeError("observer_requires_posix_waitid_and_process_groups")
     root = str(Path(__file__).resolve().parent.parent)
@@ -20,7 +20,7 @@ def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=No
     # Empty paths are not implicit cwd authority.
     roots = list(dict.fromkeys([root] + [p for p in sys.path if p and os.path.isabs(p)]))
     bootstrap = "import sys,runpy; n=int(sys.argv[1]); sys.path[:0]=sys.argv[2:2+n]; sys.argv=['snakebridge_observe.worker']+sys.argv[2+n:]; runpy.run_module('snakebridge_observe.worker',run_name='__main__')"
-    command = [sys.executable, "-I", "-c", bootstrap, str(len(roots)), *roots, "--module", module]
+    command = [sys.executable, "-I", "-c", bootstrap, str(len(roots)), *roots, "--module", module, "--surface", surface]
     if manifest_sha256 is not None:
         command.extend(["--manifest-sha256", manifest_sha256])
     for symbol in symbols:
@@ -74,7 +74,8 @@ def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=No
 def main():
     parser = argparse.ArgumentParser(description="Observe selected Python symbols explicitly")
     parser.add_argument("--module", required=True)
-    parser.add_argument("--symbol", action="append", required=True)
+    parser.add_argument("--symbol", action="append", default=[])
+    parser.add_argument("--surface", choices=("preferred", "full"), default="preferred")
     parser.add_argument("--timeout-ms", type=int, default=10_000)
     parser.add_argument("--max-output-bytes", type=int, default=1_048_576)
     parser.add_argument("--format", choices=["json", "etf"], default="json")
@@ -85,7 +86,7 @@ def main():
         parser.error("invalid observation limits")
     try:
         data = observe(options.module, options.symbol, options.timeout_ms, options.max_output_bytes,
-                       manifest_sha256=options.manifest_sha256)
+                       manifest_sha256=options.manifest_sha256, surface=options.surface)
         output = encode(data) if options.format == "etf" else json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         if len(output) > options.max_output_bytes:
             raise RuntimeError("observation_output_limit")

@@ -25,11 +25,18 @@ defmodule SnakeBridge do
   end
 
   @doc "Submit a copied-value Python call to a local durable worker."
-  def submit(store, key, release_id, module, member, args, kwargs, budget_ms) do
+  def submit(store, key, release_id, module, member, args, kwargs, budget_ms, parent \\ nil) do
     descriptor = %{kind: :call, module: module, path: path(member)}
     with {:ok, operation} <- SnakeBridge.Python.lower(descriptor, args, kwargs) do
       payload = Map.put(operation.payload, "result_policy", %{"mode" => "strict_copy"})
-      apply(Snakepit, :submit, [store, key, release_id, %{operation | payload: payload}, budget_ms])
+      params = [store, key, release_id, %{operation | payload: payload}, budget_ms]
+      case parent do
+        nil -> apply(Snakepit, :submit, params)
+        %Snakepit.Core.Trace{} ->
+          span = Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
+          apply(Snakepit, :submit, params ++ [Snakepit.Core.Trace.child(parent, span)])
+        _ -> {:error, :invalid_trace}
+      end
     end
   end
 

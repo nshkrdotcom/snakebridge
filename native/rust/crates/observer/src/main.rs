@@ -44,12 +44,17 @@ fn describe(f: &syn::ItemFn) -> Result<Value, String> {
 }
 
 fn main() -> Result<(), String> {
-    let mut args = env::args().skip(1);
+    let mut args = env::args().skip(1).peekable();
+    let input: Box<dyn Read> = if args.peek().map(String::as_str) == Some("--source") {
+        args.next();
+        let file = args.next().ok_or("missing source path")?;
+        Box::new(std::fs::File::open(file).map_err(|e| e.to_string())?)
+    } else { Box::new(io::stdin()) };
     let module = args.next().ok_or("expected dependency module")?;
     let mut selected: std::collections::BTreeSet<_> = args.collect();
     let automatic = selected.is_empty();
     let mut source = String::new();
-    io::stdin().take(4_194_305).read_to_string(&mut source).map_err(|e| e.to_string())?;
+    input.take(4_194_305).read_to_string(&mut source).map_err(|e| e.to_string())?;
     if source.len() > 4_194_304 || selected.len() > 1024 { return Err("input limit".into()); }
     let file = syn::parse_file(&source).map_err(|e| e.to_string())?;
     let mut functions = Map::new();

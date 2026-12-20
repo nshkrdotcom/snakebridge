@@ -22,7 +22,11 @@ defmodule ContractDoctor do
     command("mix", ["help", "hex.info"], @consumer, [{"HEX_OFFLINE", "1"}])
     extras(profile)
     unless profile == "tools" do
-      file(Path.join(@consumer, "mix.lock"))
+      lock = file(Path.join(@consumer, "mix.lock")) |> File.read!()
+      for name <- ~w(boundary telemetry grpc mint protobuf jason ex_doc) do
+        unless String.contains?(lock, ~s("#{name}":)), do: fail("unlocked package #{name}")
+        file(Path.join([@consumer, "deps", name, "mix.exs"]))
+      end
       command("mix", ["deps.loadpaths", "--no-compile", "--no-listeners"], @consumer,
               [{"MIX_ENV", "test"}, {"HEX_OFFLINE", "1"}])
     end
@@ -88,7 +92,16 @@ defmodule ContractDoctor do
       end
     end
     if profile == "live" do
-      file(Path.join(@consumer, "generated/inventory.json"))
+      inventory = Path.join(@consumer, "generated/inventory.json") |> file() |> File.read!() |> JSON.decode!()
+      unless Enum.sort(Enum.map(inventory["libraries"], &{&1["module"], &1["mode"]})) ==
+               [{"Reference.Python", "full"}, {"Reference.Rust", "full"}],
+        do: fail("generate the complete reference surface")
+      if inventory["files"] == [], do: fail("empty generation")
+      for entry <- inventory["files"] do
+        source = Path.join([@consumer, "generated", entry["path"]]) |> file() |> File.read!()
+        digest = :crypto.hash(:sha256, source) |> Base.encode16(case: :lower)
+        unless digest == entry["sha256"], do: fail("generated file differs from inventory")
+      end
       file(Path.join(@consumer, if(windows, do: "stage/reference_guest.exe", else: "stage/reference_guest")))
     end
   end

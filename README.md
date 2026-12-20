@@ -1,11 +1,11 @@
 <div align="center">
 
-**[Foundation freeze and contract targets](guides/foundations.md)** · Schema, concurrent guest ports, local approval and client continuity.
-
   <img src="assets/snakebridge.png" alt="SnakeBridge Logo" width="225">
 </div>
 
 # SnakeBridge
+
+**[Foundation freeze and contract targets](guides/foundations.md)** · Schema, concurrent guest ports, local approval and client continuity.
 
 [Compiler boundaries](guides/foundations.md) · [Rust architecture](native/rust/README.md)
 

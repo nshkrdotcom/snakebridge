@@ -31,3 +31,21 @@ The guest adapter decodes Core.Value positional arguments into generated Value v
     MyApp.Text.normalize(context, "Example")
 
 This sketch assumes an authenticated endpoint. The Rust transport host and wire adapter are pending. Switching local custody providers changes the host's startup and recovery policy. Recreate the pinned context after replacement. No generated function changes.
+
+## Independent direct clients
+
+Include core/snakebridge_direct and select the gRPC extension for Python.
+Pass an existing DynamicSupervisor PID. Repeat connect for any number of
+clients with independent IDs. Generated functions always take the context.
+
+    {:ok, a} = SnakeBridge.Direct.connect(supervisor, :python,
+      custody: :attached, id: "existing", binding_options: grpc_options)
+    {:ok, b} = SnakeBridge.Direct.connect(supervisor, :rust, executable: absolute_path)
+    MyApp.Text.normalize(b.context, "Example")
+    SnakeBridge.Direct.stop(supervisor, b)
+
+The second call illustrates the planned API. Managed Sub startup currently
+returns a deferred error. The default Rust transport is :socket, Python
+uses :grpc. Select :stdio or :cli explicitly. :port requires :port_owner.
+:nif requires Rust and :embedded. A pool supplies a different context and
+owns instance selection. Never pass a direct stop handle to the pool.

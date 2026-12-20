@@ -1,5 +1,5 @@
 defmodule SnakeBridge.CompilerContractTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   alias SnakeBridge.Compiler
 
   test "generated files produce a real BEAM Docs chunk discoverable through Code.fetch_docs" do
@@ -7,11 +7,8 @@ defmodule SnakeBridge.CompilerContractTest do
       Path.join(System.tmp_dir!(), "snakebridge-docs-#{System.unique_integer([:positive])}")
 
     File.mkdir_p!(directory)
-    old_options = Code.compiler_options(docs: true)
 
     on_exit(fn ->
-      Code.compiler_options(old_options)
-      Code.delete_path(directory)
       :code.purge(SnakeFixture.DocumentedFixture)
       :code.delete(SnakeFixture.DocumentedFixture)
       File.rm_rf!(directory)
@@ -46,8 +43,7 @@ defmodule SnakeBridge.CompilerContractTest do
     assert {:ok, [SnakeFixture.DocumentedFixture], _warnings} =
              Kernel.ParallelCompiler.compile_to_path([source], directory)
 
-    Code.prepend_path(directory)
-    assert {:docs_v1, _, _, _, _, _, entries} = Code.fetch_docs(SnakeFixture.DocumentedFixture)
+    assert {:docs_v1, _, _, _, _, _, entries} = Code.fetch_docs(Path.join(directory, "Elixir.SnakeFixture.DocumentedFixture.beam"))
 
     assert Enum.any?(entries, fn
              {{:function, :sqrt, 3}, _, _, %{"en" => text}, _} -> text == documentation
@@ -65,7 +61,6 @@ defmodule SnakeBridge.CompilerContractTest do
   end
 
   test "node selection passes through the same generated binding and rejects unsupported owner placement" do
-    SnakeBridge.RuntimeFixture.Bindings.compile()
     target = Snakepit.worker("one", authority_id: "fixture")
     assert {:ok, context} = SnakeBridge.context(target, node: "another-owner")
     assert context.target.node == "another-owner"

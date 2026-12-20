@@ -1,6 +1,5 @@
 defmodule SnakeBridge.RemoteWorkerTest do
-  use ExUnit.Case, async: false
-  alias SnakeBridge.RuntimeFixture.Bindings
+  use ExUnit.Case, async: true
   alias Snakepit.Core.Outcome
   @moduletag :remote
 
@@ -10,10 +9,10 @@ defmodule SnakeBridge.RemoteWorkerTest do
     worker = Keyword.fetch!(config, :worker_id)
     token_file = Keyword.fetch!(config, :token_file)
     ca = Keyword.fetch!(config, :cacertfile)
-    Bindings.compile()
 
     start_supervised!(
       {Snakepit.Runtime,
+       name: __MODULE__.Host, registry: __MODULE__.Registry,
        authority_id: "remote-test",
        pools: [],
        workers: [
@@ -35,6 +34,7 @@ defmodule SnakeBridge.RemoteWorkerTest do
 
     {:ok, context} =
       SnakeBridge.context(target,
+        executor_options: [runtime: Snakepit.Runtime.ref(authority_id: "remote-test", registry: __MODULE__.Registry)],
         budget_ms: 10_000,
         trace: Snakepit.trace(trace_id: "remote-trace", span_id: "remote-call")
       )

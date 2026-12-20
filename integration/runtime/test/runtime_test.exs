@@ -1,17 +1,12 @@
 defmodule SnakeBridge.RuntimeFixtureTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   alias SnakeBridge.Runtime
-  alias SnakeBridge.RuntimeFixture.{Bindings, DirectSelector, Server}
+  alias SnakeBridge.RuntimeFixture.{DirectSelector, Server}
   alias SnakeFixture.Generated
   alias Snakepit.Core.{Handle, Outcome}
   @moduletag :grpc
   @moduletag timeout: 60_000
   @compile {:no_warn_undefined, SnakeFixture.Generated}
-
-  setup_all do
-    Bindings.compile()
-    :ok
-  end
 
   setup do
     root = Path.join(System.tmp_dir!(), "snakebridge-live-#{System.unique_integer([:positive])}")

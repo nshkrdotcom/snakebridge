@@ -18,13 +18,15 @@ def now_ms():
     return time.time_ns() // 1_000_000
 
 
-def execute(guest, job_id, raw, remaining):
+def execute(guest, correlation, raw, remaining):
+    ids = wire.decode_body(correlation.encode())
     operation = wire.decode_body(raw.encode())
     operation["payload"] = wire.decode_value(operation["payload"])
     if operation["namespace"] == "snakepit.resource":
         return "failed", '{"code":"scope_unsupported"}'
-    request = dict(operation=operation, request_id=job_id, attempt_id=job_id,
-                   trace=dict(trace_id=job_id, span_id=job_id[:16]), scope=None,
+    request = dict(operation=operation, request_id=ids["request_id"], attempt_id=ids["attempt_id"],
+                   trace=dict(trace_id=ids["trace_id"], span_id=ids["span_id"],
+                              parent_span_id=ids["parent_span_id"], metadata={}), scope=None,
                    budget_ms=min(remaining, wire.MAX_BUDGET_MS))
     reply = guest.execute(request)
     if reply["error"] is not None:
@@ -38,12 +40,12 @@ def run_next(db, guest, release_id):
     row = db.execute(
         "UPDATE jobs_v2 SET state='running', incarnation=? WHERE id=("
         "SELECT id FROM jobs_v2 WHERE state='queued' AND release_id=? AND deadline_ms>? ORDER BY rowid LIMIT 1"
-        ") RETURNING id, operation, deadline_ms, budget_ms",
+        ") RETURNING id, operation, deadline_ms, budget_ms, correlation",
         (guest.incarnation_id, release_id, now_ms())).fetchall()
     if not row:
         return False
 
-    job_id, operation, deadline, budget_ms = row[0]
+    job_id, operation, deadline, budget_ms, correlation = row[0]
     remaining = min(budget_ms, deadline - now_ms())
     if remaining <= 0:
         state, result = "failed", '{"code":"deadline_exceeded"}'
@@ -52,7 +54,7 @@ def run_next(db, guest, release_id):
         # contains descendants and restarts us. Recovery records uncertainty.
         signal.setitimer(signal.ITIMER_REAL, remaining / 1000)
         try:
-            state, result = execute(guest, job_id, operation, remaining)
+            state, result = execute(guest, correlation, operation, remaining)
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
 
@@ -79,7 +81,7 @@ def serve(directory, release_id, *, guest_factory=Guest):
         with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
             db.execute("PRAGMA synchronous=FULL")
             if (db.execute("PRAGMA application_id").fetchone() != (0x534A4F42,) or
-                    db.execute("PRAGMA user_version").fetchone() != (2,)):
+                    db.execute("PRAGMA user_version").fetchone() != (3,)):
                 raise ValueError("unsupported job store")
             guest = guest_factory("jobs", uuid4().hex)
             db.execute("UPDATE jobs_v2 SET state='unknown',terminal_ms=? "

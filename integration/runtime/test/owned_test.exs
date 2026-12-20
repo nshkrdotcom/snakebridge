@@ -1,6 +1,5 @@
 defmodule SnakeBridge.OwnedRuntimeFixtureTest do
-  use ExUnit.Case, async: false
-  alias SnakeBridge.RuntimeFixture.Bindings
+  use ExUnit.Case, async: true
   alias SnakeFixture.Generated
   alias Snakepit.Core.{Handle, Outcome}
   alias Snakepit.Worker.{Lifecycle, Systemd}
@@ -19,7 +18,6 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
     assert String.trim(current_uid) == String.trim(service_uid),
            "The fixture service user must have the invoking user's UID to read its private token and working directory"
 
-    Bindings.compile()
     %{user: user, python: Keyword.fetch!(config, :python)}
   end
 
@@ -74,6 +72,7 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
 
     start_supervised!(
       {Snakepit.Runtime,
+       name: __MODULE__.Host, registry: __MODULE__.Registry,
        authority_id: "owned-fixture",
        pools: [],
        lifecycle_stores: [
@@ -99,6 +98,7 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
 
     {:ok, context} =
       SnakeBridge.context(target,
+        executor_options: [runtime: Snakepit.Runtime.ref(authority_id: "owned-fixture", registry: __MODULE__.Registry)],
         budget_ms: 5000,
         trace: Snakepit.trace(trace_id: "owned-origin", span_id: "owned-call")
       )
@@ -116,15 +116,15 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
     assert %Outcome{status: :completed, error: nil} = SnakeBridge.close_scope(scoped)
 
     [{custodian, Lifecycle}] =
-      Registry.lookup(Snakepit.Registry, {"owned-fixture", :custodian, "owned"})
+      Registry.lookup(__MODULE__.Registry, {"owned-fixture", :custodian, "owned"})
 
     assert %{phase: :running, capacity_owned: true} = Lifecycle.status(custodian)
     assert {:ok, {:present, _receipt}} = Systemd.inspect(intent, provider_options)
-    [{worker, _}] = Registry.lookup(Snakepit.Registry, {"owned-fixture", :worker, "owned"})
+    [{worker, _}] = Registry.lookup(__MODULE__.Registry, {"owned-fixture", :worker, "owned"})
     assert :ok = Snakepit.Worker.Endpoint.drain(worker, scope_policy: :wait)
     await(fn -> match?(%{phase: :gone, capacity_owned: false}, Lifecycle.status(custodian)) end)
     assert {:ok, []} = Systemd.inventory(provider_options)
-    stop_supervised!(Snakepit.Runtime)
+    stop_supervised!(__MODULE__.Host)
   end
 
   defp free_loopback_port do

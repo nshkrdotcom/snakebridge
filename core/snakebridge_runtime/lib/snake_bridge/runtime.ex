@@ -185,7 +185,7 @@ defmodule SnakeBridge.Runtime do
   end
 
   defp trace(%Context{trace: %Trace{} = trace}),
-    do: %{trace | parent_span_id: trace.span_id, span_id: :crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}
+    do: Trace.child(trace, Base.encode16(:crypto.strong_rand_bytes(8), case: :lower))
   defp trace(_), do: %Trace{trace_id: identifier(), span_id: :crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}
   defp identifier, do: :crypto.strong_rand_bytes(16) |> Base.encode16(case: :lower)
 

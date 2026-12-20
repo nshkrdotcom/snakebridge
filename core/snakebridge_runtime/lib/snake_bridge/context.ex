@@ -30,7 +30,7 @@ defmodule SnakeBridge.Context do
     executor = Keyword.get(opts, :executor)
     budget = Keyword.get(opts, :budget_ms, 30_000)
     scope = Keyword.get(opts, :scope)
-    trace = Keyword.get(opts, :trace) || %Trace{trace_id: identifier(16), span_id: identifier(8)}
+    trace = Keyword.get(opts, :trace)
 
     requirements = Keyword.get(opts, :requirements)
     executor_options = Keyword.get(opts, :executor_options, [])
@@ -92,5 +92,4 @@ defmodule SnakeBridge.Context do
     end
   end
   defp validate_executor(_), do: {:error, Error.new(:invalid_executor, "An explicit executor module is required")}
-  defp identifier(bytes), do: :crypto.strong_rand_bytes(bytes) |> Base.encode16(case: :lower)
 end

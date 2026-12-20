@@ -36,10 +36,6 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
     {:ok, symbols} = Compiler.normalize(raw)
     {:ok, plan} = Compiler.plan(symbols, selections)
     {:ok, [artifact]} = Compiler.emit(plan)
-    # Profile modules run serially but may share one Mix test VM. Remove the
-    # prior test-only definition before recompiling this exact emitted source.
-    :code.purge(SnakeFixture.Generated)
-    :code.delete(SnakeFixture.Generated)
     Code.compile_string(artifact.source)
     :ok
   end

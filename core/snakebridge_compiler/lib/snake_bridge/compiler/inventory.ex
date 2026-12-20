@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Compiler.Inventory do
   @moduledoc "Pure inventory adapters. Every route retains its evidence and an explicit disposition."
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Rust, OperationIR}
+  alias SnakeBridge.Compiler.Rust
 
   def python(obs, mod) do
     with {:ok, symbols} <- Compiler.normalize(obs) do
@@ -15,15 +15,15 @@ defmodule SnakeBridge.Compiler.Inventory do
           symbol.kind in [:method, :attr, :set_attr] -> "contract_receiver_profile_deferred"
           true -> nil
         end
-        {reason, form, projection} = if is_nil(reason) do
+        {reason, projection} = if is_nil(reason) do
           case Compiler.project_python(symbol, mod, selection.name, obs["library_origin"]) do
-            {:ok, binding} -> {nil, OperationIR.review(binding.ir), binding}
-            _ -> {"unsupported_projection", nil, nil}
+            {:ok, binding} -> {nil, binding}
+            _ -> {"unsupported_projection", nil}
           end
         else
-          {reason, nil, nil}
+          {reason, nil}
         end
-        row(symbol.identity, selection, root, reason, form, symbol.provenance, symbol.doc, projection)
+        row(symbol.identity, selection, root, reason, symbol.provenance, symbol.doc, projection)
       end
       {:ok, rows}
     end
@@ -39,14 +39,14 @@ defmodule SnakeBridge.Compiler.Inventory do
         [_crate | segments] = String.split(path, "::")
         selection = %{name: export(segments), path: path}
         evidence = Map.get(functions, path, %{})
-        {reason, form, projection} = case Rust.select(functions, selection) do
+        {reason, projection} = case Rust.select(functions, selection) do
           {:ok, f} ->
             projected = Rust.project(f, obs["library_origin"])
-            {nil, OperationIR.review(projected.ir), projected}
-          _ -> {Map.get(failures, path, "unsupported_rust_export"), nil, nil}
+            {nil, projected}
+          _ -> {Map.get(failures, path, "unsupported_rust_export"), nil}
         end
         root = length(segments) == 1 and evidence["hidden"] != true and evidence["deprecated"] != true
-        row(path, selection, root, reason, form, Map.get(obs, "coverage", "recorded"), evidence["doc"], projection)
+        row(path, selection, root, reason, Map.get(obs, "coverage", "recorded"), evidence["doc"], projection)
       end
       {:ok, rows}
     else
@@ -55,8 +55,8 @@ defmodule SnakeBridge.Compiler.Inventory do
   end
   def rust(_, _), do: {:error, :invalid_inventory}
 
-  defp row(route, selection, root, reason, form, provenance, doc, projection) do
-    %{route: route, selection: selection, root: root, reason: reason, form: form,
+  defp row(route, selection, root, reason, provenance, doc, projection) do
+    %{route: route, selection: selection, root: root, reason: reason,
       provenance: provenance, doc: doc, projection: projection}
   end
 

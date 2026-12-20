@@ -21,3 +21,11 @@ The generated package/recipe shapes are not a registry or publication implementa
 Greenfield versions: body `snakepit.body/3`, operation/interface identity `/2`, Surface `/2`, compiler `/3`, plan ETF `/2`; Python descriptor ABI 2 and Rust ABI 1 are independent. Durable prototype schema 4 is dynamic-only. No build, test, native dispatch or runtime qualification was performed. See [verification](verification.md).
 
 Existing executable consumer fixtures are not a verification result. Some positive generated-Python and receiver scenarios now require the deferred approved export-table and receiver profiles; retain these as blocked acceptance obligations rather than treating a skipped or refused call as success. The model policies in fixtures are not production authorization.
+
+## Review boundaries
+
+One selected IR record supplies the review view, wrapper shape and native lowering. The public view includes arity. A repeated exact pair in a dispatch table is ambiguous even when the wrappers have different names. Reject it before effects. Several interfaces for one operation remain legal. Keep conflicting dependency closures in separate deployments. Missing origin is local development only. Conflicting origin evidence requires a new decision.
+
+A runtime frontend receives only scope presence and result policy as controls. It returns an operation and optional extra hard requirements. Runtime checks the pair, conjoins requirements, keeps the original host context and owns settlement. Only a completed success reaches value validation. Invalid result evidence degrades to unknown. A rejected or uncertain attempt cannot become successful through an adapter.
+
+The consumer fixtures use __snakebridge_interfaces__/0 as an independent model input. That list describes what the client expects. A production policy needs evidence from the actual approved deployment. The generated receiver profile remains blocked. Dynamic scope scenarios exercise a separate explicit trust profile and do not qualify generated methods.

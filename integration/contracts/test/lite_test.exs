@@ -19,12 +19,12 @@ defmodule Reference.LiteTest do
         isolation: Keyword.get(opts, :isolation, :external),
         interfaces: Keyword.fetch!(opts, :interfaces)
       }
-      grant = case Keyword.get(opts, :grant) do
-        %Admission.Grant{} = grant -> %{grant | request: request}
+      grant = case Keyword.get(opts, :policy) do
+        policy when is_function(policy, 1) -> policy.(request)
         _ -> nil
       end
       case Admission.check(request, authority, evidence, grant) do
-        :ok -> Outcome.completed(request, request.operation.payload["args"])
+        :ok -> Outcome.completed(request, hd(request.operation.payload["args"]))
         {:error, error} -> Outcome.rejected(request, error)
       end
     end
@@ -46,16 +46,20 @@ defmodule Reference.LiteTest do
                    args: ["String"], result: "String"}
     authority = %{"authority_id" => "service", "authority_epoch" => "e1"}
     contract = %{"operation_id" => "op-norm", "interface_id" => "if-norm"}
-    grant = %Admission.Grant{authority: authority, deployment_id: "rel-1", request: nil}
+    policy = fn request ->
+      if request.operation.ref == contract and request.operation.name == "op-norm" do
+        %Admission.Grant{authority: authority, deployment_id: "rel-1", request: request}
+      end
+    end
     target = %Target{authority_id: "service", selector: {:backend, "rpc"}}
     {:ok, ok_client} = Lite.bind(target, Checked,
       requirements: %Requirements{isolation: :external},
-      executor_options: [deployment_id: "rel-1", interfaces: [contract], grant: grant])
-    assert %{status: :completed, value: ["ok"]} =
+      executor_options: [deployment_id: "rel-1", interfaces: [contract], policy: policy])
+    assert %{status: :completed, value: "ok"} =
              SnakeBridge.Runtime.invoke(ok_client.context, descriptor, ["ok"], %{})
     {:ok, embedded} = Lite.bind(target, Checked,
       requirements: %Requirements{isolation: :external},
-      executor_options: [deployment_id: "rel-1", isolation: :embedded, interfaces: [contract], grant: grant])
+      executor_options: [deployment_id: "rel-1", isolation: :embedded, interfaces: [contract], policy: policy])
     assert %{status: :rejected, error: %{code: :admission_denied}} =
              SnakeBridge.Runtime.invoke(embedded.context, descriptor, ["ok"], %{})
   end

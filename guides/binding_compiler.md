@@ -26,7 +26,7 @@ A single Plan owns output naming, collision detection and export verification. E
 
 Observation does not imply selection. A user supplies the exact public symbols and desired Elixir names. Duplicate identities, invalid names, duplicate exports and output-path collisions are errors. Imported aliases retain the actual public Python lookup route; an origin name must not silently change what the generated call imports.
 
-The base generated ABI preserves all positional/keyword information. Single fixed required positional functions take a context followed by each value. Other functions and static/class/constructor operations use `/3`; instance operations use `/4` with an explicit receiver. The compiler does not load the runtime to decide what to emit, does not scan Elixir source for accidental call-site coverage, and does not execute recorded defaults.
+The base generated ABI preserves all positional/keyword information. Single fixed required positional functions take a context followed by each value. Other functions and static/class/constructor operations use `/3`. Generated receivers are deferred. Only the trusted dynamic profile currently accepts a live receiver. The compiler does not load the runtime to decide what to emit, does not scan Elixir source for accidental call-site coverage, and does not execute recorded defaults.
 
 ## Observation is a separate effect
 

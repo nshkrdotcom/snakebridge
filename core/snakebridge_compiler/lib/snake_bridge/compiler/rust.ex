@@ -7,7 +7,8 @@ defmodule SnakeBridge.Compiler.Rust do
 
   def generate(%{"schema" => "snakebridge.rust.observation/1", "functions" => functions} = obs,
                selections, [module: module]) when is_map(functions) do
-    with true <- Compiler.module?(module) and hd(String.split(module, ".")) not in ["Elixir", "Snakepit", "SnakeBridge"],
+    with true <- Identity.valid_origin?(obs["library_origin"]),
+         true <- Compiler.module?(module) and hd(String.split(module, ".")) not in ["Elixir", "Snakepit", "SnakeBridge"],
          true <- selections != [] and Observation.bounded_list?(selections, 1024),
          {:ok, rows} <- Observation.collect(selections, &select(functions, &1)),
          true <- length(Enum.uniq_by(rows, & &1.name)) == length(rows) do
@@ -37,16 +38,30 @@ defmodule SnakeBridge.Compiler.Rust do
 
   def project(row, origin) do
     ir = OperationIR.rust(row, origin)
-    row |> Map.merge(OperationIR.identity(ir)) |> Map.put(:ir, ir)
+    %{name: row.name, arity: length(row.args) + 1, doc: row.doc, ir: ir}
   end
 
   @doc "Emit from selected, validated lowering records; no source observation or selection."
   def emit_plan(module, rows, evidence_id) do
-    rows = Enum.sort_by(rows, & &1.name)
+    pairs = Enum.map(rows, &OperationIR.identity(&1.ir))
+    if length(pairs) != length(Enum.uniq(pairs)) do
+      {:error, :ambiguous_dispatch_pair}
+    else
+      emit_unique(module, rows, evidence_id)
+    end
+  end
+
+  defp emit_unique(module, rows, evidence_id) do
+    rows = rows |> Enum.sort_by(& &1.name) |> Enum.map(fn projection ->
+      projection.ir.lowering
+      |> Map.merge(OperationIR.identity(projection.ir))
+      |> Map.merge(Map.take(projection, [:name, :doc]))
+    end)
     id = Identity.digest({"snakebridge.rust.generation/2", @abi, module, rows, evidence_id})
     interfaces = rows |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id}) |> Enum.uniq() |> Enum.sort()
     exports = Enum.map(rows, &{&1.name, length(&1.args) + 1})
     source = "defmodule #{module} do\n  @moduledoc \"Generated Rust exports. Pass a SnakeBridge context as the first argument.\"\n" <>
+      "  def __snakebridge_interfaces__, do: #{inspect(interfaces, limit: :infinity)}\n" <>
       "  def __snakebridge_generation__, do: #{inspect(id)}\n" <>
       Enum.map_join(rows, "", &wrapper/1) <> "end\n"
     artifact = %Artifact{module: module, path: Compiler.output_path(module), source: source, exports: exports}

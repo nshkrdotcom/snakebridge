@@ -21,8 +21,7 @@ defmodule Reference.AttachedTest do
     endpoint = String.trim(line)
     assert endpoint =~ ~r/^127\.0\.0\.1:[0-9]+$/
     admit = fn request, authority ->
-      contract = request.operation.ref
-      interfaces = if contract, do: [contract], else: []
+      interfaces = Reference.Python.__snakebridge_interfaces__()
       {:ok,
        %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "attached", isolation: :external, interfaces: interfaces},
        %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "attached", request: request}}

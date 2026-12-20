@@ -14,16 +14,15 @@ for module <- ~w(Reference.Python Reference.Rust) do
   unless File.regular?(Path.join(docs, module <> ".html")), do: raise("missing release docs")
 end
 {:ok, host} = DynamicSupervisor.start_link(strategy: :one_for_one)
-admit = fn request, authority ->
-  contract = request.operation.ref
-  interfaces = if contract, do: [contract], else: []
+admit = fn bindings, request, authority ->
+  interfaces = bindings.__snakebridge_interfaces__()
   {:ok,
    %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "staged", isolation: :external, interfaces: interfaces},
    %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "staged", request: request}}
 end
 {:ok, py} = SnakeBridge.Lite.connect(host, :python, executable: Path.expand(python),
-                                      module_roots: [Path.expand(modules)], admission_policy: admit)
-{:ok, rs} = SnakeBridge.Lite.connect(host, :rust, executable: Path.expand(rust), admission_policy: admit)
+                                      module_roots: [Path.expand(modules)], admission_policy: &admit.(Reference.Python, &1, &2))
+{:ok, rs} = SnakeBridge.Lite.connect(host, :rust, executable: Path.expand(rust), admission_policy: &admit.(Reference.Rust, &1, &2))
 %{status: :completed, value: "staged"} = Reference.Python.echo(py.context, ["staged"], %{})
 %{status: :completed, value: 42} = Reference.Rust.increment(rs.context, 41)
 :ok = SnakeBridge.Lite.stop(py)

@@ -46,9 +46,8 @@ descriptors, paths and exports.
 
 Fixed required positional functions take a context followed by individual values.
 Other module functions, constructors and class/static methods take `(context, args,
-kwargs)`. Instance methods and instance attributes add an explicit receiver:
-`(context, receiver, args, kwargs)`. The generated method uses the member name
-on the supplied instance; it does not look up its class through that instance.
+kwargs)`. Generated instance methods remain blocked until a typed receiver profile
+binds the member to the owning domain. The trusted dynamic API supports explicit receivers.
 All wrappers call `SnakeBridge.Runtime.invoke/4`. Emitting that source requires
 neither the runtime nor Snakepit to be installed.
 

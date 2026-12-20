@@ -5,8 +5,6 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
   def compile do
     kinds = [
       {"echo", "call", ["echo"]},
-      {"counter", "construct", ["Counter"]},
-      {"add", "method", ["Counter", "add"]},
       {"block", "call", ["block_after_dispatch"]},
       {"sqrt", "call", ["sqrt"]}
     ]
@@ -39,4 +37,12 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
     Code.compile_string(artifact.source)
     :ok
   end
+end
+
+defmodule SnakeBridge.RuntimeFixture.DynamicCounter do
+  @moduledoc "Explicit trusted-dynamic receiver scenario. No generated receiver support is claimed."
+  def counter(ctx, args, kwargs), do: SnakeBridge.Runtime.invoke(ctx,
+    %{abi: 2, kind: :construct, module: "snakebridge_fixture", path: ["Counter"]}, args, kwargs)
+  def add(ctx, handle, args, kwargs), do: SnakeBridge.Runtime.invoke(ctx,
+    %{abi: 2, kind: :method, receiver: handle, path: ["add"]}, args, kwargs)
 end

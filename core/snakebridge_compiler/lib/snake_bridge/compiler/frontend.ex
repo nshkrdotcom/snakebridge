@@ -13,8 +13,9 @@ defmodule SnakeBridge.Compiler.Frontend do
   def builtin(_), do: nil
   def select(language, adapter \\ nil) do
     selected = adapter || builtin(language)
-    if selected in [SnakeBridge.Compiler.PythonFrontend, SnakeBridge.Compiler.RustFrontend] or
-         (is_atom(selected) and selected != nil and
+    if (selected == builtin(language) and not is_nil(selected)) or
+         (selected not in [SnakeBridge.Compiler.PythonFrontend, SnakeBridge.Compiler.RustFrontend] and
+           is_atom(selected) and selected != nil and
            function_exported?(selected, :inventory, 2) and function_exported?(selected, :emit, 3)),
       do: {:ok, selected}, else: {:error, :unsupported_frontend}
   end

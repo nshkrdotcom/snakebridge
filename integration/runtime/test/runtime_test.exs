@@ -22,8 +22,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     server = start_supervised!(Server.guest(id, token) |> then(&{Server, &1}))
     ready = Server.ready(server)
     admit = fn request, authority ->
-      contract = request.operation.ref
-      interfaces = if contract, do: [contract], else: []
+      interfaces = SnakeFixture.Generated.__snakebridge_interfaces__()
       {:ok,
        %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "fixture", isolation: :external, interfaces: interfaces},
        %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "fixture", request: request}}
@@ -151,7 +150,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     scoped = ctx(cpu, scope)
 
     assert %Outcome{status: :completed, value: %Handle{} = handle} =
-             Generated.counter(scoped, [10], %{})
+             SnakeBridge.RuntimeFixture.DynamicCounter.counter(scoped, [10], %{})
 
     {:ok, old, Snakepit.Pool} = Snakepit.Executor.resolve(cpu)
     assert %{max_queue: 0} = Snakepit.Pool.status(old)
@@ -183,7 +182,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
            } =
              Generated.echo(ctx(gpu), [3], %{})
 
-    assert %Outcome{status: :completed, value: 12} = Generated.add(scoped, handle, [2], %{})
+    assert %Outcome{status: :completed, value: 12} = SnakeBridge.RuntimeFixture.DynamicCounter.add(scoped, handle, [2], %{})
     assert %Outcome{status: :completed, error: nil} = Runtime.close_scope(scoped)
   end
 
@@ -266,7 +265,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     {:ok, old_scope} = Runtime.open_scope(ctx(target), "owner")
 
     assert %Outcome{value: %Handle{} = handle} =
-             Generated.counter(ctx(target, old_scope), [4], %{})
+             SnakeBridge.RuntimeFixture.DynamicCounter.counter(ctx(target, old_scope), [4], %{})
 
     # Stop only the test's external manager; the attached endpoint has no kill authority.
     :ok = Server.stop(server)
@@ -290,7 +289,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     assert old_scope.domain_epoch != new_scope.domain_epoch
 
     assert %Outcome{status: :rejected, error: %{code: :stale_handle}} =
-             Generated.add(ctx(target, new_scope), handle, [1], %{})
+             SnakeBridge.RuntimeFixture.DynamicCounter.add(ctx(target, new_scope), handle, [1], %{})
   end
 
   defp await(check, attempts \\ 500)

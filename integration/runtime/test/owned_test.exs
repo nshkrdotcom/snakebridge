@@ -82,8 +82,7 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
          [
            id: "owned",
            admission_policy: fn request, authority ->
-             contract = request.operation.ref
-             interfaces = if contract, do: [contract], else: []
+             interfaces = SnakeFixture.Generated.__snakebridge_interfaces__()
              {:ok,
               %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "owned", isolation: :external, interfaces: interfaces},
               %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "owned", request: request}}
@@ -117,9 +116,9 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
     {:ok, scoped} = SnakeBridge.Context.with_scope(context, scope)
 
     assert %Outcome{status: :completed, value: %Handle{} = handle} =
-             Generated.counter(scoped, [10], %{})
+             SnakeBridge.RuntimeFixture.DynamicCounter.counter(scoped, [10], %{})
 
-    assert %Outcome{status: :completed, value: 15} = Generated.add(scoped, handle, [5], %{})
+    assert %Outcome{status: :completed, value: 15} = SnakeBridge.RuntimeFixture.DynamicCounter.add(scoped, handle, [5], %{})
     assert %Outcome{status: :completed, error: nil} = SnakeBridge.close_scope(scoped)
 
     [{custodian, Lifecycle}] =

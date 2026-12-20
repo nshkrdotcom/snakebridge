@@ -78,10 +78,21 @@ class Guest:
             if (trust_profile != "trusted_ffi" or export_table.get("schema") != "snakebridge.python.exports/1"
                     or not identifier(export_table.get("generation_id")) or not export_table.get("exports")):
                 raise GuestError("invalid_export_table")
-            self._exports = frozenset(
-                (e["operation_id"], e["interface_id"], e["kind"], e["module"], tuple(e["path"]))
-                for e in export_table["exports"] if not e["receiver"]
-            )
+            entries = export_table["exports"]
+            if type(entries) is not list or len(entries) > 4096:
+                raise GuestError("invalid_export_table")
+            routes = {}
+            for e in entries:
+                if (type(e) is not dict or e.get("receiver") is not False
+                        or not all(identifier(e.get(k)) for k in ("operation_id", "interface_id", "kind"))
+                        or not identifier(e.get("module"), 1024) or type(e.get("path")) is not list
+                        or not 1 <= len(e["path"]) <= 32 or not all(identifier(p, 1024) for p in e["path"])):
+                    raise GuestError("invalid_export_table")
+                pair = (e["operation_id"], e["interface_id"])
+                if pair in routes:
+                    raise GuestError("ambiguous_export")
+                routes[pair] = (e["kind"], e["module"], tuple(e["path"]))
+            self._exports = frozenset(pair + route for pair, route in routes.items())
         self.cleanup_failed = False
         # Only explicitly advertised namespaces authorize a dispatch.
         reflective = trust_profile == "trusted_ffi"

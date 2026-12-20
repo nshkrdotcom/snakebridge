@@ -81,7 +81,7 @@ Runtime controls live in the context. Python kwargs remain a separate string-key
 
 `mix compile` never starts Python or installs an environment. Explicit observation creates recorded data. The pure compiler validates it, plans selected public bindings, and emits source values. Explicit build tooling writes a new immutable generation and commits its manifest last. A consumer verifies and chooses that generation as ordinary Elixir source.
 
-Generated function/static/constructor calls use `(ctx, args, kwargs)`. Instance operations use `(ctx, receiver, args, kwargs)` so descriptor binding is explicit. Both call the same `SnakeBridge.Runtime.invoke/4` used by dynamic calls.
+Generated Python functions accept an explicit context followed by fixed positional values or argument containers. Receiver-bound generation is deferred. Trusted dynamic calls support explicit receivers in their owning scope.
 
 See the [compiler guide](guides/binding_compiler.md) for the semantic schema and the [explicit tools guide](guides/build_tools.md) for the exact observer/generation commands.
 

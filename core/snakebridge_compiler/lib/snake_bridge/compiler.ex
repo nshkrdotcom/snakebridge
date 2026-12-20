@@ -23,7 +23,7 @@ defmodule SnakeBridge.Compiler do
   """
   alias SnakeBridge.Compiler.{Artifact, Identity, Observation, OperationIR, Plan, Symbol}
 
-  @reserved ~w(after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__ __snakebridge_abi__ __snakebridge_generation__)
+  @reserved ~w(__snakebridge_interfaces__ after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__ __snakebridge_abi__ __snakebridge_generation__)
 
   defdelegate normalize(observations), to: Observation
   defdelegate environment(observations), to: Observation
@@ -52,7 +52,7 @@ defmodule SnakeBridge.Compiler do
          Keyword.get(opts, :missing_policy, :strict) in [:strict, :omit] and
          Keyword.get(opts, :stub_only_policy, :strict) in [:strict, :allow_unverified] and
          (is_nil(opts[:namespace]) or module?(opts[:namespace])) and
-         (is_nil(opts[:library_origin]) or Observation.identifier?(opts[:library_origin])) and
+         Identity.valid_origin?(opts[:library_origin]) and
          (is_nil(opts[:input_identity]) or (is_binary(opts[:input_identity]) and byte_size(opts[:input_identity]) == 64)) and
          is_list(Keyword.get(opts, :reserved_modules, [])) and Enum.all?(Keyword.get(opts, :reserved_modules, []), &module?/1),
       do: :ok, else: {:error, :invalid_plan_options}
@@ -93,7 +93,10 @@ defmodule SnakeBridge.Compiler do
   end
   def plan_digest(%Plan{} = plan), do: digest(:erlang.term_to_binary({plan_encoding(), plan.bindings, plan.options}, [:deterministic]))
   def interfaces(%Plan{bindings: bindings}) do
-    bindings |> Enum.map(&%{"operation_id" => &1.descriptor.operation_id, "interface_id" => &1.descriptor.interface_id}) |> Enum.uniq() |> Enum.sort()
+    bindings |> Enum.map(fn b ->
+      pair = OperationIR.identity(b.ir)
+      %{"operation_id" => pair.operation_id, "interface_id" => pair.interface_id}
+    end) |> Enum.uniq() |> Enum.sort()
   end
   def interface_digest(%Plan{} = plan), do: Identity.digest(interfaces(plan))
   def generation_id(%Plan{} = plan), do: generation_id_from_digest(plan_digest(plan))
@@ -105,9 +108,11 @@ defmodule SnakeBridge.Compiler do
     files = bindings |> Enum.group_by(& &1.module) |> Enum.sort_by(&elem(&1, 0))
     {:ok, Enum.map(files, fn {module, selected} ->
       exports = Enum.map(selected, &{&1.name, &1.arity})
+      pairs = interfaces(%{plan | bindings: selected})
       definitions = Enum.map_join(selected, "\n", &definition/1)
       source = "defmodule #{module} do\n  @moduledoc \"Generated Python exports. Pass an explicit context first.\"\n" <>
         "  def __snakebridge_exports__, do: #{inspect(exports, limit: :infinity)}\n" <>
+        "  def __snakebridge_interfaces__, do: #{inspect(pairs, limit: :infinity)}\n" <>
         "  def __snakebridge_abi__, do: 2\n" <>
         "  def __snakebridge_generation__, do: #{inspect(generation)}\n\n" <>
         definitions <> "end\n"
@@ -151,7 +156,6 @@ defmodule SnakeBridge.Compiler do
     if module?(module) and name?(name) and available_shape(symbol) == :ok do
       ir = OperationIR.python(symbol, origin)
       receiver? = ir.lowering.receiver
-      descriptor = Map.merge(OperationIR.identity(ir), %{abi: 2, kind: ir.kind, module: ir.lowering.module, path: ir.lowering.path})
       fixed = fixed_args(symbol)
       arity = cond do
         is_list(fixed) -> length(fixed) + 1
@@ -159,7 +163,7 @@ defmodule SnakeBridge.Compiler do
         true -> 3
       end
       {:ok, %{module: module, name: name, arity: arity, fixed: fixed,
-              receiver?: receiver?, descriptor: descriptor, symbol: symbol, ir: ir}}
+              receiver?: receiver?, symbol: symbol, ir: ir}}
     else
       {:error, :invalid_selection}
     end
@@ -182,17 +186,21 @@ defmodule SnakeBridge.Compiler do
   defp available_shape(%{kind: nil, identity: identity}), do: {:error, {:missing_observation, identity}}
   defp available_shape(%{kind: kind}) when kind in [:method, :attr, :set_attr],
     do: {:error, :contract_receiver_profile_deferred}
+  defp available_shape(%{activity: activity}) when activity in ["async", "stream"],
+    do: {:error, :requires_activity_adapter}
   defp available_shape(_), do: :ok
 
   def module?(value), do: is_binary(value) and byte_size(value) <= 512 and length(String.split(value, ".")) <= 32 and Regex.match?(~r/\A[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*\z/, value)
   def name?(value), do: is_binary(value) and byte_size(value) <= 128 and value not in @reserved and Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, value)
 
   defp no_collisions(bindings) do
+    pairs = Enum.map(bindings, &OperationIR.identity(&1.ir))
     exports = Enum.map(bindings, &{&1.module, &1.name, &1.arity})
     modules = bindings |> Enum.map(& &1.module) |> Enum.uniq()
     paths = Enum.map(modules, &output_path/1)
     cond do
       length(Enum.uniq(exports)) != length(exports) -> {:error, {:duplicate_export, exports}}
+      length(pairs) != length(Enum.uniq(pairs)) -> {:error, :ambiguous_dispatch_pair}
       length(Enum.uniq(paths)) != length(paths) -> {:error, {:output_path_collision, modules}}
       true -> :ok
     end
@@ -203,11 +211,16 @@ defmodule SnakeBridge.Compiler do
     path <> ".ex"
   end
 
+  def python_descriptor(%OperationIR{language: :python, abi: "snakebridge.python/2"} = ir) do
+    Map.merge(OperationIR.identity(ir), %{abi: 2, kind: ir.kind,
+      module: ir.lowering.module, path: ir.lowering.path})
+  end
+
   defp definition(%{fixed: names} = binding) when is_list(names) do
     params = Enum.join(["ctx" | names], ", ")
     args = Enum.join(names, ", ")
     types = Enum.map_join(names, "", fn _ -> ", Snakepit.Core.Value.t()" end)
-    descriptor = inspect(binding.descriptor, limit: :infinity, printable_limit: :infinity)
+    descriptor = inspect(python_descriptor(binding.ir), limit: :infinity, printable_limit: :infinity)
     [sig] = binding.symbol.signatures
     signature = Enum.map_join(sig.parameters, ", ", & &1.name)
     doc = "#{Enum.join(binding.symbol.identity, ".")}(#{signature}). Returns a Snakepit outcome.\n\n" <> (binding.symbol.doc || "")
@@ -219,7 +232,7 @@ defmodule SnakeBridge.Compiler do
 
   defp definition(binding) do
     arguments = if binding.receiver?, do: "context, receiver, args, kwargs", else: "context, args, kwargs"
-    descriptor = inspect(binding.descriptor, limit: :infinity, printable_limit: :infinity)
+    descriptor = inspect(python_descriptor(binding.ir), limit: :infinity, printable_limit: :infinity)
     descriptor = if binding.receiver?, do: "Map.put(#{descriptor}, :receiver, receiver)", else: descriptor
     origin = Enum.join(binding.symbol.identity, ".")
     description = "Calls #{origin}. Pass positional arguments and ordered keyword pairs. " <>

@@ -47,7 +47,7 @@ attempt and trace identifiers in its details.
 Copied values need no scope. `open_scope/2` creates endpoint-owned authority;
 put the returned scope into a context with `Context.with_scope/2`. Passing that
 context or a handle to another PID does not transfer ownership. Nested handles
-must match authority epoch, worker incarnation, scope generation and owner.
+must match authority epoch, resource domain and epoch, scope generation and owner.
 Pools may derive affinity from this identity; Bridge has no affinity table.
 
 Core values distinguish UTF-8 strings from `Value.Bytes`. Python-specific

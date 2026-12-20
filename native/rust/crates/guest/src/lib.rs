@@ -37,10 +37,16 @@ pub struct Export {
 // Return the same IDs even for a rejected interface. No transport retry here.
 pub fn invoke<'a>(exports: &[Export], call: Call<'a>)
     -> (Correlation<'a>, DispatchOutcome) {
+    // A combined release cannot resolve an ambiguous pair by registration order.
+    let mut matching = exports.iter().filter(|e| e.operation == call.operation && e.interface == call.interface);
     let result = if call.budget_ms == 0 {
         DispatchOutcome::Rejected("expired")
-    } else if let Some(export) = exports.iter().find(|x| x.operation == call.operation && x.interface == call.interface) {
-        (export.dispatch)(call.abi, call.interface, call.operation, call.args)
+    } else if let Some(export) = matching.next() {
+        if matching.next().is_some() {
+            DispatchOutcome::Rejected("ambiguous_export")
+        } else {
+            (export.dispatch)(call.abi, call.interface, call.operation, call.args)
+        }
     } else {
         DispatchOutcome::Rejected("unknown_interface")
     };

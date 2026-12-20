@@ -13,17 +13,35 @@ defmodule SnakeBridge.Runtime do
   alias Snakepit.Core.Value.Extension
 
   def invoke(%Context{} = context, %{abi: abi} = descriptor, args, kwargs) do
-    case Map.fetch(context.frontends, abi) do
-      {:ok, adapter} ->
-        case adapter.lower(context, descriptor, args, kwargs) do
-          {:ok, configured, operation} ->
-            submit(configured, {:ok, operation}) |> adapter.check_result(descriptor)
-          {:error, error} -> rejection(context, error)
-        end
+    controls = %{scoped?: context.scope != nil, result_policy: context.result_policy}
+    with {:ok, adapter} <- Map.fetch(context.frontends, abi),
+         {:ok, %Operation{} = op, hard} <- adapter.lower(controls, descriptor, args, kwargs),
+         :ok <- same_ref(descriptor, op.ref),
+         {:ok, configured} <- Context.with_requirements(context, hard) do
+      submit(configured, {:ok, op}) |> validate_result(adapter, descriptor)
+    else
       :error -> rejection(context, Error.new(:unsupported_binding_abi))
+      {:error, %Error{} = error} -> rejection(context, error)
+      _ -> rejection(context, Error.new(:invalid_lowering))
     end
   end
   def invoke(context, _, _, _), do: rejection(context, Error.new(:invalid_context))
+
+  # A frontend can add hard constraints. It cannot substitute a route, target,
+  # authority, trace or grant, or silently downgrade a generated call to dynamic.
+  defp same_ref(%{operation_id: op, interface_id: iface},
+                %{"operation_id" => op, "interface_id" => iface}), do: :ok
+  defp same_ref(desc, nil) when not is_map_key(desc, :operation_id) and not is_map_key(desc, :interface_id), do: :ok
+  defp same_ref(_, _), do: {:error, Error.new(:operation_ref_mismatch)}
+
+  # Only the runtime owns settlement. A bad result after dispatch is uncertain.
+  defp validate_result(%Outcome{status: :completed, error: nil} = result, adapter, descriptor) do
+    case capture(fn -> adapter.validate_result(result.value, descriptor) end) do
+      {:ok, :ok} -> result
+      _ -> %{result | status: :unknown, value: nil, error: Error.new(:invalid_foreign_result)}
+    end
+  end
+  defp validate_result(result, _, _), do: result
 
   def next(context, handle), do: submit(context, Python.cursor_operation(:next, handle))
   def close_cursor(%Context{} = context, handle), do: submit(%{context | requirements: nil}, Python.cursor_operation(:close_cursor, handle))

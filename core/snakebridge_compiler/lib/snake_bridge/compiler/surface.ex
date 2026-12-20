@@ -4,7 +4,7 @@ defmodule SnakeBridge.Compiler.Surface do
   It grants no authority to import a package, load a binary or execute a call.
   """
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Frontend, Observation}
+  alias SnakeBridge.Compiler.{Frontend, Identity, Observation, OperationIR}
 
   def plan(libraries, mode \\ :preferred)
   def plan(libraries, mode) when mode in [:preferred, :full] do
@@ -48,8 +48,10 @@ defmodule SnakeBridge.Compiler.Surface do
 
   defp library(%{language: lang, module: mod, observation: obs} = lib, mode) when is_map(obs) do
     with true <- Compiler.module?(mod) and hd(String.split(mod, ".")) not in ["Elixir", "SnakeBridge", "Snakepit"],
+         true <- Identity.valid_origin?(obs["library_origin"]),
          {:ok, frontend} <- Frontend.select(lang, Map.get(lib, :frontend)),
          {:ok, inventory} <- frontend.inventory(obs, mod),
+         :ok <- validate_inventory(inventory, lang),
          rows = Enum.sort_by(inventory, & &1.route),
          {:ok, rules} <- rules(lib, rows, mode) do
       entries = Enum.map(rows, &decide(&1, rules, mod))
@@ -59,6 +61,8 @@ defmodule SnakeBridge.Compiler.Surface do
         selected == [] -> ["empty_selection"]
         length(selected) > limit -> ["review_selection_budget"]
         Enum.any?(entries, &(&1.status == "blocked")) -> ["unsupported_explicit_selection"]
+        length(Enum.uniq_by(selected, &{&1.operation.operation_id, &1.operation.interface_id})) != length(selected) ->
+          ["ambiguous_dispatch_pair"]
         length(Enum.uniq_by(selected, & &1.name)) != length(selected) -> ["name_collision"]
         true -> []
       end
@@ -75,11 +79,25 @@ defmodule SnakeBridge.Compiler.Surface do
       projections = for row <- rows, MapSet.member?(selected_routes, row.route), do: row.projection
       {:ok, %{module: mod, report: report, emission: %{frontend: frontend, rows: projections}}}
     else
-      false -> {:error, :invalid_namespace}
+      false -> {:error, :invalid_namespace_or_origin}
       error -> error
     end
   end
   defp library(_, _), do: {:error, :invalid_library}
+
+  # The planner projects review data from IR. Frontends cannot provide an
+  # independent version of the semantic contract or omit the public arity.
+  defp validate_inventory(rows, language) do
+    valid = fn
+      %{reason: nil, selection: %{name: name}, projection: %{name: name, arity: arity,
+          ir: %OperationIR{language: ^language}}} -> Compiler.name?(name) and arity in 1..255
+      %{reason: reason, projection: nil} when is_binary(reason) -> true
+      _ -> false
+    end
+    if Observation.bounded_list?(rows, 4096) and Enum.all?(rows, valid) and
+       length(Enum.uniq_by(rows, & &1.route)) == length(rows),
+      do: :ok, else: {:error, :invalid_frontend_inventory}
+  end
 
   defp rules(lib, rows, mode) do
     routes = MapSet.new(rows, & &1.route)
@@ -107,7 +125,7 @@ defmodule SnakeBridge.Compiler.Surface do
     end
     name = row.selection.name
     operation = if status == "selected" do
-      Map.merge(row.form, %{namespace: mod, name: name, route: row.route,
+      Map.merge(OperationIR.review(row.projection.ir), %{namespace: mod, name: name, arity: row.projection.arity, route: row.route,
         execution: "unary", cancellation: "no_rollback", limits: "core_value",
         errors: "snakepit_outcome", provenance_ref: digest(row.provenance),
         origin: row.projection.ir.origin.family, origin_status: to_string(row.projection.ir.origin.status),
@@ -122,7 +140,10 @@ defmodule SnakeBridge.Compiler.Surface do
     ops = for %{status: "selected", operation: op} <- report.entries, do: op
     expected = ops |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id}) |> Enum.uniq() |> Enum.sort()
     with {:ok, build} <- frontend.emit(report.module, rows, report.evidence_id) do
-      if expected == build.interfaces do
+      declared = Enum.map(ops, &{&1.namespace, &1.name, &1.arity}) |> Enum.sort()
+      emitted = for artifact <- build.elixir, {name, arity} <- artifact.exports,
+        do: {artifact.module, name, arity}
+      if expected == build.interfaces and declared == Enum.sort(emitted) do
         info = Map.merge(report, %{generation_id: build.generation_id, interfaces: expected, plan_id: id})
         {:ok, Map.put(build, :report, info)}
       else

@@ -37,7 +37,10 @@ defmodule Mix.Tasks.Snakebridge.Bind do
       %{"inventory" => path} -> read_json(Path.expand(path, root))
       _ -> observe(lang, entry, root, mode)
     end
-    observation = if is_binary(entry["library_origin"]), do: Map.put(observation, "library_origin", entry["library_origin"]), else: observation
+    declared = Map.get(entry, "library_origin", observation["library_origin"])
+    if SnakeBridge.Compiler.Identity.reconcile_origin(observation["library_origin"], declared) != :ok,
+      do: Mix.raise("Invalid or conflicting library origin")
+    observation = if declared, do: Map.put(observation, "library_origin", declared), else: observation
     spec = %{language: lang, module: module, observation: observation, exclude: Map.get(entry, "exclude", [])}
     if Map.has_key?(entry, "preferred"), do: Map.put(spec, :preferred, entry["preferred"]), else: spec
   end

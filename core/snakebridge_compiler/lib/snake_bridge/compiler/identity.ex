@@ -5,6 +5,16 @@ defmodule SnakeBridge.Compiler.Identity do
   spelling, documentation, export set, artifact and deployment remain separate.
   Unresolved origins are local development identities; not publication identities.
   """
+  def valid_origin?(nil), do: true
+  def valid_origin?(family) when is_binary(family),
+    do: byte_size(family) in 1..512 and String.valid?(family) and String.trim(family) != ""
+  def valid_origin?(_), do: false
+
+  def reconcile_origin(recorded, supplied) do
+    if valid_origin?(supplied) and (is_nil(recorded) or recorded == supplied),
+      do: :ok, else: {:error, :invalid_or_conflicting_origin}
+  end
+
   def origin(language, supplied, fallback) do
     if is_binary(supplied) and byte_size(supplied) in 1..512 and String.valid?(supplied),
       do: %{status: :declared, family: supplied},

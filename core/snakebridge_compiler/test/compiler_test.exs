@@ -76,10 +76,10 @@ defmodule SnakeBridge.CompilerTest do
       %{module: "Example.Methods", name: "static", identity: a.identity},
       %{module: "Example.Methods", name: "method", identity: b.identity}
     ]
-    assert {:ok, plan} = Compiler.plan([a, b], selections)
-    assert Enum.find(plan.bindings, &(&1.name == "method")).descriptor.path == ["method"]
+    assert {:error, :contract_receiver_profile_deferred} = Compiler.plan([a, b], selections)
+    assert {:ok, plan} = Compiler.plan([a], [hd(selections)])
     assert {:ok, [artifact]} = Compiler.emit(plan)
-    assert artifact.exports == [{"method", 4}, {"static", 3}]
+    assert artifact.exports == [{"static", 3}]
     assert {:ok, _ast} = Code.string_to_quoted(artifact.source)
   end
 

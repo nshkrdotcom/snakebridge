@@ -6,8 +6,10 @@ defmodule SnakeBridge.Compiler.Bindings do
   alias SnakeBridge.Compiler
 
   def generate(:python, observation, selections, opts) do
-    opts = if is_binary(observation["library_origin"]), do: Keyword.put_new(opts, :library_origin, observation["library_origin"]), else: opts
-    with {:ok, symbols} <- Compiler.normalize(observation),
+    origin = Keyword.get(opts, :library_origin, observation["library_origin"])
+    with :ok <- Compiler.Identity.reconcile_origin(observation["library_origin"], origin),
+         opts = Keyword.put(opts, :library_origin, origin),
+         {:ok, symbols} <- Compiler.normalize(observation),
          {:ok, plan} <- Compiler.plan(symbols, selections, opts),
          do: emit_python_plan(plan)
   end
@@ -26,9 +28,10 @@ defmodule SnakeBridge.Compiler.Bindings do
     with {:ok, artifacts} <- Compiler.emit(plan) do
       id = Compiler.generation_id(plan)
       exports = for b <- plan.bindings do
-        %{name: b.name, operation_id: b.descriptor.operation_id, interface_id: b.descriptor.interface_id,
-          kind: to_string(b.descriptor.kind), module: b.descriptor.module,
-          path: b.descriptor.path, receiver: b.receiver?}
+        descriptor = Compiler.python_descriptor(b.ir)
+        %{name: b.name, operation_id: descriptor.operation_id, interface_id: descriptor.interface_id,
+          kind: to_string(descriptor.kind), module: descriptor.module,
+          path: descriptor.path, receiver: b.receiver?}
       end
       table = %{schema: "snakebridge.python.exports/1", generation_id: id, exports: exports}
       guest = %{path: "exports_#{id}.json", source: JSON.encode!(table)}

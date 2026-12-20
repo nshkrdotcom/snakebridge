@@ -20,11 +20,11 @@ defmodule SnakeBridge.Python do
     do: %Extension{namespace: "python", name: "float", value: Atom.to_string(value)}
 
   @impl true
-  def lower(context, descriptor, args, kwargs) do
-    with {:ok, operation} <- lower(descriptor, args, kwargs), do: {:ok, context, operation}
+  def lower(_controls, descriptor, args, kwargs) do
+    with {:ok, operation} <- lower(descriptor, args, kwargs), do: {:ok, operation, nil}
   end
   @impl true
-  def check_result(outcome, _descriptor), do: outcome
+  def validate_result(_value, _descriptor), do: :ok
 
   def lower(%{kind: kind, path: path} = descriptor, args, kwargs)
       when is_list(args) do

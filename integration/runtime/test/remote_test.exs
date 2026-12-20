@@ -19,8 +19,7 @@ defmodule SnakeBridge.RemoteWorkerTest do
          [
            id: worker,
            admission_policy: fn request, authority ->
-             contract = request.operation.ref
-             interfaces = if contract, do: [contract], else: []
+             interfaces = SnakeFixture.Generated.__snakebridge_interfaces__()
              {:ok,
               %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "remote", isolation: :external, interfaces: interfaces},
               %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "remote", request: request}}

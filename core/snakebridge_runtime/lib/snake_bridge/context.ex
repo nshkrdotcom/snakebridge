@@ -64,6 +64,7 @@ defmodule SnakeBridge.Context do
       do: {:ok, %{context | result_policy: policy}}
   end
   def with_result_policy(_, _), do: {:error, Error.new(:invalid_result_policy)}
+  def with_requirements(%__MODULE__{} = context, nil), do: {:ok, context}
   def with_requirements(%__MODULE__{} = context, requirements) do
     with {:ok, combined} <- Requirements.combine(context.requirements, requirements), do: {:ok, %{context | requirements: combined}}
   end

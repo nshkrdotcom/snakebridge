@@ -19,16 +19,16 @@ defmodule Reference.ManagedTest do
         relative = if suffix == "", do: "bin/python", else: "Scripts/python.exe"
         Path.expand("../../../.venv/" <> relative, __DIR__)
     end
-    opts = Keyword.merge([id: id, executable: executable, admission_policy: &admit/2], extra)
+    bindings = if language == :rust, do: Rust, else: Python
+    opts = Keyword.merge([id: id, executable: executable, admission_policy: &admit(bindings, &1, &2)], extra)
     opts = if language == :python, do: Keyword.put(opts, :module_roots, [Path.expand("../fixtures", __DIR__)]), else: opts
     assert {:ok, client} = Lite.connect(host, language, opts)
     client
   end
 
-  defp admit(request, authority) do
+  defp admit(bindings, request, authority) do
     alias Snakepit.Core.Admission
-    contract = request.operation.ref
-    interfaces = if contract, do: [contract], else: []
+    interfaces = bindings.__snakebridge_interfaces__()
     {:ok,
      %Admission.Evidence{authority: authority, deployment_id: "reference", isolation: :external, interfaces: interfaces},
      %Admission.Grant{authority: authority, deployment_id: "reference", request: request}}
@@ -67,12 +67,15 @@ defmodule Reference.ManagedTest do
     client = connect(host, :python, "scoped")
     {:ok, scope} = Runtime.open_scope(client.context, "owner")
     {:ok, ctx} = Context.with_scope(client.context, scope)
-    assert %{value: %Handle{} = handle} = Python.counter(ctx, [4], %{})
-    other = Task.async(fn -> Python.counter_add(ctx, handle, [100], %{}) end)
+    # Exercise explicit dynamic resources, independent of generated receiver admission.
+    constructor = %{abi: 2, kind: :construct, module: "reference_guest", path: ["Counter"]}
+    assert %{value: %Handle{} = handle} = Runtime.invoke(ctx, constructor, [4], %{})
+    add = %{abi: 2, kind: :method, receiver: handle, path: ["add"]}
+    other = Task.async(fn -> Runtime.invoke(ctx, add, [100], %{}) end)
     assert %{status: :rejected} = Task.await(other)
-    assert %{status: :completed, value: 5} = Python.counter_add(ctx, handle, [1], %{})
+    assert %{status: :completed, value: 5} = Runtime.invoke(ctx, add, [1], %{})
     assert %{status: :completed, error: nil} = Runtime.close_scope(ctx)
-    assert %{status: :rejected} = Python.counter_add(ctx, handle, [1], %{})
+    assert %{status: :rejected} = Runtime.invoke(ctx, add, [1], %{})
   end
 
   test "B3 unapproved operation contract cannot reach a guest", %{host: host} do

@@ -1,12 +1,11 @@
 defmodule SnakeBridge.Rust do
   @moduledoc "Copied, positional Rust ABI. No Python result policy, kwargs or live references."
   @behaviour SnakeBridge.Runtime.Frontend
-  alias SnakeBridge.Context
-  alias Snakepit.Core.{Contract, Error, Operation, Outcome, OperationRef}
+  alias Snakepit.Core.{Contract, Error, Operation, OperationRef}
   @abi "snakebridge.rust/1"
 
   @impl true
-  def lower(%Context{scope: nil, result_policy: policy} = context,
+  def lower(%{scoped?: false, result_policy: policy},
             %{abi: @abi, operation_id: op_id, interface_id: interface, args: types, result: result},
             args, kwargs)
       when policy in [:copy, :strict_copy] and is_list(args) and is_list(types) and
@@ -15,7 +14,7 @@ defmodule SnakeBridge.Rust do
          true <- length(args) == length(types) and length(types) <= 16,
          true <- Enum.zip(types, args) |> Enum.all?(fn {type, value} -> valid?(type, value) end) do
       op = %Operation{namespace: @abi, name: op_id, ref: OperationRef.new(op_id, interface), payload: %{"args" => args}}
-      {:ok, context, op}
+      {:ok, op, nil}
     else
       {:error, _} = error -> error
       _ -> {:error, Error.new(:invalid_rust_call)}
@@ -25,15 +24,7 @@ defmodule SnakeBridge.Rust do
   def lower(_, _, _, _), do: {:error, Error.new(:unsupported_rust_call)}
 
   @impl true
-  def check_result(%Outcome{status: :completed, error: nil, value: value} = outcome, %{result: type}) do
-    if valid?(type, value) do
-      outcome
-    else
-      %{outcome | status: :unknown, value: nil, error: Error.new(:invalid_rust_settlement)}
-    end
-  end
-
-  def check_result(outcome, _), do: outcome
+  def validate_result(value, %{result: type}), do: if(valid?(type, value), do: :ok, else: :error)
 
   defp valid?("bool", value), do: is_boolean(value)
   defp valid?("String", value), do: is_binary(value) and String.valid?(value)

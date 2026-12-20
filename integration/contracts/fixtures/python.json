@@ -1,0 +1,8 @@
+{"schema":"snakebridge.observation/2","root":"reference_guest","symbols":[
+  {"identity":["reference_guest","describe"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Distinguish an omitted argument from explicit None."},
+  {"identity":["reference_guest","echo"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Return the value unchanged."},
+  {"identity":["reference_guest","Counter"],"kind":"construct","provenance":{"source":"fixture"},"signatures":"unknown"},
+  {"identity":["reference_guest","Counter","add"],"kind":"method","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Add to this counter."},
+  {"identity":["reference_guest","crash"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown"},
+  {"identity":["reference_guest","identity"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown"}
+]}

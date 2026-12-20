@@ -12,3 +12,7 @@ verification-runs/
 /integration/runtime/config/local.exs
 /python/dist/
 /integration/.runtime-*/
+
+/integration/contracts/generated/
+/integration/contracts/stage/
+/native/rust/target/

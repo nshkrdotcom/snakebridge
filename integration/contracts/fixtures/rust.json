@@ -1,0 +1,5 @@
+{"schema":"snakebridge.rust.observation/1","functions":{
+  "reference_guest::increment":{"args":["i64"],"result":"i64","doc":"Increment with saturation."},
+  "reference_guest::echo":{"args":["String"],"result":"String","doc":"Return the value unchanged."},
+  "reference_guest::nested::invert":{"args":["bool"],"result":"bool","doc":"Invert a flag."}
+}}

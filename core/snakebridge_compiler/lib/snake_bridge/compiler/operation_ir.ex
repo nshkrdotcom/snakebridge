@@ -3,13 +3,16 @@ defmodule SnakeBridge.Compiler.OperationIR do
   Canonical boundary semantics. Built once from reviewed frontend evidence.
   Native lowering records and public wrapper spelling accompany, but do not
   redefine, the semantic contract. This is not a shared source-language AST.
-  The initial representable subset remains Python bounded dynamic and owned
+  The initial executable lowering subset covers Python bounded dynamic and owned
   Rust scalar calls. Records, resources, transfers and other activities require
   separately reviewed lowering and qualification; shape declarations are not support.
   """
-  alias SnakeBridge.Compiler.Identity
+  alias SnakeBridge.Compiler.{Identity, Schema}
   @enforce_keys [:language, :origin, :item, :projection, :abi, :kind, :semantic, :lowering]
   defstruct @enforce_keys ++ [equivalence: nil]
+
+  @doc "A reviewed declaration enters the same selection, identity and emission path as discovery."
+  def declared(language, signature, evidence), do: Schema.declare(language, signature, evidence)
 
   # The build authority supplies qualified mappings over exact native bindings.
   # Foreign observations alone cannot declare equivalence.
@@ -81,7 +84,7 @@ defmodule SnakeBridge.Compiler.OperationIR do
   @doc "Public, JSON-safe view of the canonical planned semantics."
   def review(%__MODULE__{} = ir) do
     Map.merge(identity(ir), %{kind: to_string(ir.kind), lowering: ir.abi,
-      semantic: public_data(if(ir.equivalence, do: ir.equivalence.semantic, else: ir.semantic)),
+      schema: Schema.version(), semantic: public_data(if(ir.equivalence, do: ir.equivalence.semantic, else: ir.semantic)),
       equivalence: public_data(ir.equivalence)})
   end
   defp public_data(value) when is_tuple(value), do: value |> Tuple.to_list() |> public_data()

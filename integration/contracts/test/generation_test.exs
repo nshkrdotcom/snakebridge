@@ -190,4 +190,28 @@ defmodule Reference.GenerationTest do
     {output, status} = System.cmd(exe, args, cd: dir, stderr_to_stdout: true)
     assert status == 0, output
   end
+
+  test "B1 declared records and scoped streams preserve meaning through review" do
+    alias SnakeBridge.Compiler.OperationIR
+    summary = {:record, "Summary", [{"count", :required, :i64},
+      {"label", :omittable, {:option, :utf8}}]}
+    error = {:variant, "Failure", [{"missing", :unit}, {"detail", :utf8}]}
+    base = %{parameters: [{"input", :required, :bytes}], receiver: nil,
+      result: {:result, summary, error}, activity: :unary, effects: :read,
+      errors: :outcome, cancellation: :no_rollback}
+    stream = %{direction: :output, item: summary, loss: :explicit_gap,
+      ordering: :ordered, termination: :cooperative}
+    method = %{base | receiver: {:resource, "Reader", :scope, :borrow_mut},
+                      activity: stream, result: :unit}
+    for {lang, signature, item} <- [{:rust, base, "summary"}, {:python, method, "Reader.scan"}] do
+      evidence = %{origin: "reference", item: item, reviewed: signature}
+      assert {:ok, ir} = OperationIR.declared(lang, signature, evidence)
+      assert %{schema: "snakebridge.schema/1", semantic: semantic} = OperationIR.review(ir)
+      assert semantic["activity"] == if(lang == :rust, do: "unary",
+        else: %{"direction" => "output", "item" => ["record", "Summary",
+          [["count", "required", "i64"], ["label", "omittable", ["option", "utf8"]]]],
+          "loss" => "explicit_gap", "ordering" => "ordered", "termination" => "cooperative"})
+      assert {:error, _} = OperationIR.declared(lang, %{signature | result: :unsupported}, evidence)
+    end
+  end
 end

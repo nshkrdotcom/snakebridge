@@ -6,6 +6,9 @@ defmodule SnakeBridge.Compiler.Frontend do
   only selected records. Adapter modules are selected by trusted composition, never
   by decoding a package manifest into module atoms or runtime discovery.
   """
+  @callback declare(SnakeBridge.Compiler.Schema.signature(), map()) ::
+    {:ok, struct()} | {:error, atom()}
+  @optional_callbacks declare: 2
   @callback inventory(map(), String.t()) :: {:ok, [map()]} | {:error, term()}
   @callback emit(String.t(), [map()], String.t()) :: {:ok, map()} | {:error, term()}
   def builtin(:python), do: SnakeBridge.Compiler.PythonFrontend
@@ -32,6 +35,8 @@ end
 
 defmodule SnakeBridge.Compiler.PythonFrontend do
   @behaviour SnakeBridge.Compiler.Frontend
+  def declare(signature, evidence),
+    do: SnakeBridge.Compiler.OperationIR.declared(:python, signature, evidence)
   alias SnakeBridge.Compiler.{Bindings, Inventory}
   def inventory(obs, module), do: Inventory.python(obs, module)
   def emit(module, rows, evidence_id), do: Bindings.emit_python(module, rows, evidence_id)
@@ -39,6 +44,8 @@ end
 
 defmodule SnakeBridge.Compiler.RustFrontend do
   @behaviour SnakeBridge.Compiler.Frontend
+  def declare(signature, evidence),
+    do: SnakeBridge.Compiler.OperationIR.declared(:rust, signature, evidence)
   alias SnakeBridge.Compiler.{Inventory, Rust}
   def inventory(obs, module), do: Inventory.rust(obs, module)
   def emit(module, rows, evidence_id), do: Rust.emit_plan(module, rows, evidence_id)

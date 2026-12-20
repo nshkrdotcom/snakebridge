@@ -69,3 +69,8 @@ B1 inspects the public call boundary and separately checks the generated host
 definitions and guest exports. B3 denies wrong authority, principal, route,
 binding and raw fallback before effects. An invoke-only fixture must resolve
 and assess its definition locally. A caller cannot supply a result validator.
+
+D-43–49 extend B1, B3, B4 and B5. Use the declared-schema examples, local and
+delegated admission cases, one replacement history and the mixed consumer.
+A placeholder returning `:not_implemented` leaves the corresponding gate open.
+See [foundation decisions](foundations.md).

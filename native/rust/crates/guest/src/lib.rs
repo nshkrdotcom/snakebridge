@@ -5,6 +5,7 @@
 
 mod native;
 mod protocol;
+pub mod session;
 
 /// Copied arguments only. Buffers with a native lifetime stay in their domain.
 #[non_exhaustive]

@@ -33,7 +33,8 @@ defmodule SnakeBridge.Compiler.Identity do
       eq -> {{:shared, eq.family}, eq.item, eq.projection, eq.kind, eq.semantic}
     end
     op = fingerprint({"snakebridge.operation/3", origin, item, projection, kind})
-    iface = fingerprint({"snakebridge.interface/3", op, semantic})
+    schema = SnakeBridge.Compiler.Schema.projection(semantic)
+    iface = fingerprint({"snakebridge.interface/4", op, schema})
     binding = fingerprint({"snakebridge.binding/1", op, iface, ir.language, ir.abi,
                            ir.origin, ir.item, ir.projection, ir.kind, ir.semantic, ir.lowering})
     %{operation_id: op, interface_id: iface, binding_id: binding}

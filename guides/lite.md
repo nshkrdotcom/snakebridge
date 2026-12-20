@@ -54,7 +54,7 @@ owners. Each instance keeps its own session, scope table and fencing.
 
     {:ok, client} = SnakeBridge.Lite.connect(supervisor, :python,
       executable: python, export_table: table, bootstrap: bootstrap,
-      catalog: python_catalog, admission_policy: policy)
+      catalog: python_catalog)
 
     Client.Math.sqrt(client.context, [81], %{})
 
@@ -65,7 +65,10 @@ its independently installed native exports. The invocation carries neither
 the catalog nor a function. For a borrowed executor, install the same catalog
 on the executor side of `Lite.bind/3`. Keep authority state outside the request.
 
-`policy.(request, authority, access)` checks the actual principal, scope,
+Dedicated Sub Direct copied calls use static local approval. Attached,
+delegated, scoped and shared deployments use explicit host authorization.
+Pass `admission_policy: policy` to apply restrictions. A supplied policy
+always applies. `policy.(request, authority, access)` checks the actual principal, scope,
 semantic input, selected dispatch and binding. It returns current deployment
 evidence and a grant including this exact access. Use a dedicated local
 application principal by default. A host serving multiple subjects configures

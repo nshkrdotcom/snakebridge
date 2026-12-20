@@ -60,7 +60,11 @@ defmodule Reference.ManagedTest do
       marker = Path.join(dir, "effects")
       {lang, _} = @route
       opts = Routes.options(@route, "missing") |> Keyword.delete(:admission_policy)
-      assert {:error, %{code: :admission_denied}} = Lite.connect(host, lang, opts)
+      assert {:ok, local} = Lite.connect(host, lang, opts)
+      assert %{status: :completed, value: "approved"} = call(@route, local, :echo, ["approved"])
+      assert :ok = Lite.stop(local)
+      delegated = Keyword.put(opts, :principal_resolver, fn _ -> :denied end)
+      assert {:error, %{code: :admission_denied}} = Lite.connect(host, lang, delegated)
       denied = connect(host, @route, "denied", admission_policy: fn _, _, _ -> :deny end)
       assert %{status: :rejected, error: %{code: :admission_denied} = error} =
         call(@route, denied, :record, [marker, "private-input"])
@@ -126,6 +130,19 @@ defmodule Reference.ManagedTest do
       assert %{status: :completed, error: %{}} = Python.encode_int(ctx, ["wrong"], %{})
       assert %{value: %Bytes{data: <<8, 42>>}} = Python.encode_int(ctx, [42], %{})
     end
+  end
+
+  test "B4 stateless continuity resolves only fresh attempts", %{host: host, tmp_dir: dir} do
+    route = {:rust, :socket}
+    client = connect(host, route, "stable", continuity: :stateless)
+    marker = Path.join(dir, "once")
+    assert %{status: :completed, worker: old} = call(route, client, :echo, ["before"])
+    assert %{status: :unknown} = call(route, client, :crash, [marker])
+    assert :ok = Lite.await_ready(client, 10_000)
+    assert %{status: :completed, worker: new, value: "fresh"} = call(route, client, :echo, ["fresh"])
+    refute old.incarnation_id == new.incarnation_id
+    assert File.read!(marker) == "!"
+    assert :ok = Lite.stop(client)
   end
 
   test "B3 copied-only Python refuses scopes before doing work", %{host: host} do

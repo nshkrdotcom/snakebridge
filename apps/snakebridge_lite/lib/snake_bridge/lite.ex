@@ -56,6 +56,10 @@ defmodule SnakeBridge.Lite do
   end
   def connect(_, _, _), do: {:error, Error.new(:unsupported_language)}
 
+  @doc "Observe a stateless replacement becoming ready without retrying an invocation."
+  def await_ready(%__MODULE__{client: client}, timeout_ms),
+    do: Snakepit.Lite.await_ready(client, timeout_ms)
+
   def stop(%__MODULE__{client: client}), do: Snakepit.Lite.stop(client)
 
   defp defaults(language, opts) do

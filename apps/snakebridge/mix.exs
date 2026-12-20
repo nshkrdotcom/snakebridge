@@ -4,6 +4,7 @@ defmodule SnakeBridge.MixProject do
   def project do
     [app: :snakebridge, version: "1.0.0", elixir: "~> 1.18",
      deps: [
+       {:snakebridge_channel, path: "../../core/snakebridge_channel"},
        {:snakebridge_runtime, path: "../../core/snakebridge_runtime"},
        {:snakebridge_compiler, path: "../../core/snakebridge_compiler"},
        {:snakebridge_env, path: "../../tools/snakebridge_env"},

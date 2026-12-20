@@ -4,5 +4,6 @@
   {"identity":["reference_guest","Counter"],"kind":"construct","provenance":{"source":"fixture"},"signatures":"unknown"},
   {"identity":["reference_guest","Counter","add"],"kind":"method","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Add to this counter."},
   {"identity":["reference_guest","crash"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown"},
+  {"identity":["reference_guest","descendant"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown"},
   {"identity":["reference_guest","identity"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown"}
 ]}

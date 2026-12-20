@@ -1,11 +1,14 @@
 Mix.start()
 
 expected = [
+  snakebridge_lite: [:snakebridge_runtime, :snakepit_lite],
+  snakebridge_channel: [:snakebridge_runtime, :snakebridge_env],
   snakebridge_runtime: [:snakepit_core],
   snakebridge_compiler: [],
   snakebridge_env: [],
   snakebridge_observer: [:snakebridge_env, :snakebridge_compiler],
   snakebridge: [
+    :snakebridge_channel,
     :snakebridge_runtime,
     :snakebridge_compiler,
     :snakebridge_env,
@@ -16,7 +19,7 @@ expected = [
 for {app, required} <- expected do
   group =
     cond do
-      app == :snakebridge -> "apps"
+      app in [:snakebridge, :snakebridge_lite] -> "apps"
       app in [:snakebridge_env, :snakebridge_observer] -> "tools"
       true -> "core"
     end
@@ -34,6 +37,7 @@ for {app, required} <- expected do
       do: raise("Wrong internal dependencies for #{app}: #{inspect(internal)}")
 
     if app in [
+         :snakebridge_lite, :snakebridge_channel,
          :snakebridge_compiler,
          :snakebridge_runtime,
          :snakebridge_env,
@@ -48,7 +52,7 @@ for {app, required} <- expected do
   end)
 end
 
-IO.puts("Native Mix source dependency boundaries match the five-project composition.")
+IO.puts("Native Mix source dependency boundaries match the Lite and Full source graph.")
 
 
 root = Path.expand("..", __DIR__)

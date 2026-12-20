@@ -1,0 +1,44 @@
+defmodule SnakeBridge.Lite do
+  @moduledoc """
+  One explicit context per independent worker. Generated functions call the
+  shared Runtime directly. Only acquisition and shutdown use this module.
+  """
+  alias SnakeBridge.Context
+  alias Snakepit.Core.Error
+  @enforce_keys [:client, :context]
+  defstruct @enforce_keys
+
+  def connect(supervisor, language, opts) when language in [:python, :rust] and is_list(opts) do
+    with true <- Keyword.keyword?(opts) and length(opts) == length(Keyword.keys(opts) |> Enum.uniq()),
+         {context_opts, deployment} <- Keyword.pop(opts, :context, []),
+         true <- Keyword.keyword?(context_opts) and not Keyword.has_key?(deployment, :language),
+         true <- not Keyword.has_key?(context_opts, :executor) and
+                   not Keyword.has_key?(context_opts, :executor_options),
+         {:ok, options} <- defaults(language, deployment),
+         {:ok, client} <- Snakepit.Lite.connect(supervisor, options) do
+      controls = [executor: client.executor, executor_options: client.executor_options]
+      case Context.new(client.target, controls ++ context_opts) do
+        {:ok, ctx} -> {:ok, %__MODULE__{client: client, context: ctx}}
+        error ->
+          Snakepit.Lite.stop(client)
+          error
+      end
+    else
+      false -> {:error, Error.new(:invalid_client_options)}
+      error -> error
+    end
+  end
+  def connect(_, _, _), do: {:error, Error.new(:unsupported_language)}
+
+  def stop(%__MODULE__{client: client}), do: Snakepit.Lite.stop(client)
+
+  defp defaults(language, opts) do
+    route = Keyword.get(opts, :transport, if(language == :rust, do: :socket, else: :grpc))
+    opts = Keyword.merge(opts, language: language, transport: route)
+    case {language, route} do
+      {:python, :nif} -> {:error, Error.new(:unsupported_language)}
+      {:rust, :nif} -> {:ok, Keyword.put_new(opts, :backend, SnakeBridge.Rust.NIF)}
+      _ -> {:ok, opts}
+    end
+  end
+end

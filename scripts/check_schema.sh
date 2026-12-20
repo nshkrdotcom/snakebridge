@@ -23,5 +23,5 @@ cd "$pit_root/extensions/snakepit_grpc"
 export MIX_ENV=dev
 mix deps.get
 mix run --no-start "$repo_root/scripts/schema_vectors.exs" "$work/beam.json"
-PYTHONPATH="$repo_root/apps/snakebridge/priv/python:$repo_root/core/snakebridge_runtime/priv/python" python3 "$repo_root/scripts/check_schema.py" "$work/canonical.pb" "$work/beam.json"
+PYTHONPATH="$repo_root/core/snakebridge_channel/priv/python:$repo_root/core/snakebridge_runtime/priv/python" python3 "$repo_root/scripts/check_schema.py" "$work/canonical.pb" "$work/beam.json"
 printf 'Schema qualification evidence retained at %s\n' "$work"

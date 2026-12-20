@@ -1,6 +1,6 @@
 defmodule Reference.AttachedTest do
   use ExUnit.Case, async: true
-  alias SnakeBridge.Direct
+  alias SnakeBridge.Lite
   @moduletag :attached
   @tag :tmp_dir
   test "B3 wrong bearer fails closed and the authorized client reaches the same guest", %{tmp_dir: dir} do
@@ -21,7 +21,7 @@ defmodule Reference.AttachedTest do
     endpoint = String.trim(line)
     assert endpoint =~ ~r/^127\.0\.0\.1:[0-9]+$/
     connect = fn token ->
-      Direct.connect(host, :python, id: "attached", custody: :attached,
+      Lite.connect(host, :python, id: "attached", custody: :attached,
         binding_options: [endpoint: endpoint, worker_id: "attached", token_file: token,
                           insecure_loopback: true])
     end
@@ -29,7 +29,7 @@ defmodule Reference.AttachedTest do
     refute String.contains?(inspect(failure), [secret, wrong])
     assert {:ok, client} = connect.(good)
     assert %{status: :completed, value: "λ"} = Reference.Python.echo(client.context, ["λ"], %{})
-    assert :ok = Direct.stop(host, client)
+    assert :ok = Lite.stop(client)
     Port.command(port, "x")
     assert_receive {^port, {:exit_status, 0}}, 10_000
   end

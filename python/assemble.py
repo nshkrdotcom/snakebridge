@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = [ROOT/"core/snakebridge_runtime/priv/python/snakebridge_guest",
-            ROOT/"apps/snakebridge/priv/python/snakebridge_channel"]
+            ROOT/"core/snakebridge_channel/priv/python/snakebridge_channel"]
 
 def descriptor_identity(schema):
     # The build explicitly receives a canonical schema and a local protoc.

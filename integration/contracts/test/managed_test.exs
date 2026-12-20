@@ -1,6 +1,6 @@
 defmodule Reference.ManagedTest do
   use ExUnit.Case, async: true
-  alias SnakeBridge.{Direct, Runtime, Context}
+  alias SnakeBridge.{Lite, Runtime, Context}
   alias Snakepit.Core.{Handle, Value.Bytes}
   alias Reference.{Python, Rust}
   @moduletag timeout: 90_000
@@ -21,7 +21,7 @@ defmodule Reference.ManagedTest do
     end
     opts = [id: id, executable: executable] ++ extra
     opts = if language == :python, do: Keyword.put(opts, :module_roots, [Path.expand("../fixtures", __DIR__)]), else: opts
-    assert {:ok, client} = Direct.connect(host, language, opts)
+    assert {:ok, client} = Lite.connect(host, language, opts)
     client
   end
 
@@ -45,7 +45,7 @@ defmodule Reference.ManagedTest do
       assert length(Enum.uniq_by(replies, key)) == 4
     end
     [{_, a}, {_, b}, {_, c}, _] = clients
-    assert :ok = Direct.stop(host, a)
+    assert :ok = Lite.stop(a)
     assert %{value: "omitted"} = Python.describe(c.context, [], %{})
     assert %{value: "none", status: :completed} = Python.describe(c.context, [], %{"value" => nil})
     bytes = %Bytes{data: <<0, 255, 0>>}

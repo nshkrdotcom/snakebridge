@@ -11,7 +11,7 @@ Create a local virtual environment from the Bridge root. On Windows use `py -3.1
     python3.13 -m venv .venv
     rustup toolchain install 1.98.0 --profile minimal --component rustfmt,clippy
     elixir scripts/doctor.exs tools
-    .venv/bin/python -I -m pip install --only-binary=:all: -r apps/snakebridge/priv/python/snakebridge_channel/requirements.txt
+    .venv/bin/python -I -m pip install --only-binary=:all: -r core/snakebridge_channel/priv/python/snakebridge_channel/requirements.txt
     cd native/rust
     cargo fetch --locked
     cd ../../../sub/native

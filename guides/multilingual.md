@@ -34,15 +34,15 @@ This sketch assumes an authenticated endpoint. The Rust transport host and wire 
 
 ## Independent direct clients
 
-Include core/snakebridge_direct and select the gRPC extension for Python.
+Include apps/snakebridge_lite and select the gRPC extension for Python.
 Pass an existing DynamicSupervisor PID. Repeat connect for any number of
 clients with independent IDs. Generated functions always take the context.
 
-    {:ok, a} = SnakeBridge.Direct.connect(supervisor, :python,
+    {:ok, a} = SnakeBridge.Lite.connect(supervisor, :python,
       custody: :attached, id: "existing", binding_options: grpc_options)
-    {:ok, b} = SnakeBridge.Direct.connect(supervisor, :rust, executable: absolute_path)
+    {:ok, b} = SnakeBridge.Lite.connect(supervisor, :rust, executable: absolute_path)
     MyApp.Text.normalize(b.context, "Example")
-    SnakeBridge.Direct.stop(supervisor, b)
+    SnakeBridge.Lite.stop(b)
 
 The second call illustrates the planned API. Managed Sub startup currently
 returns a deferred error. The default Rust transport is :socket, Python

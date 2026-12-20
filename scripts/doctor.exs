@@ -80,7 +80,7 @@ defmodule ContractDoctor do
       from importlib.metadata import version
       import grpc, google.protobuf
       from pathlib import Path
-      for line in Path("apps/snakebridge/priv/python/snakebridge_channel/requirements.txt").read_text().splitlines():
+      for line in Path("core/snakebridge_channel/priv/python/snakebridge_channel/requirements.txt").read_text().splitlines():
           if line.strip() and not line.startswith("#"):
               package, pin = line.split("==")
               if version(package) != pin:

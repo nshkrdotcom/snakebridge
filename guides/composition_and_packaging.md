@@ -3,23 +3,27 @@
 ## Native and projected dependency graph
 
 ```text
+snakebridge_lite (apps/snakebridge_lite) --> snakebridge_runtime + snakepit_lite
+
 snakebridge (apps/snakebridge)
+  |-- snakepit [Full]
+  |-- snakebridge_channel --> snakebridge_runtime + snakebridge_env
   |-- snakebridge_runtime --> snakepit_core [source]
   |-- snakebridge_compiler [pure, no product deps]
   |-- snakebridge_env [no product deps]
   `-- snakebridge_observer --> snakebridge_env + snakebridge_compiler
 ```
 
-The tooling-only root discovers `apps/*`, `core/*`, `tools/*`. The two integration projects are independent fixtures. The compiler emits the Runtime ABI without importing Runtime. Source callers using the default executor explicitly include the Pit composition; custom callers can use Runtime + Pit Core alone. Observation has no Runtime or Pit edge. No Bridge registry or worker supervisor starts implicitly.
+The tooling-only root discovers `apps/*`, `core/*`, `tools/*`. The integration projects are independent fixtures. The compiler emits the Runtime ABI without importing Runtime. The Full source root includes the Pit composition; custom callers can use Runtime + Pit Core alone. Observation has no Runtime or Pit edge. No Bridge registry or worker supervisor starts implicitly.
 
-The authored Runtime dependency is fixed. The explicit publication wrapper stages a content-addressed copy with the dependency translated to `{:snakepit, "~> 1.0.0"}`. Real Weld then uses the staged graph, rooted at `apps/snakebridge`, to flatten all five Bridge components. No dependency-mode OS variable, fallback based on directory presence, undocumented manifest option, private Hex dependency or duplicated Core. Only two Hex products are intended. See [native and projection commands](build_and_release.md).
+The authored Runtime dependency is fixed. The explicit publication wrapper stages a content-addressed copy with the dependency translated to `{:snakepit, "~> 1.0.0"}`. Real Weld then uses the staged graph, rooted at `apps/snakebridge`, to flatten the Full closure. No dependency-mode OS variable, fallback based on directory presence, undocumented manifest option, private Hex dependency or duplicated Core. Lite is source-only. Its eventual Weld projection is deferred. See [native and projection commands](build_and_release.md).
 
 ## Independent Python assets
 
 | Package | Source owner | Bundled/installed use |
 |---|---|---|
 | `snakebridge_guest` | Runtime | Python semantics and one resource authority |
-| `snakebridge_channel` | Composition | Authenticated channel and session admission |
+| `snakebridge_channel` | Channel | Authenticated channel and session admission |
 | `snakebridge_observe` | Observer | Explicit build-time acquisition only |
 
 `SnakeBridge.Guest.profile/1` accepts a resolved environment (or an explicitly chosen interpreter), worker identity, listener, credential paths, TLS and profile options. It returns a command, argv and child-only environment without launching/installing. Bundled mode uses actual OTP application ownership to locate the two execution asset roots. Installed mode uses `python -I -m snakebridge_channel` and needs no bundle paths. Observer resolves its own asset path through `SnakeBridge.Observer`; its acquisition profile never asks Guest for Python paths. In the flat product the private trees merge without independent copies of authored files.

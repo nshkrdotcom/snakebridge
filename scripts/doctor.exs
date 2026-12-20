@@ -55,7 +55,7 @@ defmodule ContractDoctor do
     rust = Path.join(@root, "native/rust")
     target = if windows, do: "x86_64-pc-windows-msvc", else: "x86_64-unknown-linux-gnu"
     toolchain = "1.98.0-" <> target
-    for path <- ["../snakepit/core/snakepit_worker/mix.exs", "../snakepit/extensions/snakepit_sub/mix.exs",
+    for path <- ["../snakepit/core/snakepit_lite/mix.exs", "../snakepit/core/snakepit_worker/mix.exs", "../snakepit/extensions/snakepit_sub/mix.exs",
                  "../snakepit/extensions/snakepit_grpc/mix.exs", "../sub/apps/sub/mix.exs",
                  "../sub/native/Cargo.lock"], do: file(Path.expand(path, @root))
     executable("rustc")

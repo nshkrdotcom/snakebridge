@@ -1,10 +1,9 @@
 defmodule SnakeBridge do
   @moduledoc """
-  Python integration composition. The host application starts Snakepit explicitly.
+  Full composition for pooled or registry-resolved clients. The host application starts Snakepit explicitly.
   This application starts no pool, Python interpreter or registry at boot.
 
-  The default executor is the welded Snakepit composition. Source consumers using
-  this default include the Snakepit composition in their own dependency graph.
+  This root selects the Full Snakepit executor. The independent starter root is SnakeBridge.Lite.
   Runtime-only consumers supply another core-compatible executor directly.
   """
   alias SnakeBridge.{Context, Runtime}

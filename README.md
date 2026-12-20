@@ -3,6 +3,8 @@
 </div>
 
 # SnakeBridge
+
+Start with [SnakeBridge Lite](guides/lite.md) for independent Python and Rust clients. Select apps/snakebridge for Full.
 Start with the [contract consumer and onboarding guide](guides/contract_development.md).
 
 [![Hex.pm](https://img.shields.io/hexpm/v/snakebridge.svg)](https://hex.pm/packages/snakebridge)
@@ -14,17 +16,19 @@ This repository is an architectural skeleton with executable contracts, an offli
 
 See [multilingual generation](guides/multilingual.md) for the Rust observer, paired emitters and shared invocation path.
 
-## Five source projects, one product
+## Lite starter and Full composition
 
 | Project | Source dependencies | Responsibility |
 |---|---|---|
+| `apps/snakebridge_lite` | Runtime + Snakepit Lite | Independent direct clients |
+| `core/snakebridge_channel` | Runtime + Env | Optional Python channel assets and launch profile |
 | `core/snakebridge_runtime` | `snakepit_core` | Python lowering, runtime invocation and guest object semantics |
 | `core/snakebridge_compiler` | None | Pure offline semantic model, selection, planning, emission and export comparison |
 | `tools/snakebridge_env` | None | Environment declaration, resolution, preparation planning and compatibility policy |
 | `tools/snakebridge_observer` | Env + Compiler | Bounded acquisition, observation assets and explicit generation/build tools |
-| `apps/snakebridge` | Runtime + Compiler + Env + Observer | Default integration and guest deployment profile |
+| `apps/snakebridge` | Full Pit + Runtime + Channel + Compiler + Env + Observer | Registry and pool clients, job submission |
 
-The root coordinates Blitz/Weld only. Source dependencies are fixed; explicit isolated publication staging translates the Runtime dependency into the public Snakepit package. The compiler is a real dependency-free functional core. Runtime calls an injected executor and never imports a pool, worker implementation, or gRPC channel. The composition's default executor comes from Snakepit; a native host using that default explicitly includes Snakepit's composition as well.
+The root coordinates Blitz/Weld only. Source dependencies are fixed; explicit isolated publication staging translates the Runtime dependency into the public Snakepit package. The compiler is a real dependency-free functional core. Runtime calls an injected executor and never imports a pool, worker implementation, or gRPC channel. The composition's default executor comes from Snakepit; the Full root selects it explicitly.
 
 Weld produces the existing `snakebridge` artifact with a dependency on the welded `snakepit` artifact. Snakepit owns the neutral contract once. Bridge does not embed a second copy of Core or Pit's private assets.
 

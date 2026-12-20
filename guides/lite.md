@@ -1,0 +1,28 @@
+# Start with SnakeBridge Lite
+
+Use apps/snakebridge_lite as a Mix path dependency. Its only direct dependencies are Runtime and Snakepit Lite. No Full app, pool, durable store, gRPC, Sub, environment resolver, compiler or observer is required for the minimal graph. Runtime includes Python semantic source. Loading it starts no interpreter.
+
+Choose the additions in your host mix.exs. Example paths assume a host beside both repositories.
+
+    {:snakebridge_lite, path: "../snakebridge/apps/snakebridge_lite"},
+    {:snakepit_sub, path: "../snakepit/extensions/snakepit_sub"},
+    {:snakepit_grpc, path: "../snakepit/extensions/snakepit_grpc"},
+    {:snakebridge_channel, path: "../snakebridge/core/snakebridge_channel"},
+    {:snakebridge_observer, path: "../snakebridge/tools/snakebridge_observer",
+      only: :dev, runtime: false}
+
+Keep Sub for managed children. Drop the channel and gRPC when a Rust socket binding is sufficient. Generate with the observer in the build environment only. [Generation guide](multilingual.md) covers inputs and docs.
+
+    {:ok, supervisor} = DynamicSupervisor.start_link(strategy: :one_for_one)
+    {:ok, python} = SnakeBridge.Lite.connect(supervisor, :python,
+      id: "analysis", custody: :attached, binding_options: grpc_options)
+    Client.Math.sqrt(python.context, [81], %{})
+    SnakeBridge.Lite.stop(python)
+
+For managed execution supply executable and a trusted bootstrap adapter. Defaults are Sub Direct with :socket for Rust or :grpc for Python. The adapter receives guest metadata in opts[:guest], separate from transport options. Built-in managed bootstrap remains deferred. Every connect gets a distinct PID pin. Reuse a context across calls, never across replacements.
+
+## Full
+
+Select apps/snakebridge instead. It selects core/snakepit, with registry, pools, durable jobs and managed recovery. After starting the configured Full runtime, acquire a context using SnakeBridge.context(Snakepit.pool("analysis")). The generated Client.Math.sqrt call remains identical. Use the pool's lifetime policy instead of a Lite stop handle.
+
+Weld currently stages only Full. A future Lite projection must preserve the same Runtime ABI and avoid linking a second Pit Core. Do not combine overlapping flat packages. See [the architecture decision](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/lite.md).

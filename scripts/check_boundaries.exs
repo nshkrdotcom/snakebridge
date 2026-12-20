@@ -8,6 +8,7 @@ expected = [
   snakebridge_env: [],
   snakebridge_observer: [:snakebridge_env, :snakebridge_compiler],
   snakebridge: [
+    :snakepit,
     :snakebridge_channel,
     :snakebridge_runtime,
     :snakebridge_compiler,

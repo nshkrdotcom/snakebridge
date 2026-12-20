@@ -34,7 +34,7 @@ This sketch assumes an authenticated endpoint. The Rust transport host and wire 
 
 ## Independent direct clients
 
-Include apps/snakebridge_lite and select the gRPC extension for Python.
+Include apps/snakebridge_lite. Add snakepit_sub for local launches, snakepit_grpc for gRPC and snakebridge_channel to bundle the Python guest.
 Pass an existing DynamicSupervisor PID. Repeat connect for any number of
 clients with independent IDs. Generated functions always take the context.
 

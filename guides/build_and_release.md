@@ -16,7 +16,7 @@ scripts/check.sh
 ```
 
 The script resolves tooling and component dependencies, compiles and tests all
-five source projects via Blitz, runs the offline downstream compiler/Docs
+source projects via Blitz, runs the offline downstream compiler/Docs
 fixture, builds composition docs, then checks formatting. Individual projects
 retain `mix deps.get`, `mix compile` and `mix test`. Run `mix format` explicitly
 when applying formatting; the qualification script does not edit sources.

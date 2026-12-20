@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create an immutable-source publication workspace, without modifying checkout Mix files.
 
-Only the Runtime dependency declaration is changed. Build caches are local to
+Only Full is staged. Its two Pit source edges share one publication dependency. Build caches are local to
 this content-addressed copy and reused by subsequent explicit Weld commands.
 """
 import hashlib
@@ -23,6 +23,8 @@ def stage(repo):
     for group in ("apps", "core", "tools", "build_support", "scripts", "config", "guides", "assets"):
         for path in (repo / group).rglob("*"):
             relative = path.relative_to(repo)
+            if relative.parts[:2] == ("apps", "snakebridge_lite"):
+                continue
             if any(part in EXCLUDED for part in relative.parts):
                 continue
             if path.is_symlink():
@@ -34,6 +36,11 @@ def stage(repo):
     contents = []
     for relative in sorted(included):
         raw = (repo / relative).read_bytes()
+        if relative.as_posix() == "apps/snakebridge/mix.exs":
+            root_edge = b'{:snakepit, path: "../../../snakepit/core/snakepit"}'
+            if raw.count(root_edge) != 1:
+                raise ValueError("review Full Snakepit source edge")
+            raw = raw.replace(root_edge, PUBLISHED)
         if relative.as_posix() == RUNTIME:
             if raw.count(SOURCE) != 1:
                 raise ValueError("source dependency declaration changed; review publication mapping")

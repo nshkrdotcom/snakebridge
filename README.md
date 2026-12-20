@@ -57,23 +57,23 @@ Cancellation settles queued work immediately. An active job can finish after can
 
 ## Calling Python
 
-After your host explicitly starts a Snakepit topology:
+Start a contract-bound worker with the [host admission policy](guides/configuration.md) and matching generated Python export table. With `Client.Math` generated for the approved module, call it through the chosen target.
 
 ```elixir
 target = Snakepit.worker("python-a", authority_id: "analysis")
 {:ok, ctx} = SnakeBridge.context(target, budget_ms: 5_000, trace: Snakepit.trace())
 
-SnakeBridge.call(ctx, "math", "sqrt", [9], %{})
+Client.Math.sqrt(ctx, [9], %{})
 # %Snakepit.Core.Outcome{status: :completed, value: 3.0, ...}
 ```
 
 Choose `Snakepit.pool("batch", authority_id: "analysis")` for the same call through a pool. The target's optional `node` selects the Elixir authority; the initial default is `:local`. A Python guest at a remote TCP address still uses this local owner selector. Bridge composition can explicitly override the target selector with `context(target, node: ...)`; it does not translate it into a guest hostname or start BEAM distribution.
 
-Copied values need no scope. Live Python objects use an explicit owner-bound scope:
+Copied values need no scope. Raw `SnakeBridge.call/5` and reflective receiver methods require a separate trusted Python guest and worker explicitly configured for `:trusted_dynamic`. Given that connection’s `dynamic_ctx`, open an owner-bound scope for live objects.
 
 ```elixir
-{:ok, scope} = SnakeBridge.open_scope(ctx, "model-owner")
-{:ok, scoped} = SnakeBridge.Context.with_scope(ctx, scope)
+{:ok, scope} = SnakeBridge.open_scope(dynamic_ctx, "model-owner")
+{:ok, scoped} = SnakeBridge.Context.with_scope(dynamic_ctx, scope)
 # Construct/call using scoped; use release/2 or close_scope/1 explicitly.
 ```
 

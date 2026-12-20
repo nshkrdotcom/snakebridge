@@ -23,7 +23,7 @@ The binding authenticates the release and advertises the Rust operation namespac
     %{"capability_schema" => "snakepit.capabilities/1",
       "operations" => %{"snakebridge.rust/1" => true}}
 
-The guest adapter decodes Core.Value positional arguments into generated Value variants and calls `invoke(generated::EXPORTS, call)` with `operation_id` and `interface_id`. It owns limits, error mapping and correlated settlement. The generated module has no dependency on sockets, Sub or a NIF. Version 1 accepts owned String, bool and i64 only. Adding an unrelated sibling export or renaming an Elixir wrapper leaves existing `operation_id` and `interface_id` contracts unchanged while producing a new `build.generation_id`. Approving the binary deployment is separate.
+The guest adapter decodes Core.Value positional arguments into generated Value variants and calls `invoke(generated::EXPORTS, call)` with `operation_id` and `interface_id`. It owns limits and error mapping and provides a correlated receipt. Snakepit settles the attempt. The generated module has no dependency on sockets, Sub or a NIF. Version 1 accepts owned String, bool and i64 only. Adding an unrelated sibling export or renaming an Elixir wrapper leaves existing `operation_id` and `interface_id` contracts unchanged while producing a new `build.generation_id`. Approving the binary deployment is separate.
 
     {:ok, opts} = Snakepit.Worker.Direct.pin(target, endpoint)
     {:ok, context} = SnakeBridge.Context.new(target, opts)

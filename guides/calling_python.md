@@ -1,5 +1,7 @@
 # Calling Python through explicit targets
 
+Generated calls default to `:contract_bound` with an approved export table and a host policy. Examples using raw `SnakeBridge.call/5` or reflective methods assume a separate `:trusted_dynamic` connection with no table. [Choose the profile at launch](lite.md).
+
 ## Four worker compositions
 
 | Choice | Host starts | Caller chooses | Scope lifetime |

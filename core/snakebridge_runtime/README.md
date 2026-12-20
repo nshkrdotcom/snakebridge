@@ -11,9 +11,7 @@ no registry, pool, scheduler, worker or interpreter.
   trace: trace
 )
 
-SnakeBridge.Runtime.invoke(context,
-  %{abi: 2, kind: :call, module: "math", path: ["sqrt"]}, [9], %{}
-)
+Client.Math.sqrt(context, [9], %{})
 ```
 
 The target is portable selection data. The executor is trusted local

@@ -61,7 +61,7 @@ defmodule Reference.ManagedTest do
       {lang, _} = @route
       opts = Routes.options(@route, "missing") |> Keyword.delete(:admission_policy)
       assert {:error, %{code: :admission_denied}} = Lite.connect(host, lang, opts)
-      denied = connect(host, @route, "denied", admission_policy: fn _, _ -> :deny end)
+      denied = connect(host, @route, "denied", admission_policy: fn _, _, _ -> :deny end)
       assert %{status: :rejected, error: %{code: :admission_denied} = error} =
         call(@route, denied, :record, [marker, "private-input"])
       refute inspect(error) =~ "private-input"
@@ -137,12 +137,21 @@ defmodule Reference.ManagedTest do
   end
 
   test "B3 Python gRPC resources belong to one owner and expire on release", %{host: host} do
-    client = connect(host, {:python, :grpc}, "scoped", admission_mode: :trusted_dynamic, export_table: nil)
+    actor = start_supervised!({Agent, fn -> "alice" end})
+    resolve = fn _owner ->
+      {:ok, %Snakepit.Core.Principal{kind: :authenticated, subject: Agent.get(actor, & &1)}}
+    end
+    client = connect(host, {:python, :grpc}, "scoped", admission_mode: :trusted_dynamic,
+      principal_resolver: resolve, catalog: nil, export_table: nil)
     {:ok, scope} = Runtime.open_scope(client.context, "owner")
     {:ok, ctx} = Context.with_scope(client.context, scope)
     constructor = %{abi: 2, kind: :construct, module: "reference_guest", path: ["Counter"]}
     assert %{value: %Handle{} = handle} = Runtime.invoke(ctx, constructor, [4], %{})
     add = %{abi: 2, kind: :method, receiver: handle, path: ["add"]}
+    # Same live owner, different attested subject. No user effect may occur.
+    Agent.update(actor, fn _ -> "bob" end)
+    assert %{status: :rejected} = Runtime.invoke(ctx, add, [100], %{})
+    Agent.update(actor, fn _ -> "alice" end)
     other = Task.async(fn -> Runtime.invoke(ctx, add, [100], %{}) end)
     assert %{status: :rejected} = Task.await(other)
     assert %{status: :completed, value: 5} = Runtime.invoke(ctx, add, [1], %{})

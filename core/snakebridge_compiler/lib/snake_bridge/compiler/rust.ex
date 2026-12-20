@@ -53,15 +53,17 @@ defmodule SnakeBridge.Compiler.Rust do
 
   defp emit_unique(module, rows, evidence_id) do
     index = OperationIR.binding_index(rows)
+    authority = Compiler.authority_source(rows)
     rows = rows |> Enum.sort_by(& &1.name) |> Enum.map(fn projection ->
       projection.ir.lowering
       |> Map.merge(OperationIR.identity(projection.ir))
       |> Map.merge(Map.take(projection, [:name, :doc]))
     end)
-    id = Identity.digest({"snakebridge.rust.generation/2", @abi, module, rows, evidence_id})
+    id = Identity.digest({"snakebridge.rust.generation/3", @abi, module, rows, evidence_id})
     interfaces = rows |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id}) |> Enum.uniq() |> Enum.sort()
     exports = Enum.map(rows, &{&1.name, length(&1.args) + 1})
     source = "defmodule #{module} do\n  @moduledoc \"Generated Rust exports. Pass a SnakeBridge context as the first argument.\"\n" <>
+      authority <>
       "  def __snakebridge_bindings__, do: #{inspect(index, limit: :infinity)}\n" <>
       "  def __snakebridge_interfaces__, do: #{inspect(interfaces, limit: :infinity)}\n" <>
       "  def __snakebridge_generation__, do: #{inspect(id)}\n" <>
@@ -92,14 +94,14 @@ defmodule SnakeBridge.Compiler.Rust do
   defp wrapper(row) do
     args = Enum.map_join(Enum.with_index(row.args), ", ", fn {_, i} -> "a#{i}" end)
     params = if args == "", do: "ctx", else: "ctx, " <> args
-    descriptor = %{abi: @abi, operation_id: row.operation_id, interface_id: row.interface_id, args: row.args, result: row.result}
+    ref = Compiler.reference(row)
     doc = "`#{row.path}(#{Enum.join(row.args, ", ")}) -> #{row.result}`\n\nReturns a Snakepit outcome.\n\n" <> row.doc
     types = %{"String" => "String.t()", "i64" => "integer()", "bool" => "boolean()"}
     spec = Enum.map_join(row.args, "", &(", " <> Map.fetch!(types, &1)))
     "  @doc #{inspect(doc, printable_limit: :infinity)}\n" <>
     "  @spec #{row.name}(SnakeBridge.Context.t()#{spec}) :: Snakepit.Core.Outcome.t()\n" <>
     "  def #{row.name}(#{params}) do\n" <>
-      "    SnakeBridge.Runtime.invoke(ctx, #{inspect(descriptor)}, [#{args}], %{})\n  end\n"
+      "    SnakeBridge.Runtime.generated(ctx, #{inspect(ref)}, [#{args}])\n  end\n"
   end
 
   defp arm(row) do

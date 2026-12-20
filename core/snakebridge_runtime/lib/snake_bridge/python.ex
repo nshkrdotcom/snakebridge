@@ -50,9 +50,9 @@ defmodule SnakeBridge.Python do
   end
   def cursor_operation(_, _), do: {:error, Error.new(:invalid_cursor)}
 
-  defp keyword_pairs(kwargs) when is_map(kwargs) and not is_struct(kwargs),
+  def keyword_pairs(kwargs) when is_map(kwargs) and not is_struct(kwargs),
     do: keyword_pairs(Map.to_list(kwargs))
-  defp keyword_pairs(kwargs) when is_list(kwargs) do
+  def keyword_pairs(kwargs) when is_list(kwargs) do
     if Enum.all?(kwargs, fn
       {key, _} when is_binary(key) -> String.valid?(key)
       [key, _] when is_binary(key) -> String.valid?(key)
@@ -68,7 +68,7 @@ defmodule SnakeBridge.Python do
       {:error, Error.new(:invalid_keywords)}
     end
   end
-  defp keyword_pairs(_), do: {:error, Error.new(:invalid_keywords)}
+  def keyword_pairs(_), do: {:error, Error.new(:invalid_keywords)}
 
   defp subject(kind, %{receiver: %Handle{kind: kind_name} = handle}) when kind in @instance and kind_name != "iterator",
     do: {:ok, %{"receiver" => handle}}

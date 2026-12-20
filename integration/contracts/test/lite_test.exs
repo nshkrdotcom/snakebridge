@@ -10,21 +10,22 @@ defmodule Reference.LiteTest do
 
   defmodule Checked do
     @behaviour Snakepit.Core.Executor
-    alias Snakepit.Core.{Admission, Outcome}
+    alias Snakepit.Core.{Admission, Catalog, Outcome, Principal, Settlement}
     def invoke(_, request, opts) do
+      # Fixture-owned release and principal. Only dispatch receives native arguments.
       authority = %{"authority_id" => "service", "authority_epoch" => "e1"}
-      evidence = %Admission.Evidence{
-        authority: authority,
-        deployment_id: Keyword.fetch!(opts, :deployment_id),
-        isolation: Keyword.get(opts, :isolation, :external),
-        bindings: Keyword.fetch!(opts, :bindings)
-      }
-      grant = case Keyword.get(opts, :policy) do
-        policy when is_function(policy, 1) -> policy.(request)
-        _ -> nil
-      end
-      case Admission.check(request, authority, evidence, grant) do
-        :ok -> Outcome.completed(request, hd(request.operation.payload["args"]))
+      catalog = Keyword.fetch!(opts, :catalog)
+      evidence = %Admission.Evidence{authority: authority, deployment_id: catalog.deployment_id,
+        isolation: Keyword.get(opts, :isolation, :external), bindings: Catalog.bindings(catalog)}
+      with {:ok, prepared} <- Catalog.prepare(catalog, request),
+           access = Admission.access(Principal.local(), prepared),
+           grant = %Admission.Grant{authority: authority, deployment_id: catalog.deployment_id,
+             request: request, access: access},
+           :ok <- Admission.check(request, authority, access, evidence, grant) do
+        value = hd(prepared.operation.payload["args"])
+        Outcome.completed(request, if(value == "bad", do: false, else: value))
+        |> Settlement.assess(prepared.definition)
+      else
         {:error, error} -> Outcome.rejected(request, error)
       end
     end
@@ -41,30 +42,29 @@ defmodule Reference.LiteTest do
   end
 
   test "generated contract checks deployment evidence, isolation and permission without worker fences" do
-    alias Snakepit.Core.{Admission, Requirements, Target}
-    descriptor = %{abi: "snakebridge.rust/1", operation_id: "op-norm", interface_id: "if-norm",
-                   args: ["String"], result: "String"}
-    authority = %{"authority_id" => "service", "authority_epoch" => "e1"}
-    contract = %{"operation_id" => "op-norm", "interface_id" => "if-norm"}
-    policy = fn request ->
-      if request.operation.ref == contract and request.operation.name == "op-norm" do
-        %Admission.Grant{authority: authority, deployment_id: "rel-1", request: request, binding_id: "impl"}
-      end
-    end
+    alias Snakepit.Core.{Catalog, Definition, OperationRef, Requirements, Target}
+    ref = OperationRef.new("op-norm", "if-norm")
+    native = %{abi: "snakebridge.rust/1", operation_id: "op-norm", interface_id: "if-norm",
+               args: ["String"], result: "String"}
+    definition = %Definition{ref: ref, binding_id: "impl", adapter: SnakeBridge.Authority,
+      spec: %{shared: false, native: native}}
+    {:ok, catalog} = Catalog.new("approved", "rel-1", [definition])
     target = %Target{authority_id: "service", selector: {:backend, "rpc"}}
-    {:ok, ok_client} = Lite.bind(target, Checked,
-      requirements: %Requirements{isolation: :external},
-      executor_options: [deployment_id: "rel-1", bindings: %{contract => "impl"}, policy: policy])
-    assert %{status: :completed, value: "ok"} =
-             SnakeBridge.Runtime.invoke(ok_client.context, descriptor, ["ok"], %{})
+    make = fn isolation ->
+      {:ok, client} = Lite.bind(target, Checked, requirements: %Requirements{isolation: :external},
+        executor_options: [catalog: catalog, isolation: isolation])
+      client.context
+    end
+    ctx = make.(:external)
+    assert %{status: :completed, result_validity: :valid, value: "ok"} =
+      SnakeBridge.Runtime.generated(ctx, ref, ["ok"])
     assert %{status: :completed, result_validity: :invalid, value: nil,
              resource_safety: :quarantine, error: %{code: :invalid_foreign_result}} =
-      SnakeBridge.Runtime.invoke(ok_client.context, %{descriptor | result: "bool"}, ["ok"], %{})
-    {:ok, embedded} = Lite.bind(target, Checked,
-      requirements: %Requirements{isolation: :external},
-      executor_options: [deployment_id: "rel-1", isolation: :embedded, bindings: %{contract => "impl"}, policy: policy])
+      SnakeBridge.Runtime.generated(ctx, ref, ["bad"])
+    assert %{status: :rejected} = SnakeBridge.Runtime.generated(ctx, ref, [42])
+    assert %{status: :rejected} = SnakeBridge.Runtime.invoke(ctx, native, ["ok"], %{})
     assert %{status: :rejected, error: %{code: :admission_denied}} =
-             SnakeBridge.Runtime.invoke(embedded.context, descriptor, ["ok"], %{})
+      SnakeBridge.Runtime.generated(make.(:embedded), ref, ["ok"])
   end
 
   test "unsupported custody, embedded Python and remote authority do not start children" do

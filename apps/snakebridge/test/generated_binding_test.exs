@@ -7,7 +7,9 @@ defmodule SnakeBridge.GeneratedBindingTest do
     @behaviour Snakepit.Core.Executor
     def invoke(target, request, _opts) do
       {kind, id} = target.selector
-      Outcome.completed(request, %{"selector" => [to_string(kind), id], "payload" => request.operation.payload})
+      %Snakepit.Core.Invocation{input: input} = request.operation
+      receipt = Outcome.completed(request, %{"selector" => [to_string(kind), id], "payload" => input})
+      %{receipt | result_validity: :valid}
     end
   end
 
@@ -33,7 +35,7 @@ defmodule SnakeBridge.GeneratedBindingTest do
       {kind, id} = selection
       assert outcome.value["selector"] == [to_string(kind), id]
       assert payload["args"] == [nil]
-      assert payload["kwargs"] == SnakeBridge.Python.dict([["timeout", 4]])
+      assert payload["kwargs"] == [["timeout", 4]]
     end
   end
 

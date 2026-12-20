@@ -9,7 +9,7 @@ For a host-supplied executor, use a local target and a borrowed client.
     Client.Text.normalize(client.context, "sample")
     :ok = SnakeBridge.Lite.stop(client)
 
-Only invoke/3 is mandatory. The executor must check operation contract, isolation and deployment admission (`Snakepit.Core.Admission.check/4`) and settle the original attempt. Scope controls reject an incomplete resource protocol before dispatch. Full can inject the same executor with SnakeBridge.context(target, executor: MyExecutor).
+Only invoke/3 is mandatory. The executor must check operation contract, isolation and deployment admission (`Snakepit.Core.Admission.check/5`) and settle the original attempt. Scope controls reject an incomplete resource protocol before dispatch. Full can inject the same executor with SnakeBridge.context(target, executor: MyExecutor).
 
 ## Persistent guests
 
@@ -27,7 +27,7 @@ Keep Sub for managed children. Drop the channel and gRPC when a Rust socket bind
 
     {:ok, supervisor} = DynamicSupervisor.start_link(strategy: :one_for_one)
     {:ok, python} = SnakeBridge.Lite.connect(supervisor, :python,
-      id: "analysis", custody: :attached, admission_policy: policy, binding_options: grpc_options)
+      id: "analysis", custody: :attached, catalog: python_catalog, admission_policy: policy, binding_options: grpc_options)
     Client.Math.sqrt(python.context, [81], %{})
     SnakeBridge.Lite.stop(python)
 
@@ -42,3 +42,32 @@ Select apps/snakebridge instead. It selects core/snakepit, with registry, pools,
 Flat Weld commands currently exercise an isolated Full fixture only. Lite and Full must coexist in one dependency graph with a single canonical owner per shared OTP app, module and private asset. Never ship overlapping flat packages or rewrite Lite edges to Full. See [the architecture decision](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/lite.md).
 
 See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.
+
+## Install a release once
+
+For each approved deployment, build its authority catalog at composition time.
+A local application can reuse one immutable catalog across independent endpoint
+owners. Each instance keeps its own session, scope table and fencing.
+
+    {:ok, python_catalog} =
+      SnakeBridge.Authority.catalog(release_pin, deployment_id, [Client.Math])
+
+    {:ok, client} = SnakeBridge.Lite.connect(supervisor, :python,
+      executable: python, export_table: table, bootstrap: bootstrap,
+      catalog: python_catalog, admission_policy: policy)
+
+    Client.Math.sqrt(client.context, [81], %{})
+
+Supply the Rust host and catalog in the same way, omitting the Python table.
+The host verifies the actual release first. The generated metadata function
+`__snakebridge_definitions__/0` supplies host definitions. The guest checks
+its independently installed native exports. The invocation carries neither
+the catalog nor a function. For a borrowed executor, install the same catalog
+on the executor side of `Lite.bind/3`. Keep authority state outside the request.
+
+`policy.(request, authority, access)` checks the actual principal, scope,
+semantic input, selected dispatch and binding. It returns current deployment
+evidence and a grant including this exact access. Use a dedicated local
+application principal by default. A host serving multiple subjects configures
+`principal_resolver` from trusted session state. A failed lookup denies work.
+Owner liveness and cleanup remain separate. See [execution authority](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/execution-authority.md).

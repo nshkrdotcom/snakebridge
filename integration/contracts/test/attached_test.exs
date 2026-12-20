@@ -20,14 +20,15 @@ defmodule Reference.AttachedTest do
     assert_receive {^port, {:data, {:eol, line}}}, 15_000
     endpoint = String.trim(line)
     assert endpoint =~ ~r/^127\.0\.0\.1:[0-9]+$/
-    admit = fn request, authority ->
+    {:ok, catalog} = SnakeBridge.Authority.catalog("python", "attached", [Reference.Python])
+    admit = fn request, authority, access ->
       bindings = Reference.Python.__snakebridge_bindings__()
       {:ok,
        %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "attached", isolation: :external, bindings: bindings},
-       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "attached", request: request, binding_id: bindings[request.operation.ref]}}
+       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "attached", request: request, access: access}}
     end
     connect = fn token ->
-      Lite.connect(host, :python, id: "attached", custody: :attached, admission_policy: admit,
+      Lite.connect(host, :python, id: "attached", custody: :attached, catalog: catalog, admission_policy: admit,
         binding_options: [endpoint: endpoint, worker_id: "attached", token_file: token,
                           insecure_loopback: true])
     end

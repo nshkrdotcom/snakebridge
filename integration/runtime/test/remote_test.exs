@@ -10,6 +10,7 @@ defmodule SnakeBridge.RemoteWorkerTest do
     token_file = Keyword.fetch!(config, :token_file)
     ca = Keyword.fetch!(config, :cacertfile)
 
+    {:ok, catalog} = SnakeBridge.Authority.catalog("remote-python", "remote", [SnakeFixture.Generated])
     start_supervised!(
       {Snakepit.Runtime,
        name: __MODULE__.Host, registry: __MODULE__.Registry,
@@ -18,11 +19,12 @@ defmodule SnakeBridge.RemoteWorkerTest do
        workers: [
          [
            id: worker,
-           admission_policy: fn request, authority ->
+           catalog: catalog,
+           admission_policy: fn request, authority, access ->
              bindings = SnakeFixture.Generated.__snakebridge_bindings__()
              {:ok,
               %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "remote", isolation: :external, bindings: bindings},
-              %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "remote", request: request, binding_id: bindings[request.operation.ref]}}
+              %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "remote", request: request, access: access}}
            end,
            binding: Snakepit.GRPC.Binding,
            binding_options: [

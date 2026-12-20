@@ -64,3 +64,8 @@ to the isolated candidate consumer and run
 `mix run --no-compile staged.exs VENV_PYTHON RUST_HOST MODULE_DIRECTORY DOC_DIRECTORY EXPORT_TABLE`
 with relative paths to staged artifacts. Remove access to sibling checkouts.
 The existing signed Hex consumer gate covers package identity separately.
+
+B1 inspects the public call boundary and separately checks the generated host
+definitions and guest exports. B3 denies wrong authority, principal, route,
+binding and raw fallback before effects. An invoke-only fixture must resolve
+and assess its definition locally. A caller cannot supply a result validator.

@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Runtime do
   @moduledoc """
-  Generated and dynamic calls meet at `invoke/4`. Python lowering is local;
-  selection, admission and resource authority belong to the injected executor.
+  Generated calls submit bounded semantic data. Direct reflection uses `invoke/4`.
+  Selection, admission and resource authority belong to the injected executor.
   Calls are attempted once. A lost executor after possible dispatch is unknown.
   Neither a reconnect nor a transport exception authorizes replay.
 
@@ -9,17 +9,38 @@ defmodule SnakeBridge.Runtime do
   allocated here at the calling edge, outside the pure Snakepit execution core.
   """
   alias SnakeBridge.{Context, Python}
-  alias Snakepit.Core.{Contract, Error, Executor, Handle, Operation, Outcome, Request, Scope, Target, Trace, Value}
+  alias Snakepit.Core.{Contract, Error, Executor, Handle, Invocation, Operation, Outcome, Request, Scope, Target, Trace, Value}
   alias Snakepit.Core.Value.Extension
 
+  @doc "Generated positional interface. No native route or implementation supplied by the caller."
+  def generated(%Context{result_policy: mode} = ctx, ref, input)
+      when mode in [:copy, :strict_copy] and is_list(input),
+    do: submit(ctx, {:ok, %Invocation{ref: ref, input: input}})
+  def generated(ctx, _, _), do: rejection(ctx, Error.new(:invalid_semantic_input))
+
+  @doc "Preserve omission, ordered keywords and result policy as bounded interface data."
+  def generated_python(%Context{} = ctx, ref, args, kwargs) when is_list(args) do
+    case Python.keyword_pairs(kwargs) do
+      {:ok, pairs} ->
+        input = %{"args" => args, "kwargs" => pairs, "result_policy" => Atom.to_string(ctx.result_policy)}
+        submit(ctx, {:ok, %Invocation{ref: ref, input: input}})
+      {:error, error} -> rejection(ctx, error)
+    end
+  end
+  def generated_python(ctx, _, _, _), do: rejection(ctx, Error.new(:invalid_semantic_input))
+
+  def shared_positional(ctx, ref, args, kwargs) when kwargs in [[], %{}], do: generated(ctx, ref, args)
+  def shared_positional(ctx, _, _, _), do: rejection(ctx, Error.new(:invalid_semantic_input))
+
+  # Only an explicitly direct profile can execute this operation. Generated
+  # identifiers on a caller-provided descriptor are rejected before selection.
   def invoke(%Context{} = context, %{abi: abi} = descriptor, args, kwargs) do
     controls = %{scoped?: context.scope != nil, result_policy: context.result_policy}
-    with {:ok, adapter} <- Map.fetch(context.frontends, abi),
-         {:ok, %Operation{} = op, hard} <- adapter.lower(controls, descriptor, args, kwargs),
-         :ok <- same_ref(descriptor, op.ref),
+    with false <- Enum.any?([:operation_id, :interface_id, :binding_id], &Map.has_key?(descriptor, &1)),
+         {:ok, adapter} <- Map.fetch(context.frontends, abi),
+         {:ok, %Operation{ref: nil} = op, hard} <- adapter.lower(controls, descriptor, args, kwargs),
          {:ok, configured} <- Context.with_requirements(context, hard) do
-      check = fn value -> adapter.validate_result(value, descriptor) end
-      submit(configured, {:ok, op}, check)
+      submit(configured, {:ok, op})
     else
       :error -> rejection(context, Error.new(:unsupported_binding_abi))
       {:error, %Error{} = error} -> rejection(context, error)
@@ -27,13 +48,6 @@ defmodule SnakeBridge.Runtime do
     end
   end
   def invoke(context, _, _, _), do: rejection(context, Error.new(:invalid_context))
-
-  # A frontend can add hard constraints. It cannot substitute a route, target,
-  # authority, trace or grant, or silently downgrade a generated call to dynamic.
-  defp same_ref(%{operation_id: op, interface_id: iface},
-                %{"operation_id" => op, "interface_id" => iface}), do: :ok
-  defp same_ref(desc, nil) when not is_map_key(desc, :operation_id) and not is_map_key(desc, :interface_id), do: :ok
-  defp same_ref(_, _), do: {:error, Error.new(:operation_ref_mismatch)}
 
   def next(context, handle), do: submit(context, Python.cursor_operation(:next, handle))
   def close_cursor(%Context{} = context, handle), do: submit(%{context | requirements: nil}, Python.cursor_operation(:close_cursor, handle))
@@ -79,27 +93,25 @@ defmodule SnakeBridge.Runtime do
   end
   def release(context, _), do: rejection(context, Error.new(:scope_required))
 
-  defp submit(context, operation, check \\ nil)
-  defp submit(%Context{} = context, {:ok, %Operation{} = operation}, check) do
-    operation = if operation.namespace != "snakebridge.python/2" or operation.name == "close_cursor", do: operation,
-      else: %{operation | payload: Map.put(operation.payload, "result_policy", %{"mode" => Atom.to_string(context.result_policy)})}
+  defp submit(%Context{} = context, {:ok, operation}) do
+    operation = case operation do
+      %Operation{namespace: "snakebridge.python/2", name: name} when name != "close_cursor" ->
+        %{operation | payload: Map.put(operation.payload, "result_policy", %{"mode" => Atom.to_string(context.result_policy)})}
+      other -> other
+    end
     request = request(context, operation)
-
-    with :ok <- Request.validate(request),
-         :ok <- if(context.scope != nil or context.result_policy == :ref,
-                   do: Executor.check(context.executor.module_info(:exports), :resources), else: :ok),
-         :ok <- handles(operation.payload, context.scope) do
-      opts = Keyword.merge(context.executor_options, caller: self(), result_check: check)
-      # Managed authorities already assessed the reply before reuse. A bare
-      # executor can return an unchecked receipt to the same Pit decision.
+    with :ok <- Request.ingress(request),
+         :ok <- Executor.admit_shape(context.executor.module_info(:exports), request),
+         :ok <- handles(Request.input(operation), context.scope) do
+      opts = Keyword.put(context.executor_options, :caller, self())
       captured = capture(fn -> context.executor.invoke(context.target, request, opts) end)
-      Snakepit.Core.Settlement.resolve(request, captured, check)
+      Snakepit.Core.Settlement.resolve(request, captured)
     else
       {:error, error} -> Outcome.rejected(request, error)
     end
   end
-  defp submit(context, {:error, %Error{} = error}, _), do: rejection(context, error)
-  defp submit(context, _, _), do: rejection(context, Error.new(:invalid_context))
+  defp submit(context, {:error, %Error{} = error}), do: rejection(context, error)
+  defp submit(context, _), do: rejection(context, Error.new(:invalid_context))
 
   defp resource(context, action, arguments, payload) do
     request = resource_request(%{context | requirements: nil}, action, payload)

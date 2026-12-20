@@ -13,18 +13,17 @@ defmodule Reference.Routes do
 
   def options({language, route}, id, paths \\ paths()) do
     modules = if language == :rust, do: [Reference.Rust, Reference.Hex], else: [Reference.Python]
-    entries = Enum.flat_map(modules, &Map.to_list(&1.__snakebridge_bindings__()))
-    bindings = Map.new(entries)
-    true = map_size(bindings) == length(entries)
-    policy = fn request, authority ->
+    {:ok, catalog} = SnakeBridge.Authority.catalog("reference-#{language}", "reference", modules)
+    bindings = Snakepit.Core.Catalog.bindings(catalog)
+    policy = fn request, authority, access ->
       {:ok,
        %Admission.Evidence{authority: authority, deployment_id: "reference",
          isolation: :external, bindings: bindings},
-       %Admission.Grant{authority: authority, deployment_id: "reference", request: request, binding_id: bindings[request.operation.ref]}}
+       %Admission.Grant{authority: authority, deployment_id: "reference", request: request, access: access}}
     end
     containment = if match?({:win32, _}, :os.type()), do: :tree, else: :root
     opts = [id: id, transport: route, custody: :sub_direct, containment: containment, executable: Map.fetch!(paths, language),
-            admission_policy: policy]
+            catalog: catalog, admission_policy: policy]
     if language == :python, do: Keyword.merge(opts, module_roots: [paths.modules], export_table: paths.table), else: opts
   end
 

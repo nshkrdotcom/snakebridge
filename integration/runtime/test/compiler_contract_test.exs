@@ -53,7 +53,7 @@ defmodule SnakeBridge.CompilerContractTest do
     actual =
       apply(SnakeFixture.DocumentedFixture, :__info__, [:functions])
       |> Enum.reject(fn {name, _} ->
-        name in [:__snakebridge_interfaces__, :__snakebridge_exports__, :__snakebridge_abi__, :__snakebridge_generation__]
+        name in [:__snakebridge_definitions__, :__snakebridge_bindings__, :__snakebridge_interfaces__, :__snakebridge_exports__, :__snakebridge_abi__, :__snakebridge_generation__]
       end)
       |> Enum.map(fn {name, arity} -> {Atom.to_string(name), arity} end)
 

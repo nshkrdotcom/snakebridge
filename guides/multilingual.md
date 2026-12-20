@@ -38,8 +38,8 @@ Pass an existing DynamicSupervisor PID. Repeat connect for any number of
 clients with independent IDs. Generated functions always take the context.
 
     {:ok, a} = SnakeBridge.Lite.connect(supervisor, :python,
-      custody: :attached, id: "existing", admission_policy: policy, binding_options: grpc_options)
-    {:ok, b} = SnakeBridge.Lite.connect(supervisor, :rust, executable: absolute_path, admission_policy: policy)
+      custody: :attached, id: "existing", catalog: python_catalog, admission_policy: policy, binding_options: grpc_options)
+    {:ok, b} = SnakeBridge.Lite.connect(supervisor, :rust, executable: absolute_path, catalog: rust_catalog, admission_policy: policy)
     MyApp.Text.normalize(b.context, "Example")
     SnakeBridge.Lite.stop(b)
 

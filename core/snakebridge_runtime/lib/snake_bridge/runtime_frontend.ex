@@ -1,10 +1,8 @@
 defmodule SnakeBridge.Runtime.Frontend do
   @moduledoc """
-  Trusted local semantic lowering and result check. The host selects a finite ABI
-  map at context construction. Descriptors choose an existing key, not a module.
-  Lowering must be side-effect-free with respect to the foreign operation; the
-  executor owns admission and effects. Settlement checks must preserve unknown
-  and rejected outcomes and may never turn ambiguity into success or replay.
+  Direct profile lowering. Generated calls instead use Definition at the
+  executing authority. Its implementation may reuse these pure language
+  helpers. No runtime frontend or function crosses placement.
   """
   @callback lower(%{scoped?: boolean(), result_policy: atom()}, map(), list(), term()) ::
     {:ok, Snakepit.Core.Operation.t(), Snakepit.Core.Requirements.t() | nil} |

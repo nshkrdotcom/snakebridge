@@ -23,12 +23,12 @@ defmodule SnakeBridge.Compiler do
   """
   alias SnakeBridge.Compiler.{Artifact, Identity, Observation, OperationIR, Plan, Symbol}
 
-  @reserved ~w(__snakebridge_bindings__ __snakebridge_interfaces__ after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__ __snakebridge_abi__ __snakebridge_generation__)
+  @reserved ~w(__snakebridge_definitions__ __snakebridge_bindings__ __snakebridge_interfaces__ after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__ __snakebridge_abi__ __snakebridge_generation__)
 
   defdelegate normalize(observations), to: Observation
   defdelegate environment(observations), to: Observation
 
-  def semantic_id, do: "snakebridge.compiler/3"
+  def semantic_id, do: "snakebridge.compiler/4"
   def runtime_abi, do: "snakebridge.abi/2"
   def plan(symbols, selections, opts \\ [])
   def plan(symbols, selections, opts) when is_list(symbols) and is_list(selections) and is_list(opts) do
@@ -111,9 +111,11 @@ defmodule SnakeBridge.Compiler do
       exports = Enum.map(selected, &{&1.name, &1.arity})
       pairs = interfaces(%{plan | bindings: selected})
       index = OperationIR.binding_index(selected)
+      authority = authority_source(selected)
       definitions = Enum.map_join(selected, "\n", &definition/1)
       source = "defmodule #{module} do\n  @moduledoc \"Generated Python exports. Pass an explicit context first.\"\n" <>
         "  def __snakebridge_exports__, do: #{inspect(exports, limit: :infinity)}\n" <>
+        authority <>
         "  def __snakebridge_bindings__, do: #{inspect(index, limit: :infinity)}\n" <>
         "  def __snakebridge_interfaces__, do: #{inspect(pairs, limit: :infinity)}\n" <>
         "  def __snakebridge_abi__, do: 2\n" <>
@@ -209,6 +211,29 @@ defmodule SnakeBridge.Compiler do
     path <> ".ex"
   end
 
+  # Emitted metadata is for trusted release installation only. Wrappers
+  # submit a semantic pair and input without consulting this definition.
+  def authority_source(rows) do
+    entries = Enum.map(rows, fn %{ir: ir} ->
+      ids = OperationIR.identity(ir)
+      native = case ir.language do
+        :python -> python_descriptor(ir)
+        :rust -> Map.merge(ids, %{abi: ir.abi, args: ir.lowering.args, result: ir.lowering.result})
+      end
+      %{ref: reference(ids), binding_id: ids.binding_id,
+        spec: %{native: native, shared: ir.equivalence != nil,
+                contract: ir.equivalence && ir.equivalence.semantic}}
+    end)
+    "  @doc false\n  def __snakebridge_definitions__, do: #{inspect(entries, limit: :infinity, printable_limit: :infinity)}\n"
+  end
+
+  def reference(ids), do: %{"operation_id" => ids.operation_id, "interface_id" => ids.interface_id}
+
+  defp call_site(ir) do
+    mode = if is_nil(ir.equivalence), do: "generated_python", else: "shared_positional"
+    {mode, inspect(reference(OperationIR.identity(ir)))}
+  end
+
   def python_descriptor(%OperationIR{language: :python, abi: "snakebridge.python/2"} = ir) do
     Map.merge(OperationIR.identity(ir), %{abi: 2, kind: ir.kind,
       module: ir.lowering.module, path: ir.lowering.path})
@@ -218,20 +243,19 @@ defmodule SnakeBridge.Compiler do
     params = Enum.join(["ctx" | names], ", ")
     args = Enum.join(names, ", ")
     types = Enum.map_join(names, "", fn _ -> ", Snakepit.Core.Value.t()" end)
-    descriptor = inspect(python_descriptor(binding.ir), limit: :infinity, printable_limit: :infinity)
+    {mode, ref} = call_site(binding.ir)
     [sig] = binding.symbol.signatures
     signature = Enum.map_join(sig.parameters, ", ", & &1.name)
     doc = "#{Enum.join(binding.symbol.identity, ".")}(#{signature}). Returns a Snakepit outcome.\n\n" <> (binding.symbol.doc || "")
     "  @doc #{inspect(doc, printable_limit: :infinity)}\n" <>
       "  @spec #{binding.name}(SnakeBridge.Context.t()#{types}) :: Snakepit.Core.Outcome.t()\n" <>
       "  def #{binding.name}(#{params}) do\n" <>
-      "    SnakeBridge.Runtime.invoke(ctx, #{descriptor}, [#{args}], %{})\n  end\n"
+      "    SnakeBridge.Runtime.#{mode}(ctx, #{ref}, [#{args}], %{})\n  end\n"
   end
 
   defp definition(binding) do
     arguments = if binding.receiver?, do: "context, receiver, args, kwargs", else: "context, args, kwargs"
-    descriptor = inspect(python_descriptor(binding.ir), limit: :infinity, printable_limit: :infinity)
-    descriptor = if binding.receiver?, do: "Map.put(#{descriptor}, :receiver, receiver)", else: descriptor
+    {mode, ref} = call_site(binding.ir)
     origin = Enum.join(binding.symbol.identity, ".")
     description = "Calls #{origin}. Pass positional arguments and ordered keyword pairs. " <>
       "Omit absent defaults. Explicit nil means Python None. Returns a Snakepit outcome." <>
@@ -242,7 +266,7 @@ defmodule SnakeBridge.Compiler do
     "  @doc #{doc}\n" <>
       "  @spec #{binding.name}(SnakeBridge.Context.t(), #{receiver}list(), map() | list()) :: Snakepit.Core.Outcome.t()\n" <>
       "  def #{binding.name}(#{arguments}) do\n" <>
-      "    SnakeBridge.Runtime.invoke(context, #{descriptor}, args, kwargs)\n" <>
+      "    SnakeBridge.Runtime.#{mode}(context, #{ref}, args, kwargs)\n" <>
       "  end\n"
   end
 end

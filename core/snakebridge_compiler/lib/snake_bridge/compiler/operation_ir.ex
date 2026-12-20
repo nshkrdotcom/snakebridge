@@ -23,10 +23,19 @@ defmodule SnakeBridge.Compiler.OperationIR do
               %Equivalence{} = eq) do
     if eq.native_binding_id == identity(ir).binding_id and
          Enum.all?([eq.family, eq.item, eq.projection, eq.qualification_id], &(is_binary(&1) and byte_size(&1) in 1..512)) and
-         eq.kind == ir.kind and is_map(eq.semantic) and map_size(eq.semantic) > 0,
+         eq.kind == ir.kind and supported_mapping?(ir, eq.semantic),
       do: {:ok, %{ir | equivalence: eq}}, else: {:error, :unqualified_mapping}
   end
   def qualify(_, _), do: {:error, :unqualified_mapping}
+
+  # The only common conversion currently proposed is positional UTF-8 echo.
+  # Membership still needs an external qualification decision for both releases.
+  defp supported_mapping?(%{kind: :call} = ir, semantic)
+       when semantic == %{input: :utf8, output: :utf8, effects: :none} do
+    ir.language == :python or
+      match?(%{language: :rust, lowering: %{args: ["String"], result: "String"}}, ir)
+  end
+  defp supported_mapping?(_, _), do: false
 
   def binding_index(rows) do
     Map.new(rows, fn row ->

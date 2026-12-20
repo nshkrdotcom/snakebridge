@@ -54,6 +54,6 @@ Every invocation returns the Core Outcome; a Python exception is a completed gue
 
 `SnakeBridge.Context.with_result_policy/2` selects `:copy` (portable values plus scoped opaque leaves), `:strict_copy` (no handles exported) or `:ref` (root result exported as an authorized scoped reference). `SnakeBridge.materialize/2` requests a strict copied snapshot without releasing the handle. `Context.with_scope/2` preserves all other controls.
 
-A host can select a runtime with executor_options. Generated calls carry an operation and interface pair on Operation.ref. Hard requirements can demand external isolation. Current host permission covers the exact request and deployment. See [configuration](configuration.md).
+A host can select a runtime with executor_options. Generated calls carry an operation and interface pair on Invocation.ref. Hard requirements can demand external isolation. Current host permission covers the exact request and deployment. See [configuration](configuration.md).
 
 Sources: `0200_architecture_requirements.md`; `snake20261128.zip::snake/historical_designs/03_snakepit_decomposition/snakepit_rearch/03_pool_layer.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/06-findings.md` (G-01/G-05, I-01/I-02, R-01/R-05).

@@ -22,6 +22,8 @@ defmodule Reference.GenerationTest do
       for path <- [preferred, full] do
         file = Path.join([path, "lib", Macro.underscore(mod) <> ".ex"])
         [{^mod, beam}] = Code.compile_file(file)
+        assert {:ok, catalog} = SnakeBridge.Authority.catalog("consumer", "release", [mod])
+        assert Snakepit.Core.Catalog.bindings(catalog) == mod.__snakebridge_bindings__()
         beam_file = Path.join(path, Atom.to_string(mod) <> ".beam")
         File.write!(beam_file, beam)
         assert {:docs_v1, _, _, _, %{"en" => _}, _, entries} = Code.fetch_docs(beam_file)
@@ -86,6 +88,24 @@ defmodule Reference.GenerationTest do
       assert {:error, _} = Surface.generate([Map.put(spec, :equivalences, %{route => stale})])
       assert {:ok, [shared]} = Surface.generate([Map.put(spec, :equivalences, %{route => eq})])
       [{contract, binding}] = Map.to_list(shared.bindings)
+      # Both independently installed releases lower exactly the same input.
+      [{mod, _}] = Code.compile_string(hd(shared.elixir).source)
+      try do
+        alias Snakepit.Core.{Catalog, Invocation, Request, Trace}
+        {:ok, catalog} = SnakeBridge.Authority.catalog("fixture-#{binding}", "release", [mod])
+        req = %Request{operation: %Invocation{ref: contract, input: ["λ"]},
+          request_id: "intent", attempt_id: "attempt", budget_ms: 500,
+          trace: %Trace{trace_id: "trace", span_id: "span"}}
+        assert {:ok, selected} = Catalog.prepare(catalog, req)
+        assert selected.definition.binding_id == binding
+        assert selected.operation.ref == contract
+        assert selected.operation.payload["args"] == ["λ"]
+        assert selected.operation.namespace == if(spec.language == :rust,
+          do: "snakebridge.rust/1", else: "snakebridge.python/2")
+      after
+        :code.delete(mod)
+        :code.purge(mod)
+      end
       {pair, contract, binding}
     end
     [{py, common, a}, {rust, other, b}] = rows

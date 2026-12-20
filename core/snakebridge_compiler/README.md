@@ -48,7 +48,7 @@ Only explicitly pinned positional projections take individual values after the c
 Other module functions, constructors and class/static methods take `(context, args,
 kwargs)`. Generated instance methods remain blocked until a typed receiver profile
 binds the member to the owning domain. The trusted dynamic API supports explicit receivers.
-All wrappers call `SnakeBridge.Runtime.invoke/4`. Emitting that source requires
+Wrappers submit a semantic pair and input through the generated Runtime entry points. Emitting that source requires
 neither the runtime nor Snakepit to be installed.
 
 The uniform argument containers preserve Python's exact calling conventions.

@@ -82,11 +82,11 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
          [
            id: "owned",
            admission_mode: :trusted_dynamic,
-           admission_policy: fn request, authority ->
+           admission_policy: fn request, authority, access ->
              bindings = SnakeFixture.Generated.__snakebridge_bindings__()
              {:ok,
               %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "owned", isolation: :external, bindings: bindings},
-              %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "owned", request: request, binding_id: bindings[request.operation.ref]}}
+              %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "owned", request: request, access: access}}
            end,
            binding: Snakepit.GRPC.Binding,
            binding_options: [

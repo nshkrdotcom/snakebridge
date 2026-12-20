@@ -25,17 +25,22 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     end
     server = start_supervised!(Server.guest(id, token, flags) |> then(&{Server, &1}))
     ready = Server.ready(server)
-    admit = fn request, authority ->
+    catalog = if mode == :contract_bound do
+      {:ok, c} = SnakeBridge.Authority.catalog("fixture-python", "fixture", [SnakeFixture.Generated])
+      c
+    end
+    admit = fn request, authority, access ->
       bindings = SnakeFixture.Generated.__snakebridge_bindings__()
       {:ok,
        %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "fixture", isolation: :external, bindings: bindings},
-       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "fixture", request: request, binding_id: bindings[request.operation.ref]}}
+       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "fixture", request: request, access: access}}
     end
 
     {server,
      [
        id: id,
        admission_mode: mode,
+       catalog: catalog,
        admission_policy: admit,
        binding: Snakepit.GRPC.Binding,
        binding_options: [

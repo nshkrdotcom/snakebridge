@@ -7,7 +7,7 @@ defmodule SnakeBridge.Context do
   A scope is optional for copied values and required for live Python objects.
   Passing this struct to another PID does not transfer ownership of its scope.
   """
-  alias Snakepit.Core.{Error, Requirements, Scope, Target, Trace}
+  alias Snakepit.Core.{Error, Executor, Requirements, Scope, Target, Trace}
 
   @enforce_keys [:target, :executor, :budget_ms]
   defstruct [:target, :executor, :budget_ms, :scope, :trace, :requirements, executor_options: [], result_policy: :copy, generation_approvals: nil]
@@ -40,6 +40,7 @@ defmodule SnakeBridge.Context do
          :ok <- Requirements.validate(requirements),
          true <- Keyword.keyword?(executor_options) and Enum.uniq(Keyword.keys(executor_options)) == Keyword.keys(executor_options) and policy in [:copy, :strict_copy, :ref] and valid_approvals?(approvals),
          :ok <- validate_executor(executor),
+         :ok <- resource_support(executor, scope, policy),
          true <- is_integer(budget) and budget in 1..86_400_000,
          :ok <- validate_optional(scope, Scope),
          :ok <- validate_optional(trace, Trace),
@@ -58,7 +59,7 @@ defmodule SnakeBridge.Context do
   end
 
   def with_result_policy(%__MODULE__{} = context, policy) when policy in [:copy, :strict_copy, :ref],
-    do: {:ok, %{context | result_policy: policy}}
+    do: with(:ok <- resource_support(context.executor, context.scope, policy), do: {:ok, %{context | result_policy: policy}})
   def with_result_policy(_, _), do: {:error, Error.new(:invalid_result_policy)}
   def with_requirements(%__MODULE__{} = context, requirements) do
     with :ok <- Requirements.validate(requirements), do: {:ok, %{context | requirements: requirements}}
@@ -79,14 +80,15 @@ defmodule SnakeBridge.Context do
   # Pool/custom target authority owns selection; the scope belongs to the
   # chosen endpoint. Membership and routing remain the executor's decision.
   defp scope_target?(%Scope{}, %Target{}), do: true
+  defp resource_support(_, nil, policy) when policy in [:copy, :strict_copy], do: :ok
+  defp resource_support(executor, _, _), do: Executor.check(executor, :resources)
+
   defp validate_executor(module) when is_atom(module) and module not in [nil, true, false] do
     # Runtime is an effect boundary. Load only the explicitly configured local
     # port; this is not discovery and does not select any fallback executor.
     case Code.ensure_loaded(module) do
       {:module, ^module} ->
-        required = [invoke: 3, open_scope: 3, close_scope: 3, release: 4]
-        if Enum.all?(required, fn {name, arity} -> function_exported?(module, name, arity) end),
-          do: :ok, else: {:error, Error.new(:invalid_executor, "Configured executor does not implement the Core executor port")}
+        Executor.check(module, :invoke)
       {:error, _} ->
         {:error, Error.new(:executor_unavailable, "Include the configured executor application or inject an available Core executor")}
     end

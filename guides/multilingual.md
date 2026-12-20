@@ -50,6 +50,26 @@ uses :grpc. Select :stdio or :cli explicitly. :port requires :port_owner.
 :nif requires Rust and :embedded. A pool supplies a different context and
 owns instance selection. Never pass a direct stop handle to the pool.
 
+## Review before emission
+
+    mix snakebridge.bind libraries.json --plan
+    mix snakebridge.bind libraries.json generated --expect-plan REVIEW_ID
+
+Use the same --full choice on both commands. Substitute the returned id. A mismatch blocks writing. The single-command form below is for preparing an initial candidate tree. Pin the review for repeat builds. Release approval independently checks the built guest and environment.
+
+    [
+      {"language":"python","module":"Client.Math","inventory":"math.json",
+       "preferred":[["math","isqrt"]]},
+      {"language":"rust","module":"Client.Text","inventory":"text.json",
+       "preferred":["text_ops::normalize"]}
+    ]
+
+Surface.plan/2 returns coverage, selection reasons, blockers, operation contracts and evidence references. Each library may exclude exact routes. Unknown or contradictory rules fail. Empty preferred input never widens. The starter budgets are 64 preferred or 1,024 full exports per library. Split a large inventory into explicit scopes. A full plan accounts for every supplied candidate including unsupported shapes. Narrow or correct a blocked plan before emission.
+
+For Python, source reads top-level functions from one module with the standard AST library. Live imports require explicit runtime_observation approval and the POSIX launcher. Use recorded evidence on Windows until live containment qualifies. Signatures with one fully required positional shape can yield Client.Math.isqrt(ctx, 144). Complex and unknown calls preserve explicit args and kwargs. The optional trusted Python Guest export_table argument accepts a generated exports_*.json object from an authenticated release. It restricts reflective module routes. Receiver operations require the separate scoped profile and are denied under this table. This filter does not sandbox trusted Python code.
+
+The Rust observer reports syntax for one module. Use Cargo resolution and concrete compiler checks before claiming an export works. Keep generics behind explicit specializations and resource-heavy libraries behind reviewed facades. See the [binding design](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/generation.md) for release gates and deferred work.
+
 ## Batch generation with docs
 
     libraries = [
@@ -63,7 +83,7 @@ Supply observations as decoded JSON. Run the Python observer with --module
 and optionally --surface full or repeated --symbol. Run the Rust observer
 with a dependency name and module source on stdin. Omitting function names
 selects public free functions. Override automatic selection per library with
-preferred: [selection] using the corresponding compiler's selection shape.
+preferred: [route] using Python identity lists or Rust path strings.
 The full mode covers the supplied inventory only. Acquire full observations
 first. A single-module scan cannot establish package coverage. Split large
 inventories by module and supply distinct Elixir namespaces.
@@ -82,7 +102,7 @@ With the observer project available, run
 a fresh destination. Example trusted build input follows.
 
     [
-      {"language":"python","package":"math","module":"Client.Math"},
+      {"language":"python","package":"math","runtime_observation":true,"module":"Client.Math"},
       {"language":"rust","package":"text_ops","source":"src/lib.rs","module":"Client.Text"}
     ]
 

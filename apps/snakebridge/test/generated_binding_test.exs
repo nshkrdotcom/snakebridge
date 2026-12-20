@@ -9,9 +9,6 @@ defmodule SnakeBridge.GeneratedBindingTest do
       {kind, id} = target.selector
       Outcome.completed(request, %{"selector" => [to_string(kind), id], "payload" => request.operation.payload})
     end
-    def open_scope(_, _, _), do: {:error, Snakepit.Core.Error.new(:unsupported)}
-    def close_scope(_, _, _), do: raise("unused")
-    def release(_, _, _, _), do: raise("unused")
   end
 
   test "ordinary generated source compiles and uses the same runtime against every target selector" do
@@ -28,7 +25,7 @@ defmodule SnakeBridge.GeneratedBindingTest do
     [{module, _beam}] = Code.compile_string(artifact.source)
     on_exit(fn -> :code.purge(module); :code.delete(module) end)
     trace = %Trace{trace_id: "causality-test", span_id: "binding-call"}
-    for selection <- [{:worker, "one"}, {:pool, "cpu"}, {"custom", "remote-service"}] do
+    for selection <- [{:backend, "direct"}, {:worker, "one"}, {:pool, "cpu"}, {"custom", "remote-service"}] do
       target = %Target{authority_id: "app", selector: selection}
       assert {:ok, context} = Context.new(target, executor: EchoExecutor, budget_ms: 2000, trace: trace)
       outcome = apply(module, :echo, [context, [nil], %{"timeout" => 4}])

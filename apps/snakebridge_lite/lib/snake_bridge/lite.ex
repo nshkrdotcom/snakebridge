@@ -1,12 +1,20 @@
 defmodule SnakeBridge.Lite do
   @moduledoc """
-  One explicit context per independent worker. Generated functions call the
+  One explicit context per independent executor. Generated functions call the
   shared Runtime directly. Only acquisition and shutdown use this module.
   """
   alias SnakeBridge.Context
   alias Snakepit.Core.Error
   @enforce_keys [:client, :context]
   defstruct @enforce_keys
+
+  @doc "Borrow a local operation executor without starting a worker."
+  def bind(target, executor, context_options \\ []) do
+    with {:ok, client} <- Snakepit.Lite.bind(target, executor, Keyword.get(context_options, :executor_options, [])),
+         {:ok, context} <- Context.new(target, [{:executor, executor} | context_options]) do
+      {:ok, %__MODULE__{client: client, context: context}}
+    end
+  end
 
   def connect(supervisor, language, opts) when language in [:python, :rust] and is_list(opts) do
     with true <- Keyword.keyword?(opts) and length(opts) == length(Keyword.keys(opts) |> Enum.uniq()),

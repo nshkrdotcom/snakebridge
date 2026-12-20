@@ -44,7 +44,8 @@ descriptors, paths and exports.
 
 ## Generated API
 
-Module functions, constructors and class/static methods take `(context, args,
+Fixed required positional functions take a context followed by individual values.
+Other module functions, constructors and class/static methods take `(context, args,
 kwargs)`. Instance methods and instance attributes add an explicit receiver:
 `(context, receiver, args, kwargs)`. The generated method uses the member name
 on the supplied instance; it does not look up its class through that instance.

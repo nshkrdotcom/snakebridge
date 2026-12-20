@@ -1,6 +1,6 @@
 # Architecture and independent roles
 
-SnakeBridge owns the meaning of Python operations. Snakepit owns neutral execution and resource authority. This dependency goes in one direction: Bridge Runtime → Pit Core. Pit does not import Bridge to decode a transport response, discover Python, or launch a language-specific script.
+SnakeBridge owns Python and Rust semantics. The pure Surface planner turns inventory evidence into selected operations, coverage and review identity. The emitters pair a documented Elixir API with a Python export table or typed Rust dispatch. Snakepit owns neutral execution and resource authority. This dependency goes in one direction: Bridge Runtime → Pit Core. Pit does not import Bridge to decode a transport response, discover Python, or launch a language-specific script.
 
 ## Functional core and effect shells
 
@@ -32,7 +32,7 @@ The published compiler-only closure remains larger than its source closure becau
 
 ## Cross-repository contracts
 
-The compiler emits calls to `SnakeBridge.Runtime.invoke/4` without importing that module. A single binding plan owns generated paths, names, arities and expected exports. The operation descriptor belongs to Bridge and carries ABI 2 plus the immutable generation identity for generated calls. Structural semantics are fixed; compatibility policy is resolved by the host rather than baking an observed interpreter into a wrapper. Runtime lowers it to a Core Operation with namespace `snakebridge.python/2`; Python positional/keyword/receiver semantics stay in its payload.
+The compiler emits calls to `SnakeBridge.Runtime.invoke/4` without importing that module. A single binding plan owns generated paths, names, arities and expected exports. The Python operation descriptor belongs to Bridge and carries ABI 2 plus the immutable generation identity for generated calls. Structural semantics are fixed; compatibility policy is resolved by the host rather than baking an observed interpreter into a wrapper. Runtime lowers it to a Core Operation with namespace `snakebridge.python/2`; Python positional/keyword/receiver semantics stay in its payload.
 
 Core owns target, trace, budget, scope, handle, value and outcome meaning. The gRPC component owns transport envelopes and schema. Bridge's Python bindings implement that schema; generated or authored language bindings are projections, not competing schema owners. Resource references are checked at the caller, endpoint and guest against the authority each side can establish.
 

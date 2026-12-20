@@ -30,6 +30,7 @@ defmodule SnakeBridge.Build do
         "compiler_id" => Compiler.semantic_id(),
         "runtime_abi" => Compiler.runtime_abi(),
         "generation_id" => Compiler.generation_id(plan),
+        "interface_sha256" => Compiler.interface_digest(plan),
         "plan_sha256" => Compiler.plan_digest(plan),
         "plan_encoding" => Compiler.plan_encoding(),
         "options_sha256" => digest(:erlang.term_to_binary(Compiler.canonical_options(opts), [:deterministic])),
@@ -144,8 +145,8 @@ defmodule SnakeBridge.Build do
   defp selections(_), do: {:error, :invalid_selection}
 
   @doc "Stage one immutable multilingual build with documented clients and guest modules."
-  def libraries(libraries, destination, mode \\ :preferred) do
-    with {:ok, builds} <- Compiler.Surface.generate(libraries, mode),
+  def libraries(libraries, destination, mode \\ :preferred, expected \\ nil) do
+    with {:ok, builds} <- Compiler.Surface.generate(libraries, mode, expected),
          :ok <- create_destination(destination) do
       files = for build <- builds, {folder, artifacts} <- [{"lib", build.elixir}, {"native", build.guest}],
                   artifact <- artifacts do
@@ -200,12 +201,12 @@ defmodule SnakeBridge.Build do
   defp safe_path?(path), do: Path.type(path) == :relative and Enum.all?(Path.split(path), &(&1 not in [".", ".."]))
 
   defp manifest_identity(manifest) do
-    keys = ~w(generation_id plan_sha256 options_sha256 observations_sha256 selections_sha256)
-    fields = ~w(schema compiler_id runtime_abi generation_id plan_sha256 plan_encoding options_sha256 namespace environment observations_sha256 selections_sha256 files)
+    keys = ~w(generation_id interface_sha256 plan_sha256 options_sha256 observations_sha256 selections_sha256)
+    fields = ~w(schema compiler_id runtime_abi generation_id interface_sha256 plan_sha256 plan_encoding options_sha256 namespace environment observations_sha256 selections_sha256 files)
     if Enum.sort(Map.keys(manifest)) == Enum.sort(fields) and
          manifest["compiler_id"] == Compiler.semantic_id() and manifest["runtime_abi"] == Compiler.runtime_abi() and
          manifest["plan_encoding"] == Compiler.plan_encoding() and Compiler.module?(manifest["namespace"]) and
-         manifest["generation_id"] == Compiler.generation_id_from_digest(manifest["plan_sha256"]) and
+         manifest["generation_id"] == Compiler.generation_id_from_digest(manifest["interface_sha256"]) and
          Enum.all?(keys, fn key -> is_binary(manifest[key]) and Regex.match?(~r/^[0-9a-f]{64}$/, manifest[key]) end),
       do: :ok, else: {:error, :invalid_generation_manifest}
   end

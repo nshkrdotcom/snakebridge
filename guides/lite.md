@@ -2,9 +2,21 @@
 
 Use apps/snakebridge_lite as a Mix path dependency. Its only direct dependencies are Runtime and Snakepit Lite. No Full app, pool, durable store, gRPC, Sub, environment resolver, compiler or observer is required for the minimal graph. Runtime includes Python semantic source. Loading it starts no interpreter.
 
+For a host-supplied executor, use a local target and a borrowed client.
+
+    target = %Snakepit.Core.Target{authority_id: "app", selector: {:backend, "compute"}}
+    {:ok, client} = SnakeBridge.Lite.bind(target, MyExecutor)
+    Client.Text.normalize(client.context, "sample")
+    :ok = SnakeBridge.Lite.stop(client)
+
+Only invoke/3 is mandatory. The executor must check interface requirements and settle the original attempt. Scope controls reject an incomplete resource protocol before dispatch. Full can inject the same executor with SnakeBridge.context(target, executor: MyExecutor).
+
+## Persistent guests
+
 Choose the additions in your host mix.exs. Example paths assume a host beside both repositories.
 
     {:snakebridge_lite, path: "../snakebridge/apps/snakebridge_lite"},
+    {:snakepit_worker, path: "../snakepit/core/snakepit_worker"},
     {:snakepit_sub, path: "../snakepit/extensions/snakepit_sub"},
     {:snakepit_grpc, path: "../snakepit/extensions/snakepit_grpc"},
     {:snakebridge_channel, path: "../snakebridge/core/snakebridge_channel"},
@@ -16,10 +28,10 @@ Keep Sub for managed children. Drop the channel and gRPC when a Rust socket bind
     {:ok, supervisor} = DynamicSupervisor.start_link(strategy: :one_for_one)
     {:ok, python} = SnakeBridge.Lite.connect(supervisor, :python,
       id: "analysis", custody: :attached, binding_options: grpc_options)
-    Client.Math.sqrt(python.context, [81], %{})
+    Client.Math.sqrt(python.context, 81)  # recorded fixed signature
     SnakeBridge.Lite.stop(python)
 
-For managed execution supply executable and a trusted bootstrap adapter. Defaults are Sub Direct with :socket for Rust or :grpc for Python. The adapter receives guest metadata in opts[:guest], separate from transport options. Built-in managed bootstrap remains deferred. Every connect gets a distinct PID pin. Reuse a context across calls, never across replacements.
+For managed execution supply executable and a trusted bootstrap adapter. Defaults are Sub Direct with :socket for Rust or :grpc for Python. The adapter receives guest metadata in opts[:guest], separate from transport options. Built-in managed bootstrap remains deferred. Every persistent endpoint gets a distinct PID pin. Reuse a context across calls, never across replacements.
 
 ## Full
 

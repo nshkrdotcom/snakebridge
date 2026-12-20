@@ -4,19 +4,27 @@ defmodule Mix.Tasks.Snakebridge.Bind do
 
   def run(args) do
     Mix.Task.run("compile")
-    {flags, paths} = OptionParser.parse!(args, strict: [full: :boolean])
+    {flags, paths} = OptionParser.parse!(args, strict: [full: :boolean, plan: :boolean, expect_plan: :string])
     mode = if flags[:full], do: :full, else: :preferred
-    case paths do
-      [manifest, directory] ->
-        libraries = read_json(manifest)
-        unless is_list(libraries) and length(libraries) in 1..128, do: Mix.raise("Invalid library list")
-        specs = Enum.map(libraries, &library(&1, Path.dirname(manifest), mode))
-        case SnakeBridge.Build.libraries(specs, directory, mode) do
-          {:ok, report} -> Mix.shell().info("Generated #{length(report.files)} files in #{directory}")
-          {:error, reason} -> Mix.raise("Generation failed: #{inspect(reason)}")
+    case {flags[:plan], paths} do
+      {true, [manifest]} ->
+        case SnakeBridge.Compiler.Surface.plan(inputs(manifest, mode), mode) do
+          {:ok, review} -> Mix.shell().info(JSON.encode!(review))
+          {:error, reason} -> Mix.raise("Planning failed #{inspect(reason)}")
         end
-      _ -> Mix.raise("mix snakebridge.bind LIBRARIES.json NEW_DIRECTORY [--full]")
+      {nil, [manifest, directory]} ->
+        case SnakeBridge.Build.libraries(inputs(manifest, mode), directory, mode, flags[:expect_plan]) do
+          {:ok, report} -> Mix.shell().info("Generated #{length(report.files)} files in #{directory}")
+          {:error, reason} -> Mix.raise("Generation failed #{inspect(reason)}")
+        end
+      _ -> Mix.raise("mix snakebridge.bind LIBRARIES.json (--plan | NEW_DIRECTORY [--expect-plan ID]) [--full]")
     end
+  end
+
+  defp inputs(manifest, mode) do
+    libraries = read_json(manifest)
+    unless is_list(libraries) and length(libraries) in 1..128, do: Mix.raise("Invalid library list")
+    Enum.map(libraries, &library(&1, Path.dirname(manifest), mode))
   end
 
   defp library(%{"language" => language, "module" => module} = entry, root, mode) do
@@ -29,13 +37,19 @@ defmodule Mix.Tasks.Snakebridge.Bind do
       %{"inventory" => path} -> read_json(Path.expand(path, root))
       _ -> observe(lang, entry, root, mode)
     end
-    %{language: lang, module: module, observation: observation}
+    spec = %{language: lang, module: module, observation: observation, exclude: Map.get(entry, "exclude", [])}
+    if Map.has_key?(entry, "preferred"), do: Map.put(spec, :preferred, entry["preferred"]), else: spec
   end
 
   defp observe(:python, %{"package" => package} = entry, root, mode) do
     python = executable(entry, "python3", root)
     {:ok, path} = SnakeBridge.Observer.python_path()
     args = ["--module", package, "--surface", Atom.to_string(mode)]
+    args = case entry do
+      %{"source" => source} -> args ++ ["--source", Path.expand(source, root)]
+      %{"runtime_observation" => true} -> args
+      _ -> Mix.raise("Supply a recorded inventory, source or explicit runtime_observation approval")
+    end
     run_observer(python, SnakeBridge.Env.bundled_args([{path, "snakebridge_observe"}], [],
                                                    "snakebridge_observe", args))
   end

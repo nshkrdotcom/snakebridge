@@ -20,7 +20,7 @@ defmodule SnakeBridge.Compiler.Rust do
 
   def generate(_, _, _), do: {:error, :invalid_rust_input}
 
-  defp select(functions, %{path: path, name: name}) do
+  def select(functions, %{path: path, name: name}) do
     with true <- Compiler.name?(name) and is_binary(path) and byte_size(path) <= 512,
          true <- Regex.match?(~r/\A[a-zA-Z_][a-zA-Z0-9_]*(::[a-zA-Z_][a-zA-Z0-9_]*)+\z/, path),
          {:ok, %{"args" => args, "result" => result}} <- Map.fetch(functions, path),
@@ -32,7 +32,7 @@ defmodule SnakeBridge.Compiler.Rust do
     end
   end
 
-  defp select(_, _), do: {:error, :invalid_selection}
+  def select(_, _), do: {:error, :invalid_selection}
 
   defp emit(module, rows) do
     encoded = :erlang.term_to_binary({@abi, Enum.map(rows, &Map.delete(&1, :doc))}, [:deterministic])
@@ -66,7 +66,10 @@ defmodule SnakeBridge.Compiler.Rust do
     params = if args == "", do: "ctx", else: "ctx, " <> args
     descriptor = %{abi: @abi, generation_id: id, name: row.name, args: row.args, result: row.result}
     doc = "`#{row.path}(#{Enum.join(row.args, ", ")}) -> #{row.result}`\n\nReturns a Snakepit outcome.\n\n" <> row.doc
+    types = %{"String" => "String.t()", "i64" => "integer()", "bool" => "boolean()"}
+    spec = Enum.map_join(row.args, "", &(", " <> Map.fetch!(types, &1)))
     "  @doc #{inspect(doc, printable_limit: :infinity)}\n" <>
+    "  @spec #{row.name}(SnakeBridge.Context.t()#{spec}) :: Snakepit.Core.Outcome.t()\n" <>
     "  def #{row.name}(#{params}) do\n" <>
       "    SnakeBridge.Runtime.invoke(ctx, #{inspect(descriptor)}, [#{args}], %{})\n  end\n"
   end

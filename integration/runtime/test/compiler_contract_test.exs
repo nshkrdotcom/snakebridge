@@ -46,7 +46,7 @@ defmodule SnakeBridge.CompilerContractTest do
     assert {:docs_v1, _, _, _, _, _, entries} = Code.fetch_docs(Path.join(directory, "Elixir.SnakeFixture.DocumentedFixture.beam"))
 
     assert Enum.any?(entries, fn
-             {{:function, :sqrt, 3}, _, _, %{"en" => text}, _} -> text == documentation
+             {{:function, :sqrt, 3}, _, _, %{"en" => text}, _} -> String.contains?(text, documentation)
              _ -> false
            end)
 

@@ -1,6 +1,6 @@
 # Calling Python through explicit targets
 
-## The four initial compositions
+## Four worker compositions
 
 | Choice | Host starts | Caller chooses | Scope lifetime |
 |---|---|---|---|

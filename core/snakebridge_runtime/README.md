@@ -1,6 +1,6 @@
 # SnakeBridge runtime
 
-This source project depends only on `snakepit_core`. It lowers Python operations
+This source project depends only on `snakepit_core`. It lowers Rust and Python operations
 and values and calls an explicitly supplied core-compatible executor. It starts
 no registry, pool, scheduler, worker or interpreter.
 
@@ -12,7 +12,7 @@ no registry, pool, scheduler, worker or interpreter.
 )
 
 SnakeBridge.Runtime.invoke(context,
-  %{kind: :call, module: "math", path: ["sqrt"]}, [9], %{}
+  %{abi: 2, kind: :call, module: "math", path: ["sqrt"]}, [9], %{}
 )
 ```
 
@@ -22,7 +22,7 @@ selection implementation. `node: :local` describes the Elixir authority; a
 worker reached by that authority may be on another machine.
 
 `Context.new/2` verifies that the explicitly supplied executor module is
-available and exports the four Core executor operations. A missing executor
+available and exports invoke/3. Only scoped and reference calls need the full resource callback group. A missing executor
 is a configuration error before invocation. Unknown context controls are
 rejected. This local runtime check is separate from the pure compiler, which
 never loads modules. The context creates one trace when none is supplied;

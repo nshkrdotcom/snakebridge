@@ -91,7 +91,19 @@ defmodule SnakeBridge.Compiler do
     |> Enum.sort()
   end
   def plan_digest(%Plan{} = plan), do: digest(:erlang.term_to_binary({plan_encoding(), plan.bindings, plan.options}, [:deterministic]))
-  def generation_id(%Plan{} = plan), do: generation_id_from_digest(plan_digest(plan))
+  # Source paths, doc text and acquisition evidence have distinct identities.
+  def interface_digest(%Plan{bindings: bindings}) do
+    contracts = for b <- bindings do
+      signatures = case b.symbol.signatures do
+        :unknown -> :unknown
+        variants -> Enum.map(variants, &Map.take(&1, [:parameters, :returns]))
+      end
+      {b.module, b.name, b.arity, b.descriptor, b.symbol.identity, signatures,
+       b.symbol.resource, b.symbol.effects, b.symbol.activity}
+    end
+    digest(:erlang.term_to_binary(contracts, [:deterministic]))
+  end
+  def generation_id(%Plan{} = plan), do: generation_id_from_digest(interface_digest(plan))
   def generation_id_from_digest(hash), do: digest(:erlang.term_to_binary({semantic_id(), runtime_abi(), plan_encoding(), hash}, [:deterministic]))
   defp digest(data), do: :crypto.hash(:sha256, data) |> Base.encode16(case: :lower)
 
@@ -101,7 +113,7 @@ defmodule SnakeBridge.Compiler do
     {:ok, Enum.map(files, fn {module, selected} ->
       exports = Enum.map(selected, &{&1.name, &1.arity})
       definitions = Enum.map_join(selected, "\n", &definition(&1, generation))
-      source = "defmodule #{module} do\n  @moduledoc \"Generated Python exports. Pass a SnakeBridge context, positional args and keyword args.\"\n" <>
+      source = "defmodule #{module} do\n  @moduledoc \"Generated Python exports. Pass an explicit context first.\"\n" <>
         "  def __snakebridge_exports__, do: #{inspect(exports, limit: :infinity)}\n" <>
         "  def __snakebridge_abi__, do: 2\n" <>
         "  def __snakebridge_generation__, do: #{inspect(generation)}\n\n" <>
@@ -136,7 +148,13 @@ defmodule SnakeBridge.Compiler do
       receiver? = symbol.kind in [:method, :attr, :set_attr]
       path = if receiver?, do: [List.last(path)], else: path
       descriptor = %{abi: 2, kind: symbol.kind, module: python_module, path: path}
-      {:ok, %{module: module, name: name, arity: if(receiver?, do: 4, else: 3),
+      fixed = fixed_args(symbol)
+      arity = cond do
+        is_list(fixed) -> length(fixed) + 1
+        receiver? -> 4
+        true -> 3
+      end
+      {:ok, %{module: module, name: name, arity: arity, fixed: fixed,
               receiver?: receiver?, descriptor: descriptor, symbol: symbol}}
     else
       false -> {:error, :invalid_selection}
@@ -145,6 +163,13 @@ defmodule SnakeBridge.Compiler do
     end
   end
   defp binding(_, _), do: {:error, :invalid_selection}
+  # Only specialize one unambiguous, fully required positional shape.
+  defp fixed_args(%{kind: :call, signatures: [%{parameters: params}]}) when is_list(params) do
+    if length(params) <= 32 and Enum.all?(params, &(&1.kind in [:positional_only, :positional_or_keyword] and &1.default == :missing)),
+      do: Enum.with_index(params, fn _, i -> "arg#{i}" end)
+  end
+  defp fixed_args(_), do: nil
+
   defp available_shape(%{kind: nil, identity: identity}), do: {:error, {:missing_observation, identity}}
   defp available_shape(_), do: :ok
 
@@ -167,14 +192,33 @@ defmodule SnakeBridge.Compiler do
     path <> ".ex"
   end
 
+  defp definition(%{fixed: names} = binding, generation) when is_list(names) do
+    params = Enum.join(["ctx" | names], ", ")
+    args = Enum.join(names, ", ")
+    types = Enum.map_join(names, "", fn _ -> ", Snakepit.Core.Value.t()" end)
+    descriptor = inspect(Map.put(binding.descriptor, :generation_id, generation), limit: :infinity, printable_limit: :infinity)
+    [sig] = binding.symbol.signatures
+    signature = Enum.map_join(sig.parameters, ", ", & &1.name)
+    doc = "#{Enum.join(binding.symbol.identity, ".")}(#{signature}). Returns a Snakepit outcome.\n\n" <> (binding.symbol.doc || "")
+    "  @doc #{inspect(doc, printable_limit: :infinity)}\n" <>
+      "  @spec #{binding.name}(SnakeBridge.Context.t()#{types}) :: Snakepit.Core.Outcome.t()\n" <>
+      "  def #{binding.name}(#{params}) do\n" <>
+      "    SnakeBridge.Runtime.invoke(ctx, #{descriptor}, [#{args}], %{})\n  end\n"
+  end
+
   defp definition(binding, generation) do
     arguments = if binding.receiver?, do: "context, receiver, args, kwargs", else: "context, args, kwargs"
     descriptor = inspect(Map.put(binding.descriptor, :generation_id, generation), limit: :infinity, printable_limit: :infinity)
     descriptor = if binding.receiver?, do: "Map.put(#{descriptor}, :receiver, receiver)", else: descriptor
     origin = Enum.join(binding.symbol.identity, ".")
-    description = binding.symbol.doc || "Calls `#{origin}` and returns a Snakepit outcome."
+    description = "Calls #{origin}. Pass positional arguments and ordered keyword pairs. " <>
+      "Omit absent defaults. Explicit nil means Python None. Returns a Snakepit outcome." <>
+      if(binding.receiver?, do: " Requires a live receiver in its owning scope.", else: "") <>
+      "\n\n" <> (binding.symbol.doc || "")
+    receiver = if binding.receiver?, do: "Snakepit.Core.Handle.t(), ", else: ""
     doc = inspect(description, limit: :infinity, printable_limit: :infinity)
     "  @doc #{doc}\n" <>
+      "  @spec #{binding.name}(SnakeBridge.Context.t(), #{receiver}list(), map() | list()) :: Snakepit.Core.Outcome.t()\n" <>
       "  def #{binding.name}(#{arguments}) do\n" <>
       "    SnakeBridge.Runtime.invoke(context, #{descriptor}, args, kwargs)\n" <>
       "  end\n"

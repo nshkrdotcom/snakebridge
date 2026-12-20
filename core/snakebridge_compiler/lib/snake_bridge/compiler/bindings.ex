@@ -9,7 +9,14 @@ defmodule SnakeBridge.Compiler.Bindings do
     with {:ok, symbols} <- Compiler.normalize(observation),
          {:ok, plan} <- Compiler.plan(symbols, selections, opts),
          {:ok, artifacts} <- Compiler.emit(plan) do
-      {:ok, %{interface: Compiler.generation_id(plan), elixir: artifacts, guest: []}}
+      id = Compiler.generation_id(plan)
+      exports = for b <- plan.bindings do
+        %{name: b.name, kind: to_string(b.descriptor.kind), module: b.descriptor.module,
+          path: b.descriptor.path, receiver: b.receiver?}
+      end
+      table = %{schema: "snakebridge.python.exports/1", interface: id, exports: exports}
+      guest = %{path: "exports_#{id}.json", source: JSON.encode!(table)}
+      {:ok, %{interface: id, elixir: artifacts, guest: [guest]}}
     end
   end
 

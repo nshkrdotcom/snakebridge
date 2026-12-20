@@ -10,7 +10,7 @@ Start with the [contract consumer and onboarding guide](guides/contract_developm
 [![Hex.pm](https://img.shields.io/hexpm/v/snakebridge.svg)](https://hex.pm/packages/snakebridge)
 [![Docs](https://img.shields.io/badge/docs-hexdocs-blue.svg)](https://hexdocs.pm/snakebridge)
 
-Python semantics and reproducible bindings over Snakepit's portable execution contract. The same generated or dynamic call can reach a direct worker, a selected member of a pool, or a separately operated Python service.
+Generate documented Python and Rust APIs from recorded evidence. Each call lowers to an operation for an explicit Snakepit executor. A copied call can use invoke/3 alone. Add workers and scopes for persistent objects. See [reviewing an export plan](guides/multilingual.md#review-before-emission).
 
 This repository is an architectural skeleton with executable contracts, an offline compiler, Python semantic guest, and actual gRPC server code. Native and real-wire qualification status is explicit in [verification](guides/verification.md); Python unit tests do not substitute for those gates.
 

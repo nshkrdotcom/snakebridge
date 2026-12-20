@@ -24,9 +24,6 @@ defmodule SnakeBridge.RuntimeTest do
       }
     end
 
-    def open_scope(_target, _owner, _opts), do: {:error, %Snakepit.Core.Error{code: :unsupported}}
-    def close_scope(_target, _scope, _opts), do: raise("unused")
-    def release(_target, _scope, _handles, _opts), do: raise("unused")
   end
 
   defp context(selector) do

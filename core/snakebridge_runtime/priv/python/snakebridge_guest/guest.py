@@ -57,7 +57,7 @@ class Guest:
     }
 
     def __init__(self, worker_id, incarnation_id, *, capacity=1024, scope_capacity=4096,
-                 trust_profile="trusted_ffi", adapters=(), environment_claims=None):
+                 trust_profile="trusted_ffi", adapters=(), environment_claims=None, export_table=None):
         if not identifier(worker_id) or not identifier(incarnation_id):
             raise GuestError("invalid_worker_identity")
         if type(capacity) is not int or capacity < 1 or type(scope_capacity) is not int or scope_capacity < 1:
@@ -71,6 +71,15 @@ class Guest:
         self._serial = threading.RLock()
         self._router = GuestRouter(trust_profile, adapters)
         self._revoked = set()
+        # The host authenticates the table with its release. This is an extra
+        # restriction on trusted FFI. It never enables reflective dispatch.
+        self._exports = None
+        if export_table is not None:
+            if (trust_profile != "trusted_ffi" or export_table.get("schema") != "snakebridge.python.exports/1"
+                    or not export_table.get("interface") or not export_table.get("exports")):
+                raise GuestError("invalid_export_table")
+            self._exports = frozenset((e["kind"], e["module"], tuple(e["path"]))
+                                      for e in export_table["exports"] if not e["receiver"])
         self.cleanup_failed = False
         # Only explicitly advertised namespaces authorize a dispatch.
         reflective = trust_profile == "trusted_ffi"
@@ -428,6 +437,8 @@ class Guest:
             path = payload.get("path")
             if type(path) is not list or not 1 <= len(path) <= 32 or not all(identifier(p, 1024) for p in path):
                 raise GuestError("invalid_path")
+            if self._exports is not None and (name, payload.get("module"), tuple(path)) not in self._exports:
+                raise GuestError("unapproved_export")
             if name in ("get", "attr") and (args or pairs):
                 raise GuestError("unexpected_arguments")
             if name == "set_attr" and (len(args) != 1 or pairs):

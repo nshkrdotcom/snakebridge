@@ -28,7 +28,13 @@ fn describe(f: &syn::ItemFn) -> Result<Value, String> {
     }
     let ReturnType::Type(_, out) = &sig.output else { return Err("missing result".into()); };
     let mut docs = Vec::new();
+    let mut hidden = false;
+    let mut deprecated = false;
     for attr in &f.attrs {
+        if attr.path().is_ident("deprecated") { deprecated = true; }
+        if attr.path().is_ident("doc") && attr.parse_args::<syn::Ident>().is_ok_and(|id| id == "hidden") {
+            hidden = true;
+        }
         if attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr") {
             return Err("requires resolved cfg".into());
         }
@@ -40,7 +46,7 @@ fn describe(f: &syn::ItemFn) -> Result<Value, String> {
             }
         }
     }
-    Ok(json!({"args": inputs, "result": scalar(out)?, "doc": docs.join("\n")}))
+    Ok(json!({"args": inputs, "result": scalar(out)?, "hidden": hidden, "deprecated": deprecated, "doc": docs.join("\n")}))
 }
 
 fn main() -> Result<(), String> {

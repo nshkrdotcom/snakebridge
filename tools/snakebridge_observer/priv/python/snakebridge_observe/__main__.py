@@ -74,6 +74,7 @@ def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=No
 def main():
     parser = argparse.ArgumentParser(description="Observe selected Python symbols explicitly")
     parser.add_argument("--module", required=True)
+    parser.add_argument("--source")
     parser.add_argument("--symbol", action="append", default=[])
     parser.add_argument("--surface", choices=("preferred", "full"), default="preferred")
     parser.add_argument("--timeout-ms", type=int, default=10_000)
@@ -85,8 +86,14 @@ def main():
     if not 1 <= options.timeout_ms <= 300_000 or not 1024 <= options.max_output_bytes <= 16_777_216 or len(options.symbol) > 256:
         parser.error("invalid observation limits")
     try:
-        data = observe(options.module, options.symbol, options.timeout_ms, options.max_output_bytes,
-                       manifest_sha256=options.manifest_sha256, surface=options.surface)
+        if options.source:
+            if options.symbol or options.manifest_sha256:
+                parser.error("source inventory requires selection at plan time")
+            from .static_inventory import inventory
+            data = inventory(options.module, options.source)
+        else:
+            data = observe(options.module, options.symbol, options.timeout_ms, options.max_output_bytes,
+                           manifest_sha256=options.manifest_sha256, surface=options.surface)
         output = encode(data) if options.format == "etf" else json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         if len(output) > options.max_output_bytes:
             raise RuntimeError("observation_output_limit")

@@ -47,6 +47,41 @@ defmodule Reference.GenerationTest do
     refute File.exists?(Path.join(bad, "inventory.json"))
   end
 
+  test "one fixed signature produces a named operation, typespec and paired export table" do
+    [python, _] = specs()
+    sig = %{"parameters" => [%{"name" => "value", "kind" => "positional_only"}],
+            "provenance" => %{"source" => "recorded"}}
+    fixed = put_in(python.observation["symbols"][Access.at(0)]["signatures"], [sig])
+    assert {:ok, [build]} = SnakeBridge.Compiler.Surface.generate([fixed])
+    assert {"describe", 2} in hd(build.elixir).exports
+    assert hd(build.elixir).source =~ "@spec describe("
+    table = JSON.decode!(hd(build.guest).source)
+    assert table["interface"] == build.interface
+    assert Enum.any?(table["exports"], &(&1["path"] == ["describe"]))
+  end
+
+  test "a pinned review detects growth, and empty preferred never widens" do
+    [python, rust] = specs()
+    assert {:ok, review} = SnakeBridge.Compiler.Surface.plan([python, rust])
+    changed = put_in(rust.observation["functions"]["reference_guest::extra"], %{"args" => [], "result" => "bool"})
+    assert {:error, :plan_changed} =
+      SnakeBridge.Compiler.Surface.generate([python, changed], :preferred, review.id)
+    assert {:error, {:review_required, _}} =
+      SnakeBridge.Compiler.Surface.generate([Map.put(python, :preferred, [])])
+  end
+
+  test "full reports unsupported candidates and prose changes leave the interface intact" do
+    [python, rust] = specs()
+    unsupported = put_in(rust.observation["functions"]["reference_guest::borrow"], %{"args" => ["&str"], "result" => "bool"})
+    assert {:ok, [build]} = SnakeBridge.Compiler.Surface.generate([unsupported], :full)
+    assert Enum.any?(build.report.entries, &(&1.route == "reference_guest::borrow" and &1.status == "unsupported"))
+    changed = put_in(python.observation["symbols"][Access.at(0)]["doc"], "New description")
+    assert {:ok, [first]} = SnakeBridge.Compiler.Surface.generate([python])
+    assert {:ok, [second]} = SnakeBridge.Compiler.Surface.generate([changed])
+    assert first.interface == second.interface
+    refute first.report.docs_id == second.report.docs_id
+  end
+
   @tag timeout: 120_000
   test "B1 compile and exercise the actual Rust output with its public SDK", %{tmp_dir: dir} do
     path = Path.join(dir, "release")

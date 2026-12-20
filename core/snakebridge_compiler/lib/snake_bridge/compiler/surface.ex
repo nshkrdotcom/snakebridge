@@ -6,6 +6,15 @@ defmodule SnakeBridge.Compiler.Surface do
   alias SnakeBridge.Compiler
   alias SnakeBridge.Compiler.{Frontend, Identity, Observation, OperationIR}
 
+  defmodule Snapshot do
+    @moduledoc false
+    @enforce_keys [:id, :libraries, :emission]
+    defstruct @enforce_keys
+  end
+  @opaque snapshot :: %Snapshot{id: binary(), libraries: list(), emission: list()}
+
+  @spec plan(list(), :preferred | :full) :: {:ok, snapshot()} | {:error, term()}
+
   def plan(libraries, mode \\ :preferred)
   def plan(libraries, mode) when mode in [:preferred, :full] do
     with true <- libraries != [] and Observation.bounded_list?(libraries, 128),
@@ -15,7 +24,7 @@ defmodule SnakeBridge.Compiler.Surface do
       ordered = Enum.sort_by(plans, & &1.module)
       reports = Enum.map(ordered, & &1.report)
       emission = Enum.map(ordered, & &1.emission)
-      {:ok, %{id: plan_id(reports, emission), libraries: reports, emission: emission}}
+      {:ok, %Snapshot{id: plan_id(reports, emission), libraries: reports, emission: emission}}
     else
       false -> {:error, :invalid_inventory_or_duplicate_path}
       error -> error
@@ -24,14 +33,16 @@ defmodule SnakeBridge.Compiler.Surface do
   def plan(_, _), do: {:error, :invalid_surface}
 
   @doc "Public review view. Internal validated lowering records stay with the trusted build plan."
-  def review(plan), do: Map.take(plan, [:id, :libraries])
+  @spec review(snapshot()) :: map()
+  def review(%Snapshot{} = plan), do: %{id: plan.id, libraries: plan.libraries}
 
   def generate(libraries, mode \\ :preferred, expected \\ nil) do
     with {:ok, plan} <- plan(libraries, mode), do: emit(plan, expected)
   end
 
   @doc "Emit the exact reviewed in-memory plan. No inventory or language selection here."
-  def emit(%{id: id, libraries: reports, emission: records}, expected \\ nil) do
+  @spec emit(snapshot(), binary() | nil) :: {:ok, list()} | {:error, term()}
+  def emit(%Snapshot{id: id, libraries: reports, emission: records}, expected \\ nil) do
     with true <- id == plan_id(reports, records) and (is_nil(expected) or expected == id),
          true <- length(reports) == length(records),
          {:ok, builds} <- Observation.collect(Enum.zip(reports, records), fn {report, record} -> emit_library(report, record, id) end),
@@ -70,7 +81,7 @@ defmodule SnakeBridge.Compiler.Surface do
         {key, list} when key in ["symbols", "failures"] and is_list(list) -> {key, Enum.sort(list)}
         pair -> pair
       end)
-      report = %{module: mod, language: to_string(lang), mode: to_string(mode),
+      report = %{identity_encoding: Identity.encoding(), module: mod, language: to_string(lang), mode: to_string(mode),
         coverage: Map.get(obs, "coverage", "supplied_inventory"), entries: entries, blockers: blockers,
         resolution: Map.get(obs, "resolution", "unverified"),
         evidence_id: digest({evidence, rows}), docs_id: digest(Enum.map(rows, &{&1.route, &1.doc})),
@@ -152,8 +163,5 @@ defmodule SnakeBridge.Compiler.Surface do
     end
   end
 
-  defp digest(term) do
-    :crypto.hash(:sha256, :erlang.term_to_binary(term, [:deterministic]))
-    |> Base.encode16(case: :lower)
-  end
+  defp digest(term), do: Identity.digest({"snakebridge.review/1", term})
 end

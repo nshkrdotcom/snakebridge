@@ -1,5 +1,8 @@
 [package]
 name = "snakebridge-guest"
 version = "0.1.0"
-edition = "2021"
-publish = false
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

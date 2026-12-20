@@ -78,14 +78,14 @@ defmodule SnakeBridge.Context do
   # chosen endpoint. Membership and routing remain the executor's decision.
   defp scope_target?(%Scope{}, %Target{}), do: true
   defp resource_support(_, nil, policy) when policy in [:copy, :strict_copy], do: :ok
-  defp resource_support(executor, _, _), do: Executor.check(executor, :resources)
+  defp resource_support(executor, _, _), do: Executor.check(executor.module_info(:exports), :resources)
 
   defp validate_executor(module) when is_atom(module) and module not in [nil, true, false] do
     # Runtime is an effect boundary. Load only the explicitly configured local
     # port; this is not discovery and does not select any fallback executor.
     case Code.ensure_loaded(module) do
       {:module, ^module} ->
-        Executor.check(module, :invoke)
+        Executor.check(module.module_info(:exports), :invoke)
       {:error, _} ->
         {:error, Error.new(:executor_unavailable, "Include the configured executor application or inject an available Core executor")}
     end

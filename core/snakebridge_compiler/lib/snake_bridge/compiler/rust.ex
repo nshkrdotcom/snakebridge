@@ -71,9 +71,8 @@ defmodule SnakeBridge.Compiler.Rust do
     pub const EXPORTS: &[snakebridge_guest::Export] = &[
     #{Enum.map_join(rows, "\n", &export/1)}
     ];
-    pub fn dispatch(abi: &str, interface: &str, name: &str, args: Vec<Value>)
-        -> DispatchOutcome {
-        if abi != ABI { return DispatchOutcome::Rejected("wrong_interface"); }
+    fn dispatch(call: snakebridge_guest::Matched) -> DispatchOutcome {
+        let (name, interface, args) = call.into_parts();
         let mut args = args.into_iter();
         match (name, interface) {
     #{Enum.map_join(rows, "\n", &arm/1)}
@@ -85,7 +84,7 @@ defmodule SnakeBridge.Compiler.Rust do
   end
 
   defp export(row) do
-    ~s(    snakebridge_guest::Export { route: "#{row.path}", operation: "#{row.operation_id}", interface: "#{row.interface_id}", dispatch },)
+    ~s|    snakebridge_guest::Export::new("#{row.path}", ABI, "#{row.operation_id}", "#{row.interface_id}", dispatch),|
   end
 
   defp wrapper(row) do

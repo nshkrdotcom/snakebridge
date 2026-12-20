@@ -64,7 +64,10 @@ defmodule Reference.GenerationTest do
 
   test "a pinned review detects growth, and empty preferred never widens" do
     [python, rust] = specs()
-    assert {:ok, review} = SnakeBridge.Compiler.Surface.plan([python, rust])
+    assert {:ok, snapshot} = SnakeBridge.Compiler.Surface.plan([python, rust])
+    review = SnakeBridge.Compiler.Surface.review(snapshot)
+    assert Enum.all?(review.libraries, &(&1.identity_encoding == "snakebridge.semantic/1"))
+    refute Map.has_key?(review, :emission)
     changed = put_in(rust.observation["functions"]["reference_guest::extra"], %{"args" => [], "result" => "bool"})
     assert {:error, :plan_changed} =
       SnakeBridge.Compiler.Surface.generate([python, changed], :preferred, review.id)
@@ -103,8 +106,9 @@ defmodule Reference.GenerationTest do
     [_, rust] = specs()
     changed = put_in(rust.observation["functions"]["reference_guest::increment"]["result"], "bool")
     {:ok, plan} = Surface.plan([rust])
-    {:ok, [before]} = Surface.emit(plan, plan.id)
-    assert {:error, :plan_changed} = Surface.generate([changed], :preferred, plan.id)
+    %{id: pin} = Surface.review(plan)
+    {:ok, [before]} = Surface.emit(plan, pin)
+    assert {:error, :plan_changed} = Surface.generate([changed], :preferred, pin)
     {:ok, [after_review]} = Surface.generate([changed])
     assert %{removed: [old], added: [new], unchanged: [_ | _]} =
       Integration.semantic_diff(before.interfaces, after_review.interfaces)

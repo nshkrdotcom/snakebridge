@@ -2,7 +2,7 @@
 
 The observer runs only at build time. The guest crate provides a transport-free
 dispatch table. Include each generated file in its own module and register its
-EXPORT once. A consumer owns its own Cargo workspace, Cargo.lock, feature and
+`EXPORTS` table once. A consumer owns its own Cargo workspace, Cargo.lock, feature and
 target pins. The first actual build must resolve and commit the workspace lock.
 No vendored dependency or toolchain version is claimed by this skeleton.
 
@@ -10,6 +10,14 @@ Use registry dependencies by default. A manual vendor/<crate>/UPSTREAM.toml
 records source URL, package version, exact revision, checksum, license,
 notices and local changes. Import pristine sources separately from patches.
 Keep generated modules outside vendor. Stage executables outside target/.
+
+## Dependency and ownership rules
+
+The [native architecture](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/native-rust.md) governs the workspace. Keep `guest` free of observer, transport, language runtime and OS dependencies. Keep parsing in the observer library. Its CLI owns file and console effects. Workspace dependency versions and safety lints apply to both crates. The integration consumer compiles one concrete facade separately. Feature additions must compose when several generated libraries share a host.
+
+The paired guest SDK exposes constructors, read-only accessors and `invoke`. The driver authenticates the launch, bounds input and checks deployment. `invoke` matches exactly one operation/interface pair, ABI and remaining budget. Only then can a generated private adapter consume `Matched`, check argument types and call an ordinary Rust function. This is an internal build interface shared with the generator. Neither crate is a published ABI.
+
+The private `protocol` and `native` modules are design shapes. No driver or native resource capability ships here. Share immutable exports. Create each thread-affine domain on its owning lane, send bounded commands and explicitly confirm cleanup. Keep callbacks, reentrant dispatch, implicit bulk copies and cross-lane pointer access disabled. A future NIF or C adapter must live outside these safe crates, with reviewed scheduling, allocation and unwind rules.
 
 ## Recorded Cargo input
 

@@ -56,7 +56,7 @@ defmodule SnakeBridge.Runtime do
     request = %{resource_request(context, :open_scope, %{}) | scope: nil}
     with :ok <- Target.validate(context.target),
          :ok <- Request.validate(request),
-         :ok <- Executor.check(context.executor, :resources),
+         :ok <- Executor.check(context.executor.module_info(:exports), :resources),
          true <- Contract.id?(owner_id) do
       case capture(fn -> context.executor.open_scope(context.target, owner_id, resource_options(context, request)) end) do
         {:ok, result} -> scope_result(request, context.target, owner_id, result)
@@ -94,7 +94,7 @@ defmodule SnakeBridge.Runtime do
 
     with :ok <- Request.validate(request),
          :ok <- if(context.scope != nil or context.result_policy == :ref,
-                   do: Executor.check(context.executor, :resources), else: :ok),
+                   do: Executor.check(context.executor.module_info(:exports), :resources), else: :ok),
          :ok <- handles(operation.payload, context.scope) do
       settle(request, fn -> context.executor.invoke(context.target, request, Keyword.put(context.executor_options, :caller, self())) end)
     else
@@ -107,7 +107,7 @@ defmodule SnakeBridge.Runtime do
   defp resource(context, action, arguments, payload) do
     request = resource_request(%{context | requirements: nil}, action, payload)
     with :ok <- Target.validate(context.target), :ok <- Request.validate(request),
-         :ok <- Executor.check(context.executor, :resources) do
+         :ok <- Executor.check(context.executor.module_info(:exports), :resources) do
       settle(request, fn ->
         apply(context.executor, action, [context.target | arguments] ++ [resource_options(context, request)])
       end)

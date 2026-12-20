@@ -4,6 +4,8 @@
 
 # SnakeBridge
 
+[Compiler boundaries](guides/foundations.md) · [Rust architecture](native/rust/README.md)
+
 Start with [SnakeBridge Lite](guides/lite.md) for independent Python and Rust clients. Select apps/snakebridge for Full.
 Start with the [contract consumer and onboarding guide](guides/contract_development.md).
 

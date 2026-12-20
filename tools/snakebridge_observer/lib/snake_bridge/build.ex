@@ -11,6 +11,17 @@ defmodule SnakeBridge.Build do
   partial directory; another writer must use a new destination.
   """
   alias SnakeBridge.Compiler
+  @doc "Resolve an application-selected adapter before entering the compiler."
+  def frontend(language, module) when is_atom(module) do
+    with {:module, ^module} <- Code.ensure_loaded(module),
+         facts = %{language: language, module: module, exports: module.module_info(:exports)},
+         {:ok, ^module} <- SnakeBridge.Compiler.Frontend.select(language, facts) do
+      {:ok, facts}
+    else
+      _ -> {:error, :unsupported_frontend}
+    end
+  end
+
   @input_limit 16_777_216
   @manifest "generation.etf"
 

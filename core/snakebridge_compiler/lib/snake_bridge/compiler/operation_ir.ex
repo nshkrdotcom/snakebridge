@@ -20,7 +20,7 @@ defmodule SnakeBridge.Compiler.OperationIR do
           params -> Enum.map(params, &Map.take(&1, [:name, :kind, :type, :default]))
         end
         {parameters, sig.returns}
-      end) |> Enum.sort()
+      end) |> Enum.sort_by(&Identity.sort_key/1)
     end
     receiver = symbol.kind in [:method, :attr, :set_attr]
     %__MODULE__{language: :python, origin: Identity.origin(:python, origin, hd(symbol.identity)),

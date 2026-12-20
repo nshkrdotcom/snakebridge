@@ -11,14 +11,23 @@ defmodule SnakeBridge.Compiler.Frontend do
   def builtin(:python), do: SnakeBridge.Compiler.PythonFrontend
   def builtin(:rust), do: SnakeBridge.Compiler.RustFrontend
   def builtin(_), do: nil
-  def select(language, adapter \\ nil) do
-    selected = adapter || builtin(language)
-    if (selected == builtin(language) and not is_nil(selected)) or
-         (selected not in [SnakeBridge.Compiler.PythonFrontend, SnakeBridge.Compiler.RustFrontend] and
-           is_atom(selected) and selected != nil and
-           function_exported?(selected, :inventory, 2) and function_exported?(selected, :emit, 3)),
-      do: {:ok, selected}, else: {:error, :unsupported_frontend}
+  # Only a trusted build shell supplies an adapter with captured exports.
+  # Callbacks are deterministic transformations by contract. A module in a
+  # manifest cannot select code. The compiler never probes the VM.
+  def select(language, nil) do
+    case builtin(language) do
+      nil -> {:error, :unsupported_frontend}
+      module -> {:ok, module}
+    end
   end
+
+  def select(language, %{language: language, module: mod, exports: exports})
+      when is_atom(mod) and mod not in [nil, true, false] and is_list(exports) do
+    if mod not in [SnakeBridge.Compiler.PythonFrontend, SnakeBridge.Compiler.RustFrontend] and
+         {:inventory, 2} in exports and {:emit, 3} in exports,
+      do: {:ok, mod}, else: {:error, :unsupported_frontend}
+  end
+  def select(_, _), do: {:error, :unsupported_frontend}
 end
 
 defmodule SnakeBridge.Compiler.PythonFrontend do

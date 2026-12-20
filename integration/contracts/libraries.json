@@ -1,4 +1,5 @@
 [
   {"language":"python","module":"Reference.Python","inventory":"fixtures/python.json"},
+  {"language":"rust","module":"Reference.Hex","inventory":"fixtures/hex.json"},
   {"language":"rust","module":"Reference.Rust","inventory":"fixtures/rust.json"}
 ]

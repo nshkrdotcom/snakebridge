@@ -98,6 +98,20 @@ defmodule Reference.GenerationTest do
     assert hd(renamed.interfaces) in base.interfaces
   end
 
+  test "B0 a changed dependency signature requires review and preserves unrelated calls" do
+    alias SnakeBridge.Compiler.{Integration, Surface}
+    [_, rust] = specs()
+    changed = put_in(rust.observation["functions"]["reference_guest::increment"]["result"], "bool")
+    {:ok, plan} = Surface.plan([rust])
+    {:ok, [before]} = Surface.emit(plan, plan.id)
+    assert {:error, :plan_changed} = Surface.generate([changed], :preferred, plan.id)
+    {:ok, [after_review]} = Surface.generate([changed])
+    assert %{removed: [old], added: [new], unchanged: [_ | _]} =
+      Integration.semantic_diff(before.interfaces, after_review.interfaces)
+    assert old["operation_id"] == new["operation_id"]
+    refute old["interface_id"] == new["interface_id"]
+  end
+
   @tag timeout: 120_000
   test "B1 compile and exercise the actual Rust output with its public SDK", %{tmp_dir: dir} do
     path = Path.join(dir, "release")

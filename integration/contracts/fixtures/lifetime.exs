@@ -1,24 +1,29 @@
-# A disposable consumer VM, controlled from the outside by lifetime.py.
+# Disposable VM. lifetime.py opens OS witnesses before triggering the action.
+Code.require_file("routes.exs", __DIR__)
+alias Reference.Routes
+[name] = System.argv()
+route = Enum.find(Routes.all(), fn {lang, wire} -> "#{lang}-#{wire}" == name end)
 {:ok, host} = DynamicSupervisor.start_link(strategy: :one_for_one)
-[python] = System.argv()
-admit = fn request, authority ->
-  interfaces = Reference.Python.__snakebridge_interfaces__()
-  {:ok,
-   %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "lifetime", isolation: :external, interfaces: interfaces},
-   %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "lifetime", request: request}}
-end
-{:ok, client} = SnakeBridge.Lite.connect(host, :python, executable: python, module_roots: [__DIR__], admission_policy: admit)
-%{status: :completed, value: pid} = Reference.Python.identity(client.context, [], %{})
+Process.unlink(host)
+client = Routes.connect(host, route, "lifetime")
+%{status: :completed, value: pid} = Routes.call(route, client, :identity, [])
 child = if match?({:win32, _}, :os.type()) do
-  %{status: :completed, value: descendant} = Reference.Python.descendant(client.context, [], %{})
+  %{status: :completed, value: descendant} = Routes.call(route, client, :descendant, [])
   descendant
 end
 IO.puts("WITNESS " <> JSON.encode!([pid, child]))
-case IO.read(:stdio, :line) do
-  "stop\n" ->
-    :ok = SnakeBridge.Lite.stop(client)
-    IO.puts("STOPPED")
-    IO.read(:stdio, :line)
-  "halt\n" -> System.halt(71)
+case IO.read(:stdio, :line) |> String.trim() do
+  "stop" -> :ok = SnakeBridge.Lite.stop(client)
+  "owner" ->
+    ref = Process.monitor(host)
+    Process.exit(host, :kill)
+    receive do
+      {:DOWN, ^ref, :process, ^host, :killed} -> :ok
+    after
+      5_000 -> raise "owner still running"
+    end
+  "halt" -> System.halt(71)
   _ -> System.halt(72)
 end
+IO.puts("STOPPED")
+IO.read(:stdio, :line)

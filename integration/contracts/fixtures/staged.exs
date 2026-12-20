@@ -1,29 +1,39 @@
 # Run from an isolated installed consumer after the same generation is packaged.
 # Arguments are relative paths inside the staged release, including the venv.
+Code.require_file("routes.exs", __DIR__)
+alias Reference.Routes
 [python, rust, modules, docs] = System.argv()
 root = File.cwd!()
 for path <- [python, rust, modules, docs] do
   unless Path.type(path) == :relative and ".." not in Path.split(path) and File.exists?(path),
     do: raise("consumer inputs must be staged under the working directory")
 end
-for module <- [SnakeBridge.Lite, Snakepit.Worker.Direct, Reference.Rust, Reference.Python] do
+for module <- [SnakeBridge.Lite, Snakepit.Worker.Direct, Reference.Hex, Reference.Rust, Reference.Python] do
   beam = module |> :code.which() |> to_string() |> Path.expand()
-  unless String.starts_with?(beam, root <> "/"), do: raise("unexpected dependency origin")
+  unless File.regular?(beam) and String.starts_with?(beam, root <> "/"), do: raise("unexpected dependency origin")
 end
-for module <- ~w(Reference.Python Reference.Rust) do
+for module <- ~w(Reference.Python Reference.Rust Reference.Hex) do
   unless File.regular?(Path.join(docs, module <> ".html")), do: raise("missing release docs")
 end
 {:ok, host} = DynamicSupervisor.start_link(strategy: :one_for_one)
-admit = fn bindings, request, authority ->
-  interfaces = bindings.__snakebridge_interfaces__()
-  {:ok,
-   %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "staged", isolation: :external, interfaces: interfaces},
-   %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "staged", request: request}}
+paths = %{python: Path.expand(python), rust: Path.expand(rust), modules: Path.expand(modules)}
+for {lang, wire} = route <- Routes.all() do
+  options = Routes.options(route, "staged-#{lang}-#{wire}", paths)
+  # Exercise the advertised defaults with no explicit custody or transport.
+  options = if wire == :stdio, do: options, else: Keyword.drop(options, [:transport, :custody])
+  {:ok, client} = SnakeBridge.Lite.connect(host, lang, options)
+  try do
+    expected = Atom.to_string(wire)
+    %{status: :completed, value: ^expected} = Routes.call(route, client, :channel, [])
+    case lang do
+      :python ->
+        %{value: %Snakepit.Core.Value.Bytes{data: <<8, 42>>}} =
+          Reference.Python.encode_int(client.context, [42], %{})
+      :rust ->
+        %{value: %{"first_zero" => 1}} = Reference.Hex.decode(client.context, "ff00")
+    end
+    IO.puts("B5 #{lang}/#{wire}")
+  after
+    :ok = SnakeBridge.Lite.stop(client)
+  end
 end
-{:ok, py} = SnakeBridge.Lite.connect(host, :python, executable: Path.expand(python),
-                                      module_roots: [Path.expand(modules)], admission_policy: &admit.(Reference.Python, &1, &2))
-{:ok, rs} = SnakeBridge.Lite.connect(host, :rust, executable: Path.expand(rust), admission_policy: &admit.(Reference.Rust, &1, &2))
-%{status: :completed, value: "staged"} = Reference.Python.echo(py.context, ["staged"], %{})
-%{status: :completed, value: 42} = Reference.Rust.increment(rs.context, 41)
-:ok = SnakeBridge.Lite.stop(py)
-:ok = SnakeBridge.Lite.stop(rs)

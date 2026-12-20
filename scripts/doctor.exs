@@ -23,7 +23,7 @@ defmodule ContractDoctor do
     extras(profile)
     unless profile == "tools" do
       lock = file(Path.join(@consumer, "mix.lock")) |> File.read!()
-      for name <- ~w(boundary telemetry grpc mint protobuf jason ex_doc) do
+      for name <- ~w(boundary telemetry grpc mint protobuf jason ex_doc stream_data) do
         unless String.contains?(lock, ~s("#{name}":)), do: fail("unlocked package #{name}")
         file(Path.join([@consumer, "deps", name, "mix.exs"]))
       end
@@ -86,7 +86,7 @@ defmodule ContractDoctor do
               if version(package) != pin:
                   raise SystemExit("incorrect channel dependency")
       """], @root)
-      for workspace <- [rust, Path.expand("../sub/native", @root)] do
+      for workspace <- [rust, Path.join(@consumer, "fixtures/hex_facade"), Path.expand("../sub/native", @root)] do
         file(Path.join(workspace, "Cargo.lock"))
         command("rustup", ["run", toolchain, "cargo", "metadata", "--format-version", "1", "--frozen"], workspace)
       end
@@ -94,7 +94,7 @@ defmodule ContractDoctor do
     if profile == "live" do
       inventory = Path.join(@consumer, "generated/inventory.json") |> file() |> File.read!() |> JSON.decode!()
       unless Enum.sort(Enum.map(inventory["libraries"], &{&1["module"], &1["mode"]})) ==
-               [{"Reference.Python", "full"}, {"Reference.Rust", "full"}],
+               [{"Reference.Hex", "full"}, {"Reference.Python", "full"}, {"Reference.Rust", "full"}],
         do: fail("generate the complete reference surface")
       if inventory["files"] == [], do: fail("empty generation")
       for entry <- inventory["files"] do
@@ -102,6 +102,8 @@ defmodule ContractDoctor do
         digest = :crypto.hash(:sha256, source) |> Base.encode16(case: :lower)
         unless digest == entry["sha256"], do: fail("generated file differs from inventory")
       end
+      file(Path.join(@consumer, "stage/reference_peer.py"))
+      file(Path.join(@consumer, if(windows, do: "stage/snakebridge-rust-observer.exe", else: "stage/snakebridge-rust-observer")))
       file(Path.join(@consumer, if(windows, do: "stage/reference_guest.exe", else: "stage/reference_guest")))
     end
   end

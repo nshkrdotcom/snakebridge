@@ -12,7 +12,9 @@ Create a local virtual environment from the Bridge root. On Windows use `py -3.1
     rustup toolchain install 1.98.0 --profile minimal --component rustfmt,clippy
     elixir scripts/doctor.exs tools
     .venv/bin/python -I -m pip install --only-binary=:all: -r core/snakebridge_channel/priv/python/snakebridge_channel/requirements.txt
-    cd native/rust
+    cd integration/contracts/fixtures/hex_facade
+    cargo fetch --locked
+    cd ../../../../native/rust
     cargo fetch --locked
     cd ../../../sub/native
     cargo fetch --locked
@@ -21,14 +23,16 @@ Create a local virtual environment from the Bridge root. On Windows use `py -3.1
     cd ../..
     elixir scripts/doctor.exs ready
 
-The first actual dependency resolution is deliberately pending. In native/rust run `cargo generate-lockfile` once. In integration/contracts run `mix deps.get` once. Review and commit those locks before using the locked commands. The direct Python requirements are exact candidate pins. Before release resolve the full wheel closure per OS and interpreter, record hashes and require pip --require-hashes. Do not invent a checksum or silently substitute an available wheel. The doctor checks installed direct versions, imports, pip consistency, frozen Cargo metadata and Mix dependency load paths. It does not establish reproducibility of unpinned transitive wheels, runtime readiness or coverage.
+The first actual dependency resolution is deliberately pending. In both native/rust and integration/contracts/fixtures/hex_facade run `cargo generate-lockfile` once. In integration/contracts run `mix deps.get` once. Review and commit those locks before using the locked commands. The direct Python requirements are exact candidate pins. Before release resolve the full wheel closure per OS and interpreter, record hashes and require pip --require-hashes. Do not invent a checksum or silently substitute an available wheel. The doctor checks installed direct versions, imports, pip consistency, frozen Cargo metadata and Mix dependency load paths. It does not establish reproducibility of unpinned transitive wheels, runtime readiness or coverage.
 
 ## Reference commands
 
     .venv/bin/python -I integration/contracts/fixtures/test_guest.py
     cd integration/contracts
-    mix snakebridge.bind libraries.json generated --full
     mix test --only consumer
+    ../../.venv/bin/python -I fixtures/acquire.py
+    mix snakebridge.bind libraries.json --full --plan
+    mix snakebridge.bind libraries.json generated --full --expect-plan REVIEW_ID
     mix docs
     cd ../..
     elixir scripts/doctor.exs live
@@ -36,16 +40,26 @@ The first actual dependency resolution is deliberately pending. In native/rust r
     mix test
     ../../.venv/bin/python -I fixtures/lifetime.py
 
-Run from a fresh consumer generation directory. It is intentionally immutable. Generate again in a clean checkout for release work. Use `mix test --only consumer` for the offline generation tests only. The complete command has no exclusions. For live tests the full generation must be compiled in both dev and test environments. mix docs compiles the dev consumer used by the separate lifetime VM.
+Stage the built snakebridge-rust-observer[.exe] under integration/contracts/stage before running acquire.py. This driver resolves frozen Cargo metadata and observes Python math in the selected interpreter. Replace REVIEW_ID with the reviewed plan ID. Run from a fresh consumer generation directory. It is intentionally immutable. Generate again in a clean checkout for release work. Use `mix test --only consumer` for the offline generation tests only. The complete command has no exclusions. For live tests the full generation must be compiled in both dev and test environments. mix docs compiles the dev consumer used by the separate lifetime VM.
 
-B1 compiles real generated Elixir and Rust and checks visible docs. The Python test invokes Guest directly. B2–B4 require authenticated Sub bootstrap and a Rust host staged as integration/contracts/stage/reference_guest[.exe] with the full generated interface. These are pending. A deferred result or missing binary blocks the gate. The lifetime driver observes Linux root exit via pidfd and Windows root plus descendant exit via retained process handles. It requires Python pidfd support on Linux. A supervisor exit alone cannot satisfy this gate.
+## The Lite gate
+
+The offline consumer can start from recorded inputs before managed guests exist. The live reference build must implement the following fixture contracts. There is no automatic staging command yet.
+
+- Generate Reference.Python, Reference.Rust and Reference.Hex. The separate concrete hex facade exercises a real Cargo dependency without adding that dependency to the SDK. The recorded Summary schema is a target for owned records, options and typed errors. An unsupported export blocks this build. Python uses the existing protobuf wheel.
+- Build the reference guest and probe entry points described in [wire fixtures](../integration/contracts/fixtures/wire.md). The normal serving loops must expose the actual channel label. Stage outside Cargo target. Keep probes out of shipped applications.
+- Run the whole consumer and external drivers on both native operating systems. The four routes in fixtures/routes.exs are mandatory on each. Keep the same reviewed SDK across routes. Save the OS, locks, release identity, failing seed, minimized commands and observed route with each result.
+
+StreamData 1.4.0 is test-only. The live property reuses four guests for 100 short histories. Reproduce a failure with the printed seed. The per-route cases use barriers to establish contention, deadlines and loss after a recorded effect. Wire-specific destructive faults run once per common adapter on each OS.
+
+B1 compiles real generated Elixir and Rust and checks visible docs. The Python test invokes Guest directly. B2–B4 require authenticated Sub bootstrap and a Rust host staged as integration/contracts/stage/reference_guest[.exe] with the full generated interface. These are pending. A deferred result or missing binary blocks the gate. The lifetime driver covers normal stop, supervisor death and abrupt VM halt. It observes Linux root exit via pidfd and Windows root plus descendant exit via retained process handles. It requires Python pidfd support on Linux. A supervisor exit alone cannot satisfy this gate.
 
 For B5 package the actual release and run a clean consumer outside the checkout, with no sibling paths or local interpreter imports. Archive lock digests, tool versions, ExUnit seed and result including omissions. A source-only pass never certifies the packaged release.
 
 The attached gate (`mix test --only attached`) needs the generated consumer
 and a working local venv. It starts an independent Python service as a test
 peer on an ephemeral loopback listener and proves both denial and success.
-Its test-only Port does not exercise Sub. For B5 copy fixtures/staged.exs
+Its test-only Port does not exercise Sub. For B5 copy fixtures/staged.exs and fixtures/routes.exs
 to the isolated candidate consumer and run
 `mix run --no-compile staged.exs VENV_PYTHON RUST_HOST MODULE_DIRECTORY DOC_DIRECTORY`
 with relative paths to staged artifacts. Remove access to sibling checkouts.

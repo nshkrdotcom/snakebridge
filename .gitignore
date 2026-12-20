@@ -16,3 +16,4 @@ verification-runs/
 /integration/contracts/generated/
 /integration/contracts/stage/
 /native/rust/target/
+/integration/contracts/fixtures/hex_facade/target/

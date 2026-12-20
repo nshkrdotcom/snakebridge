@@ -1,0 +1,3 @@
+{"schema":"snakebridge.rust.observation/1","functions":{
+  "hex_facade::decode":{"args":["String"],"result":"Result<Summary,String>","doc":"Decode owned bytes and locate the first zero."}
+},"records":{"Summary":{"bytes":"Vec<u8>","offsets":"Vec<i64>","first_zero":"Option<i64>"}}}

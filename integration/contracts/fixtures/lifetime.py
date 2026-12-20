@@ -41,8 +41,8 @@ def witness(pid):
 
 
 class Lifetime(unittest.TestCase):
-    def exercise(self, action):
-        cmd = [shutil.which("mix"), "run", "--no-compile", "fixtures/lifetime.exs", sys.executable]
+    def exercise(self, route, action):
+        cmd = [shutil.which("mix"), "run", "--no-compile", "fixtures/lifetime.exs", route]
         with subprocess.Popen(cmd, cwd=Path(__file__).resolve().parents[1], text=True,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             messages = queue.Queue()
@@ -64,14 +64,14 @@ class Lifetime(unittest.TestCase):
                     self.assertFalse(any(wait(0) for wait in gone))
                     proc.stdin.write(action + "\n")
                     proc.stdin.flush()
-                    if action == "stop":
+                    if action != "halt":
                         self.assertEqual(messages.get(timeout=10), "STOPPED")
                     else:
                         self.assertEqual(proc.wait(timeout=10), 71)
                     deadline = time.monotonic() + 10
                     for wait in gone:
                         self.assertTrue(wait(max(0, deadline - time.monotonic())))
-                    if action == "stop":
+                    if action != "halt":
                         self.assertIsNone(proc.poll())
             finally:
                 proc.stdin.close()
@@ -81,11 +81,11 @@ class Lifetime(unittest.TestCase):
                     proc.kill()
                     proc.wait(timeout=5)
 
-    def test_stop(self):
-        self.exercise("stop")
-
-    def test_vm_halt(self):
-        self.exercise("halt")
+    def test_custody(self):
+        for route in ("rust-socket", "rust-stdio", "python-grpc", "python-stdio"):
+            for action in ("stop", "owner", "halt"):
+                with self.subTest(route=route, action=action):
+                    self.exercise(route, action)
 
 
 if __name__ == "__main__":

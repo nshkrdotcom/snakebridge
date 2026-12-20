@@ -9,45 +9,21 @@ defmodule SnakeBridge.Runtime do
   allocated here at the calling edge, outside the pure Snakepit execution core.
   """
   alias SnakeBridge.{Context, Python}
-  alias Snakepit.Core.{Contract, Error, Executor, Handle, Operation, Outcome, Request, Requirements, Scope, Target, Trace, Value}
+  alias Snakepit.Core.{Contract, Error, Executor, Handle, Operation, Outcome, Request, Scope, Target, Trace, Value}
   alias Snakepit.Core.Value.Extension
 
-  def invoke(%Context{} = context, %{abi: "snakebridge.rust/1"} = descriptor, args, kwargs) do
-    case SnakeBridge.Rust.lower(context, descriptor, args, kwargs) do
-      {:ok, configured, operation} ->
-        submit(configured, {:ok, operation})
-        |> SnakeBridge.Rust.check_result(descriptor.result)
-      {:error, error} -> rejection(context, error, "snakebridge.rust/1")
+  def invoke(%Context{} = context, %{abi: abi} = descriptor, args, kwargs) do
+    case Map.fetch(context.frontends, abi) do
+      {:ok, adapter} ->
+        case adapter.lower(context, descriptor, args, kwargs) do
+          {:ok, configured, operation} ->
+            submit(configured, {:ok, operation}) |> adapter.check_result(descriptor)
+          {:error, error} -> rejection(context, error)
+        end
+      :error -> rejection(context, Error.new(:unsupported_binding_abi))
     end
   end
-  def invoke(context, %{abi: "snakebridge.rust/1"}, _, _),
-    do: rejection(context, Error.new(:invalid_context), "snakebridge.rust/1")
-
-  def invoke(context, descriptor, args, kwargs) do
-    if is_map(descriptor) and Map.get(descriptor, :abi) == 2 do
-      with {:ok, configured} <- contract_context(context, descriptor) do
-        submit(configured, Python.lower(descriptor, args, kwargs))
-      else
-        {:error, error} -> rejection(context, error)
-      end
-    else
-      rejection(context, Error.new(:unsupported_binding_abi))
-    end
-  end
-
-  # Generated descriptors bind one operation and callable interface. Host
-  # deployment evidence and permission remain the executor's dispatch check.
-  defp contract_context(%Context{} = context, %{operation_id: op, interface_id: interface}) do
-    with {:ok, requirements} <- Requirements.with_contract(context.requirements, op, interface) do
-      {:ok, %{context | requirements: requirements}}
-    end
-  end
-  defp contract_context(%Context{} = context, descriptor) do
-    if Map.has_key?(descriptor, :operation_id) or Map.has_key?(descriptor, :interface_id),
-      do: {:error, Error.new(:invalid_python_operation)},
-      else: {:ok, context}
-  end
-  defp contract_context(_, _), do: {:error, Error.new(:invalid_context)}
+  def invoke(context, _, _, _), do: rejection(context, Error.new(:invalid_context))
 
   def next(context, handle), do: submit(context, Python.cursor_operation(:next, handle))
   def close_cursor(%Context{} = context, handle), do: submit(%{context | requirements: nil}, Python.cursor_operation(:close_cursor, handle))
@@ -149,7 +125,7 @@ defmodule SnakeBridge.Runtime do
 
   defp scope_result(request, target, owner_id, {:ok, %Scope{} = scope}) do
     target_matches = case target.selector do
-      {:worker, worker_id} -> scope.authority_id == target.authority_id and scope.worker_id == worker_id
+      {:worker, worker_id} -> scope.authority_id == target.authority_id and scope.domain_id == worker_id
       _ -> true
     end
     if Scope.validate(scope) == :ok and scope.owner_id == owner_id and target_matches,

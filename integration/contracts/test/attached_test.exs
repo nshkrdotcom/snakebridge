@@ -21,11 +21,11 @@ defmodule Reference.AttachedTest do
     endpoint = String.trim(line)
     assert endpoint =~ ~r/^127\.0\.0\.1:[0-9]+$/
     admit = fn request, authority ->
-      contract = request.requirements.contract
-      interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+      contract = request.operation.ref
+      interfaces = if contract, do: [contract], else: []
       {:ok,
        %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "attached", isolation: :external, interfaces: interfaces},
-       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "attached", contract: contract}}
+       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "attached", request: request}}
     end
     connect = fn token ->
       Lite.connect(host, :python, id: "attached", custody: :attached, admission_policy: admit,

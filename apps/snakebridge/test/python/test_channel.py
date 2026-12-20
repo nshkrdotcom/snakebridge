@@ -48,7 +48,7 @@ class WireTests(unittest.TestCase):
 
     def test_request_and_outcome_preserve_trace_and_scope(self):
         request = {"request_id": "r", "attempt_id": "a", "budget_ms": 100,
-            "operation": {"namespace": "test", "name": "echo", "payload": {"hello": Bytes(b"a")}},
+            "operation": {"namespace": "test", "name": "echo", "ref": None, "payload": {"hello": Bytes(b"a")}},
             "trace": {"trace_id": "t", "span_id": "s", "parent_span_id": None, "metadata": {"key": "v"}},
             "scope": None}
         self.assertEqual(request, wire.decode_request(wire.encode_request(request)))
@@ -58,13 +58,13 @@ class WireTests(unittest.TestCase):
 
     def test_actual_complete_frame_encoder_precedes_guest_handle_commit(self):
         guest = Guest("w", "i")
-        scope = dict(authority_id="a", authority_epoch="e", worker_id="w", incarnation_id="i",
+        scope = dict(authority_id="a", authority_epoch="e", domain_id="w", domain_epoch="i",
                      id="s", owner_id="owner", generation=0, pool=None)
         guest.open_scope(scope)
         request = dict(request_id="r", attempt_id="a", budget_ms=1000, scope=scope,
             trace=dict(trace_id="t", span_id="s", parent_span_id=None, metadata={}),
             operation=dict(namespace="snakebridge.python/2", name="call",
-                payload=dict(module="builtins", path=["eval"],
+                ref=None, payload=dict(module="builtins", path=["eval"],
                              args=["[object() for _ in range(30)]"], kwargs={})))
         encoded = []
         def finalize(outcome):

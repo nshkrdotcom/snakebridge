@@ -1,7 +1,13 @@
 // Shared by generated Rust modules. No sockets, BEAM terms or OS handles.
 pub enum Value { Text(String), Bool(bool), Int(i64) }
 
-pub type Dispatch = fn(&str, &str, &str, Vec<Value>) -> Result<Value, &'static str>;
+pub enum DispatchOutcome {
+    Rejected(&'static str),
+    Completed(Result<Value, &'static str>),
+    // The host/transport owns inference after possible dispatch or lost settlement.
+    Unknown(&'static str),
+}
+pub type Dispatch = fn(&str, &str, &str, Vec<Value>) -> DispatchOutcome;
 
 pub struct Correlation<'a> {
     pub trace_id: &'a str,
@@ -30,13 +36,13 @@ pub struct Export {
 // The binding owns byte limits, authentication, remaining time and settlement.
 // Return the same IDs even for a rejected interface. No transport retry here.
 pub fn invoke<'a>(exports: &[Export], call: Call<'a>)
-    -> (Correlation<'a>, Result<Value, &'static str>) {
+    -> (Correlation<'a>, DispatchOutcome) {
     let result = if call.budget_ms == 0 {
-        Err("expired")
+        DispatchOutcome::Rejected("expired")
     } else if let Some(export) = exports.iter().find(|x| x.operation == call.operation && x.interface == call.interface) {
         (export.dispatch)(call.abi, call.interface, call.operation, call.args)
     } else {
-        Err("unknown_interface")
+        DispatchOutcome::Rejected("unknown_interface")
     };
     (call.correlation, result)
 }

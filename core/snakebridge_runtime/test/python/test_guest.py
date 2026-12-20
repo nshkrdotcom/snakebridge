@@ -46,7 +46,7 @@ class GuestTests(unittest.TestCase):
         self.guest = Guest("worker-1", "incarnation-1", capacity=4)
         self.scope = {
             "authority_id": "authority-1", "authority_epoch": "epoch-1",
-            "worker_id": "worker-1", "incarnation_id": "incarnation-1",
+            "domain_id": "worker-1", "domain_epoch": "incarnation-1",
             "id": "scope-1", "owner_id": "owner-1", "generation": 0, "pool": None,
         }
         self.guest.open_scope(self.scope)
@@ -55,7 +55,7 @@ class GuestTests(unittest.TestCase):
         payload = {"module": __name__, "path": ["Fixture", name],
                    "args": args or [], "kwargs": kwargs or {}}
         payload.update(descriptor)
-        return {"namespace": "snakebridge.python/2", "name": "call", "payload": payload}
+        return {"namespace": "snakebridge.python/2", "name": "call", "ref": None, "payload": payload}
 
     def invoke(self, operation, scope=None):
         return self.guest.invoke(scope or self.scope, operation)
@@ -72,9 +72,9 @@ class GuestTests(unittest.TestCase):
         handle = self.invoke(self.operation("new_object"))
         self.assertIsInstance(handle, Handle)
         operation = {"namespace": "snakebridge.python/2", "name": "method",
-                     "payload": {"receiver": handle, "path": ["add"], "args": [4], "kwargs": {}}}
+                     "ref": None, "payload": {"receiver": handle, "path": ["add"], "args": [4], "kwargs": {}}}
         self.assertEqual(self.invoke(operation), 5)
-        stale = dataclasses.replace(handle, incarnation_id="incarnation-old")
+        stale = dataclasses.replace(handle, domain_epoch="incarnation-old")
         operation["payload"]["receiver"] = stale
         with self.assertRaisesRegex(GuestError, "stale_handle"):
             self.invoke(operation)
@@ -154,7 +154,7 @@ class GuestTests(unittest.TestCase):
             "trace": {"trace_id": "opening-trace", "span_id": "opening-span",
                       "parent_span_id": None, "metadata": {"correlation_id": "scope-origin"}},
             "operation": {"namespace": "snakepit.resource", "name": "close_scope",
-                          "payload": {"scope": self.scope, "reason": "owner_down"}},
+                          "ref": None, "payload": {"scope": self.scope, "reason": "owner_down"}},
         }
         outcome = self.guest.execute(request)
         self.assertEqual(outcome["status"], "completed")
@@ -204,14 +204,14 @@ class GuestTests(unittest.TestCase):
         self.assertEqual(self.guest.resource_count, 0)
         ref = self.invoke(self.operation("echo", [5], result_policy={"mode": "ref"}))
         self.assertIsInstance(ref, Handle)
-        op = {"namespace": "snakebridge.python/2", "name": "materialize", "payload": {
+        op = {"namespace": "snakebridge.python/2", "name": "materialize", "ref": None, "payload": {
             "receiver": ref, "args": [], "kwargs": {}, "result_policy": {"mode": "strict_copy"}}}
         self.assertEqual(self.invoke(op), [5, Extension("python", "dict", [])])
         self.assertEqual(self.guest.resource_count, 1)
 
     def test_cursor_value_failure_invalidates_instead_of_skipping(self):
         cursor = self.guest.encode(self.scope, iter(["x" * 1_048_577, 42]))
-        op = {"namespace": "snakebridge.python/2", "name": "next", "payload": {"receiver": cursor, "args": [], "kwargs": {}}}
+        op = {"namespace": "snakebridge.python/2", "name": "next", "ref": None, "payload": {"receiver": cursor, "args": [], "kwargs": {}}}
         outcome = self.guest.execute(self.request(op, self.scope))
         self.assertEqual(outcome["error"]["code"], "cursor_item_encoding_failed")
         self.assertTrue(outcome["error"]["details"]["advanced"])
@@ -221,7 +221,7 @@ class GuestTests(unittest.TestCase):
 
     def test_cursor_frame_failure_invalidates_before_publication(self):
         cursor = self.guest.encode(self.scope, iter([1, 2]))
-        op = {"namespace": "snakebridge.python/2", "name": "next", "payload": {"receiver": cursor, "args": [], "kwargs": {}}}
+        op = {"namespace": "snakebridge.python/2", "name": "next", "ref": None, "payload": {"receiver": cursor, "args": [], "kwargs": {}}}
         def finalize(outcome):
             if outcome["error"] is None:
                 raise ValueError("response frame too large")
@@ -245,9 +245,9 @@ class GuestTests(unittest.TestCase):
         reflected = guest.execute(self.request(self.operation("new_object")))
         self.assertEqual(reflected["status"], "rejected")
         self.assertEqual(reflected["error"]["code"], "capability_unsupported")
-        scope_open = guest.execute(self.request({"namespace": "snakepit.resource", "name": "open_scope", "payload": {"scope": self.scope}}))
+        scope_open = guest.execute(self.request({"namespace": "snakepit.resource", "name": "open_scope", "ref": None, "payload": {"scope": self.scope}}))
         self.assertEqual(scope_open["status"], "rejected")
-        reply = guest.execute(self.request({"namespace": "app.echo/1", "name": "echo", "payload": {"hello": 1}}))
+        reply = guest.execute(self.request({"namespace": "app.echo/1", "name": "echo", "ref": None, "payload": {"hello": 1}}))
         self.assertEqual(reply["value"], Extension("python", "dict", [["hello", 1]]))
         self.assertEqual(guest.resource_count, 0)
         self.assertNotIn("snakebridge.python/2", guest.capabilities["operations"])

@@ -16,6 +16,24 @@ defmodule SnakeBridge.Lite do
     end
   end
 
+  @doc "A trusted profile adapter may supply deployment options; never derive a module from a library name."
+  def connect_profile(supervisor, profile, opts) when is_atom(profile) and is_list(opts) do
+    with true <- Code.ensure_loaded?(profile) and function_exported?(profile, :deployment, 1),
+         {:ok, deployment, context_opts} <- profile.deployment(opts),
+         true <- Keyword.keyword?(context_opts) and not Keyword.has_key?(context_opts, :executor) and
+                   not Keyword.has_key?(context_opts, :executor_options),
+         {:ok, client} <- Snakepit.Lite.connect(supervisor, deployment) do
+      controls = [executor: client.executor, executor_options: client.executor_options]
+      case Context.new(client.target, controls ++ context_opts) do
+        {:ok, ctx} -> {:ok, %__MODULE__{client: client, context: ctx}}
+        error -> Snakepit.Lite.stop(client); error
+      end
+    else
+      false -> {:error, Error.new(:unsupported_language)}
+      error -> error
+    end
+  end
+
   def connect(supervisor, language, opts) when language in [:python, :rust] and is_list(opts) do
     with true <- Keyword.keyword?(opts) and length(opts) == length(Keyword.keys(opts) |> Enum.uniq()),
          {context_opts, deployment} <- Keyword.pop(opts, :context, []),

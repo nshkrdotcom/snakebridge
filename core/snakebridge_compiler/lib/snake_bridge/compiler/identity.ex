@@ -1,24 +1,19 @@
 defmodule SnakeBridge.Compiler.Identity do
   @moduledoc """
-  An operation names one foreign route. Its interface describes the callable
-  semantics. Neither identity depends on Elixir spelling or the set of siblings.
-  Guests consume opaque IDs emitted here and never reconstruct ETF.
+  Library origin, upstream item and explicit projection name an operation.
+  Only its boundary semantics and language ABI identify an interface. Public
+  spelling, documentation, export set, artifact and deployment remain separate.
+  Unresolved origins are local development identities; not publication identities.
   """
-  def python(symbol) do
-    shapes = case symbol.signatures do
-      :unknown -> :bounded_dynamic
-      variants -> Enum.map(variants, &Map.take(&1, [:parameters, :returns]))
-    end
-    pair(:python, symbol.identity, symbol.kind, "snakebridge.python/2",
-         {shapes, symbol.resource, symbol.effects, symbol.activity})
+  def origin(language, supplied, fallback) do
+    if is_binary(supplied) and byte_size(supplied) in 1..512 and String.valid?(supplied),
+      do: %{status: :declared, family: supplied},
+      else: %{status: :unresolved, family: Atom.to_string(language) <> ":" <> fallback}
   end
 
-  def rust(row), do: pair(:rust, row.path, :call, "snakebridge.rust/1",
-                           {:owned, row.args, row.result})
-
-  defp pair(language, route, kind, abi, shape) do
-    operation = digest({"snakebridge.operation/1", language, route, kind})
-    interface = digest({"snakebridge.interface/1", operation, abi, shape, :unary, :no_rollback, :outcome})
+  def operation(ir) do
+    operation = digest({"snakebridge.operation/2", ir.language, ir.origin, ir.item, ir.projection, ir.kind})
+    interface = digest({"snakebridge.interface/2", operation, ir.abi, ir.semantic})
     %{operation_id: operation, interface_id: interface}
   end
 

@@ -59,7 +59,7 @@ def assemble(destination, schema):
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copyfile(ROOT/"python/pyproject.toml", destination/"pyproject.toml")
     shutil.copyfile(ROOT/"LICENSE", destination/"LICENSE")
-    metadata = {"protocol": 1, "body_contract": "snakepit.body/2", "runtime_abi": "snakebridge.abi/2",
+    metadata = {"protocol": 1, "body_contract": "snakepit.body/3", "runtime_abi": "snakebridge.abi/2",
                 "descriptor_sha256": descriptor, "schema_sha256": hashlib.sha256(raw).hexdigest(),
                 "bindings_sha256": hashlib.sha256((PACKAGES[1]/"protocol_pb2.py").read_bytes()).hexdigest(),
                 "grpc_bindings_sha256": hashlib.sha256((PACKAGES[1]/"protocol_pb2_grpc.py").read_bytes()).hexdigest()}

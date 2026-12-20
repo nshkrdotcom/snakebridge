@@ -18,7 +18,7 @@ In the trusted build step, decode the JSON and select a public Elixir name.
 
 Stage build.elixir in the consumer's generated source tree and build.guest in a dedicated Rust module with the selected Cargo dependency. The build owner checks module/path collisions and pins target, crate identity, lockfile and features. The generated fn pointer makes Rust check the declared signature. The observer sees explicit free functions in one module. The optional recorded Cargo graph selects one library. Macro expansion, cfg evaluation, traits, borrows, generics and automatic staging remain deferred. A trusted build can also supply the observation directly.
 
-The binding authenticates the release and advertises the Rust operation namespace. Peer capability advertisements confer no execution permission; the host `admission_policy` supplies trusted `Snakepit.Core.Admission.Evidence` (mapping approved `operation_id => interface_id` pairs from `build.interfaces`) and a `Grant` for the current authority and deployment.
+The binding authenticates the release and advertises the Rust operation namespace. Peer capability advertisements confer no execution permission; the host `admission_policy` supplies trusted `Snakepit.Core.Admission.Evidence` (list of approved operation/interface pairs from `build.interfaces`) and a `Grant` for the current authority and deployment.
 
     %{"capability_schema" => "snakepit.capabilities/1",
       "operations" => %{"snakebridge.rust/1" => true}}
@@ -111,3 +111,5 @@ inventory instead of package and source to read recorded JSON, including
 on Windows where the current isolated Python observer cannot run. Live
 observation executes trusted build tools. It never installs dependencies.
 System.cmd here is a build-time launcher only. Runtime custody belongs to Sub.
+
+See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.

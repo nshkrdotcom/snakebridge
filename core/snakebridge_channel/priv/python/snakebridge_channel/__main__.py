@@ -28,7 +28,7 @@ def verify_installed():
     if len(data) > 4096:
         raise ValueError("invalid schema identity")
     identity = json.loads(data)
-    if identity.get("protocol") != 1 or identity.get("body_contract") != "snakepit.body/2" or identity.get("runtime_abi") != "snakebridge.abi/2":
+    if identity.get("protocol") != 1 or identity.get("body_contract") != "snakepit.body/3" or identity.get("runtime_abi") != "snakebridge.abi/2":
         raise ValueError("guest distribution contract mismatch")
     for name, key in (("protocol_pb2.py", "bindings_sha256"), ("protocol_pb2_grpc.py", "grpc_bindings_sha256")):
         if hashlib.sha256(paths["snakebridge_channel/" + name].read_bytes()).hexdigest() != identity.get(key):

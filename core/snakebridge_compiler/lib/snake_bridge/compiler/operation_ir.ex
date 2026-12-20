@@ -1,0 +1,62 @@
+defmodule SnakeBridge.Compiler.OperationIR do
+  @moduledoc """
+  Canonical boundary semantics. Built once from reviewed frontend evidence.
+  Native lowering records and public wrapper spelling accompany, but do not
+  redefine, the semantic contract. This is not a shared source-language AST.
+  The initial representable subset remains Python bounded dynamic and owned
+  Rust scalar calls. Records, resources, transfers and other activities require
+  separately reviewed lowering and qualification; shape declarations are not support.
+  """
+  alias SnakeBridge.Compiler.Identity
+  @enforce_keys [:language, :origin, :item, :projection, :abi, :kind, :semantic, :lowering]
+  defstruct @enforce_keys
+
+  def python(symbol, origin) do
+    shapes = case symbol.signatures do
+      :unknown -> :bounded_dynamic
+      variants -> Enum.map(variants, fn sig ->
+        parameters = case sig.parameters do
+          :unknown -> :unknown
+          params -> Enum.map(params, &Map.take(&1, [:name, :kind, :type, :default]))
+        end
+        {parameters, sig.returns}
+      end) |> Enum.sort()
+    end
+    receiver = symbol.kind in [:method, :attr, :set_attr]
+    %__MODULE__{language: :python, origin: Identity.origin(:python, origin, hd(symbol.identity)),
+      item: symbol.identity, projection: "direct", abi: "snakebridge.python/2", kind: symbol.kind,
+      semantic: %{signatures: shapes, receiver: receiver, resources: symbol.resource,
+        effects: symbol.effects, activity: symbol.activity, values: :bounded_dynamic,
+        settlement: :snakepit_outcome, cancellation: :no_rollback},
+      lowering: %{module: hd(symbol.identity), path: if(receiver, do: [List.last(symbol.identity)], else: tl(symbol.identity)), receiver: receiver}}
+  end
+
+  def rust(row, origin) do
+    [dependency_alias | item] = String.split(row.path, "::")
+    %__MODULE__{language: :rust, origin: Identity.origin(:rust, origin, dependency_alias),
+      item: item, projection: "direct", abi: "snakebridge.rust/1", kind: :call,
+      semantic: %{parameters: Enum.map(row.args, &%{type: rust_type(&1), ownership: :owned}),
+        result: rust_type(row.result), effects: :unknown, activity: :unary,
+        resources: :none, settlement: :snakepit_outcome, cancellation: :no_rollback},
+      lowering: %{path: row.path, args: row.args, result: row.result}}
+  end
+
+  defp rust_type("String"), do: %{kind: :text, encoding: :utf8}
+  defp rust_type("bool"), do: %{kind: :boolean}
+  defp rust_type("i64"), do: %{kind: :integer, signed: true, bits: 64}
+
+  @doc "Public, JSON-safe view of the canonical planned semantics."
+  def review(%__MODULE__{} = ir) do
+    Map.merge(identity(ir), %{kind: to_string(ir.kind), lowering: ir.abi,
+      semantic: public_data(ir.semantic)})
+  end
+  defp public_data(value) when is_tuple(value), do: value |> Tuple.to_list() |> public_data()
+  defp public_data(value) when is_list(value), do: Enum.map(value, &public_data/1)
+  defp public_data(%_{} = value), do: value |> Map.from_struct() |> public_data()
+  defp public_data(value) when is_map(value), do: Map.new(value, fn {k, v} -> {to_string(k), public_data(v)} end)
+  defp public_data(value) when is_atom(value) and value not in [nil, true, false], do: to_string(value)
+  defp public_data(value), do: value
+
+  @doc "Only this semantic projection participates in interface identity."
+  def identity(%__MODULE__{} = ir), do: Identity.operation(ir)
+end

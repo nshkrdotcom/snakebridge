@@ -32,3 +32,5 @@ A gRPC connection can recover while the guest's old operation remains unresolved
 Only the application can decide whether a new attempt is safe after unknown execution. Side-effect deduplication must live at the actual effect boundary if exactly-once behavior is required. Durable jobs, persisted results, resource migration and cluster failover are outside this synchronous invocation contract.
 
 Sources: `0210_distributed_architecture_reset.md`; `0220_mix_composition_and_rebuild_spec.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/04-runtime-lifecycle.md`; `snake20261128.zip::snake/historical_designs/06_alternative_runtimes_and_distribution/snakepit_refactor_nexus/0007_state_consensus_isolation.md`.
+
+See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.

@@ -39,3 +39,5 @@ Local, remote, or separately managed container guests use the same authenticated
 ## Configuration
 
 Use explicit options and `SnakeBridge.Env.Spec`/`Resolution`, not global project OS variables. [Configuration](configuration.md) defines the selected policy. [Verification](verification.md) distinguishes actual Python results, tested staging and unrun native steps.
+
+See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.

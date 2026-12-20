@@ -21,14 +21,14 @@ defmodule SnakeBridge.Compiler do
   output; it does not depend on or load that API. Python evaluates omitted
   defaults at call time. Recorded defaults only document that distinction.
   """
-  alias SnakeBridge.Compiler.{Artifact, Identity, Observation, Plan, Symbol}
+  alias SnakeBridge.Compiler.{Artifact, Identity, Observation, OperationIR, Plan, Symbol}
 
   @reserved ~w(after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__ __snakebridge_abi__ __snakebridge_generation__)
 
   defdelegate normalize(observations), to: Observation
   defdelegate environment(observations), to: Observation
 
-  def semantic_id, do: "snakebridge.compiler/2"
+  def semantic_id, do: "snakebridge.compiler/3"
   def runtime_abi, do: "snakebridge.abi/2"
   def plan(symbols, selections, opts \\ [])
   def plan(symbols, selections, opts) when is_list(symbols) and is_list(selections) and is_list(opts) do
@@ -47,11 +47,12 @@ defmodule SnakeBridge.Compiler do
   def plan(_, _, _), do: {:error, :invalid_selection}
 
   defp validate_options(opts) do
-    keys = [:namespace, :reserved_modules, :missing_policy, :stub_only_policy, :input_identity]
+    keys = [:namespace, :reserved_modules, :missing_policy, :stub_only_policy, :input_identity, :library_origin]
     if Keyword.keyword?(opts) and match?({:ok, _}, Keyword.validate(opts, keys)) and
          Keyword.get(opts, :missing_policy, :strict) in [:strict, :omit] and
          Keyword.get(opts, :stub_only_policy, :strict) in [:strict, :allow_unverified] and
          (is_nil(opts[:namespace]) or module?(opts[:namespace])) and
+         (is_nil(opts[:library_origin]) or Observation.identifier?(opts[:library_origin])) and
          (is_nil(opts[:input_identity]) or (is_binary(opts[:input_identity]) and byte_size(opts[:input_identity]) == 64)) and
          is_list(Keyword.get(opts, :reserved_modules, [])) and Enum.all?(Keyword.get(opts, :reserved_modules, []), &module?/1),
       do: :ok, else: {:error, :invalid_plan_options}
@@ -59,7 +60,7 @@ defmodule SnakeBridge.Compiler do
 
   defp selected_bindings(index, selections, opts) do
     with {:ok, bindings} <- Observation.collect(selections, fn selection ->
-      case binding(index, selection) do
+      case binding(index, selection, opts[:library_origin]) do
         {:ok, %{symbol: %{availability: :observed}} = selected} -> {:ok, selected}
         {:ok, %{symbol: %{availability: :stub_only}} = selected} ->
           if Keyword.get(opts, :stub_only_policy, :strict) == :allow_unverified,
@@ -82,7 +83,7 @@ defmodule SnakeBridge.Compiler do
     end), do: :ok, else: {:error, :namespace_conflict}
   end
 
-  def plan_encoding, do: "snakebridge.plan.etf/1"
+  def plan_encoding, do: "snakebridge.plan.etf/2"
   def canonical_options(opts) do
     opts
     |> Keyword.put_new(:missing_policy, :strict)
@@ -92,7 +93,7 @@ defmodule SnakeBridge.Compiler do
   end
   def plan_digest(%Plan{} = plan), do: digest(:erlang.term_to_binary({plan_encoding(), plan.bindings, plan.options}, [:deterministic]))
   def interfaces(%Plan{bindings: bindings}) do
-    Map.new(bindings, &{&1.descriptor.operation_id, &1.descriptor.interface_id})
+    bindings |> Enum.map(&%{"operation_id" => &1.descriptor.operation_id, "interface_id" => &1.descriptor.interface_id}) |> Enum.uniq() |> Enum.sort()
   end
   def interface_digest(%Plan{} = plan), do: Identity.digest(interfaces(plan))
   def generation_id(%Plan{} = plan), do: generation_id_from_digest(plan_digest(plan))
@@ -132,14 +133,25 @@ defmodule SnakeBridge.Compiler do
     end)
   end
 
-  defp binding(index, %{module: module, name: name, identity: identity}) do
+  defp binding(index, %{module: module, name: name, identity: identity}, origin) do
     with true <- module?(module) and name?(name),
          {:ok, symbol} <- Map.fetch(index, identity),
          :ok <- available_shape(symbol) do
-      [python_module | path] = identity
-      receiver? = symbol.kind in [:method, :attr, :set_attr]
-      path = if receiver?, do: [List.last(path)], else: path
-      descriptor = Map.merge(Identity.python(symbol), %{abi: 2, kind: symbol.kind, module: python_module, path: path})
+      project_python(symbol, module, name, origin)
+    else
+      false -> {:error, :invalid_selection}
+      :error -> {:error, {:missing_observation, identity}}
+      {:error, _} = error -> error
+    end
+  end
+  defp binding(_, _, _), do: {:error, :invalid_selection}
+
+  @doc "Lower one recorded candidate once. No selection or observation during emission."
+  def project_python(%Symbol{} = symbol, module, name, origin) do
+    if module?(module) and name?(name) and available_shape(symbol) == :ok do
+      ir = OperationIR.python(symbol, origin)
+      receiver? = ir.lowering.receiver
+      descriptor = Map.merge(OperationIR.identity(ir), %{abi: 2, kind: ir.kind, module: ir.lowering.module, path: ir.lowering.path})
       fixed = fixed_args(symbol)
       arity = cond do
         is_list(fixed) -> length(fixed) + 1
@@ -147,14 +159,19 @@ defmodule SnakeBridge.Compiler do
         true -> 3
       end
       {:ok, %{module: module, name: name, arity: arity, fixed: fixed,
-              receiver?: receiver?, descriptor: descriptor, symbol: symbol}}
+              receiver?: receiver?, descriptor: descriptor, symbol: symbol, ir: ir}}
     else
-      false -> {:error, :invalid_selection}
-      :error -> {:error, {:missing_observation, identity}}
-      {:error, _} = error -> error
+      {:error, :invalid_selection}
     end
   end
-  defp binding(_, _), do: {:error, :invalid_selection}
+
+  @doc "Construct the emitter input from already lowered, selected bindings."
+  def planned_python(bindings, opts) do
+    with :ok <- validate_options(opts),
+         :ok <- namespace_ownership(bindings, opts), :ok <- no_collisions(bindings) do
+      {:ok, %Plan{bindings: Enum.sort_by(bindings, &{&1.module, &1.name, &1.arity}), options: canonical_options(opts)}}
+    end
+  end
   # Only specialize one unambiguous, fully required positional shape.
   defp fixed_args(%{kind: :call, signatures: [%{parameters: params}]}) when is_list(params) do
     if length(params) <= 32 and Enum.all?(params, &(&1.kind in [:positional_only, :positional_or_keyword] and &1.default == :missing)),
@@ -163,6 +180,8 @@ defmodule SnakeBridge.Compiler do
   defp fixed_args(_), do: nil
 
   defp available_shape(%{kind: nil, identity: identity}), do: {:error, {:missing_observation, identity}}
+  defp available_shape(%{kind: kind}) when kind in [:method, :attr, :set_attr],
+    do: {:error, :contract_receiver_profile_deferred}
   defp available_shape(_), do: :ok
 
   def module?(value), do: is_binary(value) and byte_size(value) <= 512 and length(String.split(value, ".")) <= 32 and Regex.match?(~r/\A[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*\z/, value)

@@ -22,11 +22,11 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     server = start_supervised!(Server.guest(id, token) |> then(&{Server, &1}))
     ready = Server.ready(server)
     admit = fn request, authority ->
-      contract = request.requirements && request.requirements.contract
-      interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+      contract = request.operation.ref
+      interfaces = if contract, do: [contract], else: []
       {:ok,
        %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "fixture", isolation: :external, interfaces: interfaces},
-       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "fixture", contract: contract}}
+       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "fixture", request: request}}
     end
 
     {server,
@@ -287,7 +287,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     )
 
     {:ok, new_scope} = Runtime.open_scope(ctx(target), "owner")
-    assert old_scope.incarnation_id != new_scope.incarnation_id
+    assert old_scope.domain_epoch != new_scope.domain_epoch
 
     assert %Outcome{status: :rejected, error: %{code: :stale_handle}} =
              Generated.add(ctx(target, new_scope), handle, [1], %{})

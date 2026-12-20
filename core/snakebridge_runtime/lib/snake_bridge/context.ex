@@ -10,15 +10,15 @@ defmodule SnakeBridge.Context do
   alias Snakepit.Core.{Error, Executor, Requirements, Scope, Target, Trace}
 
   @enforce_keys [:target, :executor, :budget_ms]
-  defstruct [:target, :executor, :budget_ms, :scope, :trace, :requirements, executor_options: [], result_policy: :copy]
+  defstruct [:target, :executor, :budget_ms, :scope, :trace, :requirements, executor_options: [], result_policy: :copy, frontends: %{2 => SnakeBridge.Python, "snakebridge.rust/1" => SnakeBridge.Rust}]
   @type t :: %__MODULE__{
           target: Target.t(), executor: module(), budget_ms: pos_integer(),
           scope: nil | Scope.t(), trace: nil | Trace.t(), requirements: Requirements.t() | nil,
-          executor_options: keyword(), result_policy: :copy | :strict_copy | :ref
+          executor_options: keyword(), result_policy: :copy | :strict_copy | :ref, frontends: map()
         }
 
   def new(%Target{} = target, opts) when is_list(opts) do
-    if Keyword.keyword?(opts) and Enum.uniq(Keyword.keys(opts)) == Keyword.keys(opts) and Enum.all?(Keyword.keys(opts), &(&1 in [:executor, :budget_ms, :scope, :trace, :requirements, :executor_options, :result_policy])) do
+    if Keyword.keyword?(opts) and Enum.uniq(Keyword.keys(opts)) == Keyword.keys(opts) and Enum.all?(Keyword.keys(opts), &(&1 in [:executor, :budget_ms, :scope, :trace, :requirements, :executor_options, :result_policy, :frontends])) do
       build(target, opts)
     else
       {:error, Error.new(:invalid_context, "Use explicit executor, budget_ms, scope and trace controls")}
@@ -35,8 +35,10 @@ defmodule SnakeBridge.Context do
     requirements = Keyword.get(opts, :requirements)
     executor_options = Keyword.get(opts, :executor_options, [])
     policy = Keyword.get(opts, :result_policy, :copy)
+    frontends = Keyword.get(opts, :frontends, SnakeBridge.Runtime.Frontend.builtins())
     with :ok <- Target.validate(target),
          :ok <- Requirements.validate(requirements),
+         true <- SnakeBridge.Runtime.Frontend.valid?(frontends),
          true <- Keyword.keyword?(executor_options) and Enum.uniq(Keyword.keys(executor_options)) == Keyword.keys(executor_options) and policy in [:copy, :strict_copy, :ref],
          :ok <- validate_executor(executor),
          :ok <- resource_support(executor, scope, policy),
@@ -44,7 +46,7 @@ defmodule SnakeBridge.Context do
          :ok <- validate_optional(scope, Scope),
          :ok <- validate_optional(trace, Trace),
          true <- scope_target?(scope, target) do
-      {:ok, %__MODULE__{target: target, executor: executor, budget_ms: budget, scope: scope, trace: trace, requirements: requirements, executor_options: executor_options, result_policy: policy}}
+      {:ok, %__MODULE__{target: target, executor: executor, budget_ms: budget, scope: scope, trace: trace, requirements: requirements, executor_options: executor_options, result_policy: policy, frontends: frontends}}
     else
       {:error, _} = error -> error
       _ -> {:error, Error.new(:invalid_context)}
@@ -54,7 +56,7 @@ defmodule SnakeBridge.Context do
   def with_scope(%__MODULE__{} = context, %Scope{} = scope) do
     new(context.target, executor: context.executor, budget_ms: context.budget_ms,
         scope: scope, trace: context.trace, requirements: context.requirements,
-        executor_options: context.executor_options, result_policy: context.result_policy)
+        executor_options: context.executor_options, result_policy: context.result_policy, frontends: context.frontends)
   end
 
   def with_result_policy(%__MODULE__{} = context, policy) when policy in [:copy, :strict_copy, :ref] do
@@ -63,14 +65,14 @@ defmodule SnakeBridge.Context do
   end
   def with_result_policy(_, _), do: {:error, Error.new(:invalid_result_policy)}
   def with_requirements(%__MODULE__{} = context, requirements) do
-    with :ok <- Requirements.validate(requirements), do: {:ok, %{context | requirements: requirements}}
+    with {:ok, combined} <- Requirements.combine(context.requirements, requirements), do: {:ok, %{context | requirements: combined}}
   end
 
   defp validate_optional(nil, _module), do: :ok
   defp validate_optional(value, module), do: module.validate(value)
   defp scope_target?(nil, _target), do: true
   defp scope_target?(scope, %Target{authority_id: authority, selector: {:worker, worker}}),
-    do: scope.authority_id == authority and scope.worker_id == worker
+    do: scope.authority_id == authority and scope.domain_id == worker
   # Pool/custom target authority owns selection; the scope belongs to the
   # chosen endpoint. Membership and routing remain the executor's decision.
   defp scope_target?(%Scope{}, %Target{}), do: true

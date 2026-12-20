@@ -4,6 +4,7 @@ defmodule SnakeBridge.Python do
   never occupy the kwargs map. Omission is an absent argument, not a sentinel
   inserted into the Python call. Live handles use the neutral core identity.
   """
+  @behaviour SnakeBridge.Runtime.Frontend
   alias Snakepit.Core.{Contract, Error, Handle, Operation, Value}
   alias Snakepit.Core.Value.{Bytes, Extension}
 
@@ -18,6 +19,13 @@ defmodule SnakeBridge.Python do
   def nonfinite(value) when value in [:nan, :infinity, :negative_infinity],
     do: %Extension{namespace: "python", name: "float", value: Atom.to_string(value)}
 
+  @impl true
+  def lower(context, descriptor, args, kwargs) do
+    with {:ok, operation} <- lower(descriptor, args, kwargs), do: {:ok, context, operation}
+  end
+  @impl true
+  def check_result(outcome, _descriptor), do: outcome
+
   def lower(%{kind: kind, path: path} = descriptor, args, kwargs)
       when is_list(args) do
     with true <- kind in @callable ++ @instance ++ [:get],
@@ -25,10 +33,10 @@ defmodule SnakeBridge.Python do
          {:ok, pairs} <- keyword_pairs(kwargs),
          true <- argument_shape?(kind, args, pairs),
          {:ok, subject} <- subject(kind, descriptor),
-         {:ok, contract} <- contract_payload(descriptor),
-         payload = subject |> Map.merge(contract) |> Map.merge(%{"path" => path, "args" => args, "kwargs" => dict(pairs)}),
+         {:ok, ref} <- operation_ref(descriptor),
+         payload = subject |> Map.merge(%{"path" => path, "args" => args, "kwargs" => dict(pairs)}),
          :ok <- Value.validate(payload) do
-      {:ok, %Operation{namespace: "snakebridge.python/2", name: Atom.to_string(kind), payload: payload}}
+      {:ok, %Operation{namespace: "snakebridge.python/2", name: Atom.to_string(kind), payload: payload, ref: ref}}
     else
       {:error, _} = error -> error
       _ -> {:error, Error.new(:invalid_python_operation)}
@@ -70,15 +78,15 @@ defmodule SnakeBridge.Python do
   end
   defp subject(_, _), do: {:error, Error.new(:invalid_python_target)}
 
-  defp contract_payload(%{operation_id: op, interface_id: interface}) do
+  defp operation_ref(%{operation_id: op, interface_id: interface}) do
     if Contract.id?(op) and Contract.id?(interface),
-      do: {:ok, %{"contract" => %{"operation_id" => op, "interface_id" => interface}}},
+      do: {:ok, Snakepit.Core.OperationRef.new(op, interface)},
       else: {:error, Error.new(:invalid_python_operation)}
   end
-  defp contract_payload(descriptor) do
+  defp operation_ref(descriptor) do
     if Map.has_key?(descriptor, :operation_id) or Map.has_key?(descriptor, :interface_id),
       do: {:error, Error.new(:invalid_python_operation)},
-      else: {:ok, %{}}
+      else: {:ok, nil}
   end
 
   defp path?(path) do

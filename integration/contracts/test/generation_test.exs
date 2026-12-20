@@ -84,7 +84,7 @@ defmodule Reference.GenerationTest do
     extra = put_in(rust.observation["functions"]["reference_guest::extra"], %{"args" => [], "result" => "bool", "doc" => ""})
     assert {:ok, [base]} = SnakeBridge.Compiler.Surface.generate([rust], :full)
     assert {:ok, [grown]} = SnakeBridge.Compiler.Surface.generate([extra], :full)
-    assert Map.take(grown.interfaces, Map.keys(base.interfaces)) == base.interfaces
+    assert MapSet.subset?(MapSet.new(base.interfaces), MapSet.new(grown.interfaces))
     refute base.generation_id == grown.generation_id
 
     {:ok, renamed} =
@@ -93,7 +93,7 @@ defmodule Reference.GenerationTest do
         [%{path: "reference_guest::increment", name: "add_one"}],
         module: "Other.Namespace"
       )
-    assert Map.to_list(renamed.interfaces) |> hd() in Map.to_list(base.interfaces)
+    assert hd(renamed.interfaces) in base.interfaces
   end
 
   @tag timeout: 120_000

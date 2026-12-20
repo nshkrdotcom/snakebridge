@@ -94,7 +94,7 @@ defmodule SnakeBridge.Env.Compatibility do
   No observation fingerprint or generation ID alone implies permission.
   """
   def approve(deployment_id, authority, interfaces, evidence, policy)
-      when is_binary(deployment_id) and is_map(authority) and is_map(interfaces) and is_function(policy, 4) do
+      when is_binary(deployment_id) and is_map(authority) and is_list(interfaces) and is_function(policy, 4) do
     case policy.(deployment_id, authority, interfaces, evidence) do
       {:ok, claims} when is_map(claims) ->
         {:ok, %{deployment_id: deployment_id, authority: authority, interfaces: interfaces, claims: claims}}
@@ -105,7 +105,7 @@ defmodule SnakeBridge.Env.Compatibility do
 
   def permit(%{deployment_id: deployment, authority: authority, interfaces: interfaces, claims: claims},
              %{"operation_id" => op, "interface_id" => interface} = contract, authority) do
-    if Map.get(interfaces, op) == interface do
+    if is_binary(op) and is_binary(interface) and contract in interfaces do
       {:ok, %{deployment_id: deployment, authority: authority, contract: contract, claims: claims}}
     else
       {:error, :unapproved_contract}

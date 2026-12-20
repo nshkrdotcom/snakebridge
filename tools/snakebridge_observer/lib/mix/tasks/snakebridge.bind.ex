@@ -9,7 +9,7 @@ defmodule Mix.Tasks.Snakebridge.Bind do
     case {flags[:plan], paths} do
       {true, [manifest]} ->
         case SnakeBridge.Compiler.Surface.plan(inputs(manifest, mode), mode) do
-          {:ok, review} -> Mix.shell().info(JSON.encode!(review))
+          {:ok, review} -> Mix.shell().info(JSON.encode!(SnakeBridge.Compiler.Surface.review(review)))
           {:error, reason} -> Mix.raise("Planning failed #{inspect(reason)}")
         end
       {nil, [manifest, directory]} ->
@@ -37,6 +37,7 @@ defmodule Mix.Tasks.Snakebridge.Bind do
       %{"inventory" => path} -> read_json(Path.expand(path, root))
       _ -> observe(lang, entry, root, mode)
     end
+    observation = if is_binary(entry["library_origin"]), do: Map.put(observation, "library_origin", entry["library_origin"]), else: observation
     spec = %{language: lang, module: module, observation: observation, exclude: Map.get(entry, "exclude", [])}
     if Map.has_key?(entry, "preferred"), do: Map.put(spec, :preferred, entry["preferred"]), else: spec
   end

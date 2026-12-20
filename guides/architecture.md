@@ -37,3 +37,5 @@ The compiler emits calls to `SnakeBridge.Runtime.invoke/4` without importing tha
 Core owns target, trace, budget, scope, handle, value and outcome meaning. The gRPC component owns transport envelopes and schema. Bridge's Python bindings implement that schema; generated or authored language bindings are projections, not competing schema owners. Resource references are checked at the caller, endpoint and guest against the authority each side can establish.
 
 Sources: `0220_mix_composition_and_rebuild_spec.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/03-compiler-generation.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/04-runtime-lifecycle.md`; `snake20261127.zip::snakepit_bridge_slop_report/0006_why_decompose.md`.
+
+See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.

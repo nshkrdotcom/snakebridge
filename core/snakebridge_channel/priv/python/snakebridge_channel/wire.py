@@ -20,7 +20,7 @@ MAX_VALUE_BYTES = 1_048_576
 MAX_INTEGER_BYTES = 4096
 MAX_BUDGET_MS = 86_400_000
 _DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)\Z", re.ASCII)
-_SCOPE_IDS = ("authority_id", "authority_epoch", "worker_id", "incarnation_id", "id", "owner_id")
+_SCOPE_IDS = ("authority_id", "authority_epoch", "domain_id", "domain_epoch", "id", "owner_id")
 _HANDLE_FIELDS = tuple(Handle.__dataclass_fields__)
 
 
@@ -333,15 +333,20 @@ def _request(request, encode):
     if type(request) is not dict or set(request) != {"request_id", "attempt_id", "budget_ms", "operation", "trace", "scope"}:
         raise WireError("invalid_request")
     operation = request["operation"]
-    if type(operation) is not dict or set(operation) != {"namespace", "name", "payload"}:
+    if type(operation) is not dict or set(operation) != {"namespace", "name", "ref", "payload"}:
         raise WireError("invalid_operation")
     if type(request["budget_ms"]) is not int or not 0 < request["budget_ms"] <= MAX_BUDGET_MS:
         raise WireError("invalid_budget")
+    ref = operation["ref"]
+    if ref is not None:
+        if type(ref) is not dict or set(ref) != {"operation_id", "interface_id"}:
+            raise WireError("invalid_operation_ref")
+        ref = {key: _identity(value) for key, value in ref.items()}
     function = encode_value if encode else decode_value
     return dict(request_id=_identity(request["request_id"]), attempt_id=_identity(request["attempt_id"]),
         budget_ms=request["budget_ms"], trace=_trace(request["trace"], encode), scope=_scope(request["scope"], encode),
         operation=dict(namespace=_identity(operation["namespace"]), name=_identity(operation["name"]),
-                       payload=function(operation["payload"])))
+                       ref=ref, payload=function(operation["payload"])))
 
 
 def encode_request(request):

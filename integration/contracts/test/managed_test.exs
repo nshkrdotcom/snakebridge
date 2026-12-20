@@ -27,11 +27,11 @@ defmodule Reference.ManagedTest do
 
   defp admit(request, authority) do
     alias Snakepit.Core.Admission
-    contract = request.requirements.contract
-    interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+    contract = request.operation.ref
+    interfaces = if contract, do: [contract], else: []
     {:ok,
      %Admission.Evidence{authority: authority, deployment_id: "reference", isolation: :external, interfaces: interfaces},
-     %Admission.Grant{authority: authority, deployment_id: "reference", contract: contract}}
+     %Admission.Grant{authority: authority, deployment_id: "reference", request: request}}
   end
 
   test "B2 two independent instances per language preserve values and identities", %{host: host} do

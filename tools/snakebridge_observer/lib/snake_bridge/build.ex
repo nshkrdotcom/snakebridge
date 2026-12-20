@@ -222,7 +222,7 @@ defmodule SnakeBridge.Build do
           Regex.match?(~r/^[0-9a-f]{64}$/, hash) and
           length(exports) <= 4096 and Enum.uniq(exports) == exports and
           Enum.all?(exports, fn
-            [name, arity] -> Compiler.name?(name) and arity in [3, 4]
+            [name, arity] -> Compiler.name?(name) and arity in 1..33
             _ -> false
           end)
       _ -> false
@@ -273,7 +273,8 @@ defmodule SnakeBridge.Build do
 
   defp identity_options(opts, observations, selections) do
     identity = digest(:erlang.term_to_binary({observations, selections}, [:deterministic]))
-    Keyword.put(opts, :input_identity, identity)
+    opts = Keyword.put(opts, :input_identity, identity)
+    if is_binary(observations["library_origin"]), do: Keyword.put_new(opts, :library_origin, observations["library_origin"]), else: opts
   end
   defp digest(bytes), do: :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)
 end

@@ -21,7 +21,7 @@ from .router import GuestRouter
 from .values import Bytes, Extension, Handle, GuestError, identifier, validate
 
 _TRACE = ContextVar("snakebridge_trace", default=None)
-_SCOPE_FIELDS = ("authority_id", "authority_epoch", "worker_id", "incarnation_id",
+_SCOPE_FIELDS = ("authority_id", "authority_epoch", "domain_id", "domain_epoch",
                  "id", "owner_id", "generation", "pool")
 
 
@@ -118,7 +118,7 @@ class Guest:
         if scope["pool"] is not None and type(scope["pool"]) is not dict:
             raise GuestError("invalid_scope")
         validate(scope["pool"], max_depth=4, max_items=64, max_bytes=4096)
-        if scope["worker_id"] != self.worker_id or scope["incarnation_id"] != self.incarnation_id:
+        if scope["domain_id"] != self.worker_id or scope["domain_epoch"] != self.incarnation_id:
             raise GuestError("stale_scope")
 
     def _scope(self, scope):
@@ -403,6 +403,8 @@ class Guest:
         namespace = operation.get("namespace")
         adapter = self._router.authorize(namespace)
         if adapter is not None:
+            if operation.get("ref") is not None:
+                raise GuestError("contract_adapter_profile_deferred")
             # Named operations are copied-value-only in the initial profile.
             if scope is not None:
                 raise GuestError("scope_unsupported")
@@ -412,17 +414,19 @@ class Guest:
         if type(payload) is not dict:
             raise GuestError("invalid_payload")
         self._policy(payload)
-        contract = payload.get("contract")
+        contract = operation.get("ref")
         if contract is not None:
             if (type(contract) is not dict or set(contract) != {"operation_id", "interface_id"}
                     or not identifier(contract.get("operation_id")) or not identifier(contract.get("interface_id"))):
                 raise GuestError("invalid_contract")
-        keys = set(payload) - {"result_policy", "contract"}
+        keys = set(payload) - {"result_policy"}
         args, kwargs = payload.get("args"), payload.get("kwargs")
         if type(args) is not list:
             raise GuestError("invalid_arguments")
         pairs = self._keyword_pairs(kwargs)
         if name in ("next", "close_cursor", "materialize"):
+            if contract is not None:
+                raise GuestError("unapproved_export")
             if keys != {"receiver", "args", "kwargs"} or args or pairs:
                 raise GuestError("invalid_cursor_operation")
             handle = payload["receiver"]
@@ -444,8 +448,8 @@ class Guest:
             path = payload.get("path")
             if type(path) is not list or not 1 <= len(path) <= 32 or not all(identifier(p, 1024) for p in path):
                 raise GuestError("invalid_path")
-            if self._exports is not None:
-                if (contract is None or
+            if self._exports is not None or contract is not None:
+                if (self._exports is None or contract is None or
                         (contract["operation_id"], contract["interface_id"], name,
                          payload.get("module"), tuple(path)) not in self._exports):
                     raise GuestError("unapproved_export")
@@ -453,6 +457,8 @@ class Guest:
                 raise GuestError("unexpected_arguments")
             if name == "set_attr" and (len(args) != 1 or pairs):
                 raise GuestError("unexpected_arguments")
+        if contract is not None and name in ("method", "attr", "set_attr"):
+            raise GuestError("contract_receiver_profile_deferred")
         if name == "materialize" and payload["receiver"].kind == "iterator":
             raise GuestError("managed_cursor_requires_cursor_operation")
         self._preflight(scope, payload, managed_cursor=name in ("next", "close_cursor"))
@@ -608,6 +614,8 @@ class Guest:
                     raise GuestError("invalid_operation")
                 scope = request.get("scope")
                 if operation.get("namespace") == "snakepit.resource":
+                    if operation.get("ref") is not None:
+                        raise GuestError("unapproved_export")
                     if self._router.trust_profile != "trusted_ffi":
                         raise GuestError("capability_unsupported")
                     proposed = operation.get("payload", {}).get("scope")
@@ -622,6 +630,8 @@ class Guest:
                     # External adapter preparation is trusted code, not proof of
                     # non-dispatch if it throws after a side effect.
                     if self._router.authorize(operation.get("namespace")) is not None:
+                        if operation.get("ref") is not None:
+                            raise GuestError("contract_adapter_profile_deferred")
                         started = True
                     prepared = self._prepare(scope, operation)
                     started = True

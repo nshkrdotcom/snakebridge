@@ -32,8 +32,8 @@ class Extension:
 class Handle:
     authority_id: str
     authority_epoch: str
-    worker_id: str
-    incarnation_id: str
+    domain_id: str
+    domain_epoch: str
     scope_id: str
     scope_generation: int
     owner_id: str
@@ -73,7 +73,7 @@ def validate(value, *, max_depth=32, max_items=10_000, max_bytes=1_048_576):
     while pending:
         node, depth = pending.pop()
         if type(node) is Handle:
-            names = ("authority_id", "authority_epoch", "worker_id", "incarnation_id",
+            names = ("authority_id", "authority_epoch", "domain_id", "domain_epoch",
                      "scope_id", "owner_id", "id", "kind")
             if not all(identifier(getattr(node, name)) for name in names):
                 raise GuestError("invalid_handle")

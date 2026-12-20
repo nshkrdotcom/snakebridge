@@ -2,11 +2,11 @@
 {:ok, host} = DynamicSupervisor.start_link(strategy: :one_for_one)
 [python] = System.argv()
 admit = fn request, authority ->
-  contract = request.requirements.contract
-  interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+  contract = request.operation.ref
+  interfaces = if contract, do: [contract], else: []
   {:ok,
    %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "lifetime", isolation: :external, interfaces: interfaces},
-   %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "lifetime", contract: contract}}
+   %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "lifetime", request: request}}
 end
 {:ok, client} = SnakeBridge.Lite.connect(host, :python, executable: python, module_roots: [__DIR__], admission_policy: admit)
 %{status: :completed, value: pid} = Reference.Python.identity(client.context, [], %{})

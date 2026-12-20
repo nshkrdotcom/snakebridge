@@ -15,11 +15,11 @@ for module <- ~w(Reference.Python Reference.Rust) do
 end
 {:ok, host} = DynamicSupervisor.start_link(strategy: :one_for_one)
 admit = fn request, authority ->
-  contract = request.requirements.contract
-  interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+  contract = request.operation.ref
+  interfaces = if contract, do: [contract], else: []
   {:ok,
    %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "staged", isolation: :external, interfaces: interfaces},
-   %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "staged", contract: contract}}
+   %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "staged", request: request}}
 end
 {:ok, py} = SnakeBridge.Lite.connect(host, :python, executable: Path.expand(python),
                                       module_roots: [Path.expand(modules)], admission_policy: admit)

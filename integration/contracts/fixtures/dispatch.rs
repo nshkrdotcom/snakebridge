@@ -1,7 +1,7 @@
 // Compiled beside a real generated module by the consumer test.
 mod generated;
-use snakebridge_guest::{invoke, Call, Correlation, Value};
-fn call(name: &str, arg: Value, interface: &str) -> Result<Value, &'static str> {
+use snakebridge_guest::{invoke, Call, Correlation, Value, DispatchOutcome};
+fn call(name: &str, arg: Value, interface: &str) -> DispatchOutcome {
     let ids = Correlation {
         trace_id: "0123456789abcdef0123456789abcdef", span_id: "fedcba9876543210",
         parent_span_id: None, request_id: "intent", attempt_id: "once",
@@ -23,18 +23,18 @@ fn emitted_calls_reach_the_selected_crate() {
     let inc = export("reference_guest::increment");
     for n in [i64::MIN, -1, 0, i64::MAX] {
         assert!(matches!(call(inc.operation, Value::Int(n), inc.interface),
-                         Ok(Value::Int(v)) if v == n.saturating_add(1)));
+                         DispatchOutcome::Completed(Ok(Value::Int(v))) if v == n.saturating_add(1)));
     }
     let echo = export("reference_guest::echo");
     let inv = export("reference_guest::nested::invert");
-    assert!(matches!(call(echo.operation, Value::Text("λ".into()), echo.interface), Ok(Value::Text(v)) if v == "λ"));
-    assert!(matches!(call(inv.operation, Value::Bool(true), inv.interface), Ok(Value::Bool(false))));
+    assert!(matches!(call(echo.operation, Value::Text("λ".into()), echo.interface), DispatchOutcome::Completed(Ok(Value::Text(v))) if v == "λ"));
+    assert!(matches!(call(inv.operation, Value::Bool(true), inv.interface), DispatchOutcome::Completed(Ok(Value::Bool(false)))));
 }
 
 #[test]
 fn wrong_interface_or_shape_cannot_be_a_success() {
     let inc = export("reference_guest::increment");
-    assert!(call(inc.operation, Value::Int(1), "wrong").is_err());
-    assert!(call(inc.operation, Value::Bool(false), inc.interface).is_err());
-    assert!(call("unknown", Value::Int(1), inc.interface).is_err());
+    assert!(matches!(call(inc.operation, Value::Int(1), "wrong"), DispatchOutcome::Rejected(_)));
+    assert!(matches!(call(inc.operation, Value::Bool(false), inc.interface), DispatchOutcome::Rejected(_)));
+    assert!(matches!(call("unknown", Value::Int(1), inc.interface), DispatchOutcome::Rejected(_)));
 }

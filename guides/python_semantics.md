@@ -20,7 +20,7 @@ Core bounds neutral data and knows no Python descriptor semantics. Bridge valida
 
 ## Exact identity and ownership
 
-A handle contains authority/epoch, worker/incarnation, scope ID/generation, owner ID, resource ID and kind. It is inert data. A resource is usable only when the authenticated session, request scope, endpoint ownership and guest table agree. A resource ID is never interpreted outside its exact scope. Reusing an address, logical worker name, or a Python `id()` value cannot revive a handle.
+A handle contains authority/epoch, domain ID/epoch, scope ID/generation, owner ID, resource ID and kind. The Python worker profile maps worker/incarnation into that domain. It is inert data. A resource is usable only when the authenticated session, request scope, endpoint ownership and guest table agree. A resource ID is never interpreted outside its exact scope. Reusing an address, logical worker name, or a Python `id()` value cannot revive a handle.
 
 The guest holds strong references. Releasing a token invalidates all aliases of that token. It does not promise to destroy an object still referenced by other Python code. No eviction policy silently drops live references to make room for new ones; capacity failure is explicit. The guest defaults to 1,024 live objects and 4,096 scopes; an endpoint defaults to 1,024 local scopes and may impose a lower limit. Resource counts and frame bounds constrain bridge-owned state, while the deployment's process/container limits constrain arbitrary guest heap allocation.
 
@@ -67,3 +67,5 @@ futures and asynchronous iterables are not published as managed values. Cursor
 cleanup revokes the handle before invoking user code, retains unresolved failure,
 and never automatically repeats arbitrary finalizers. The guest retires an
 uncertain incarnation rather than equating a new lease with recovery.
+
+See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.

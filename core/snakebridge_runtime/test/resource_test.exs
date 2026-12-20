@@ -14,16 +14,16 @@ defmodule SnakeBridge.ResourceTest do
       case elem(target.selector, 1) do
         "raise" -> raise "executor failed after submission"
         "wrong-owner" -> {:ok, scope(target, "another-owner")}
-        "wrong-worker" -> {:ok, %{scope(target, owner) | worker_id: "another-worker"}}
-        "cross-authority" -> {:ok, %{scope(target, owner) | authority_id: "worker-host", worker_id: "python"}}
+        "wrong-worker" -> {:ok, %{scope(target, owner) | domain_id: "another-worker"}}
+        "cross-authority" -> {:ok, %{scope(target, owner) | authority_id: "worker-host", domain_id: "python"}}
         "known-error" -> {:error, Error.new(:target_unavailable, "", %{"request_id" => "foreign", "cause" => "offline"})}
         _ -> {:ok, scope(target, owner)}
       end
     end
 
     def scope(target, owner) do
-      %Scope{authority_id: target.authority_id, authority_epoch: "epoch", worker_id: elem(target.selector, 1),
-        incarnation_id: "incarnation", id: "scope", owner_id: owner}
+      %Scope{authority_id: target.authority_id, authority_epoch: "epoch", domain_id: elem(target.selector, 1),
+        domain_epoch: "incarnation", id: "scope", owner_id: owner}
     end
 
     defp control(target, action, scope, opts) do
@@ -50,7 +50,7 @@ defmodule SnakeBridge.ResourceTest do
 
   defp handle(scope) do
     %Handle{authority_id: scope.authority_id, authority_epoch: scope.authority_epoch,
-      worker_id: scope.worker_id, incarnation_id: scope.incarnation_id, scope_id: scope.id,
+      domain_id: scope.domain_id, domain_epoch: scope.domain_epoch, scope_id: scope.id,
       scope_generation: scope.generation, owner_id: scope.owner_id, id: "handle", kind: "object"}
   end
 
@@ -116,7 +116,7 @@ defmodule SnakeBridge.ResourceTest do
     for selector <- [{:pool, "cross-authority"}, {"custom", "cross-authority"}] do
       target = %Target{authority_id: "scheduler", selector: selector}
       assert {:ok, context} = Context.new(target, executor: Executor)
-      assert {:ok, %Scope{authority_id: "worker-host", worker_id: "python"} = scope} =
+      assert {:ok, %Scope{authority_id: "worker-host", domain_id: "python"} = scope} =
                Runtime.open_scope(context, "owner")
       assert {:ok, scoped} = Context.with_scope(context, scope)
       assert scoped.target == target

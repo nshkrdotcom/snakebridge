@@ -1,0 +1,23 @@
+# RFC 002 foundation refinement (D-17–D-26)
+
+See the coordinated [architecture docset](https://github.com/nshkrdotcom/docs/tree/main/snake-v2-architecture), `20261219/foundations.md`. This is an architecture and skeleton revision only.
+
+| Area | Current skeleton | Deferred |
+|---|---|---|
+| Canonical compiler | `Compiler.OperationIR`, Inventory projections, `Surface.plan`/`review`/`emit(plan, expected)`; emit directly from selected records | Rich types and full semantic discovery |
+| Identity | Origin/item/projection and canonical ABI semantic fingerprint; exact pair list | Verified origin discovery, specialization machinery and complete upgrade classifier |
+| Frontends | Explicit `Compiler.Frontend` and host-configured `Runtime.Frontend` ABI map; `Lite.connect_profile` seam | New languages; generic resolution/observation/build orchestration |
+| Admission | Python/Rust lowering sets `Operation.ref`; Python guest checks actual module route against trusted export table | Table staging/authenticated deployment, generated receiver authority and live qualification |
+| Resource/data | Domain fences in Python guest and wire; existing trusted dynamic scope controls | Typed resource IR lowering, native-local execution, bulk transfers |
+| Causality | Rust dispatch distinguishes rejected, completed and unknown; durable worker refuses referenced work | Full durable admission and streams |
+| Packages/recipes | `Compiler.Integration.Recipe` and `PackageManifest` design shapes, pair diff | Recipe execution, publication/signing, detached package qualification |
+
+`Surface.plan` is the authoritative in-memory plan, with validated per-language lowering records. `Surface.review` provides the public review view; emit does not reselect from observation. The explicit-selection Python/Rust conveniences project into the same IR. Foreign syntax remains frontend specific. Current types remain bounded dynamic Python and owned Rust scalar calls. A declared library origin is evidence, not authenticated ownership. Unresolved origins are for local development only. The current projection is `direct`; arbitrary generic specialization remains unimplemented. Public names, docs, generation, artifacts and deployment approval do not redefine semantic interface identity.
+
+Runtime lowering uses an explicitly configured ABI adapter; the compiler never imports the runtime. Python resource/cursor convenience remains profile-specific. Generated calls carry a semantic pair on the actual operation; the host authorizes the exact request and the guest verifies dispatch. The generated module-call export table must be supplied by a trusted deployment. Missing table or referenced custom/receiver dispatch rejects. Generated method/attribute receivers are intentionally blocked in the selection ledger until typed receiver authority exists. Existing trusted dynamic Python remains separate. Live generated Python qualification is blocked, not claimed. Preserve original-owner publication and resource scope rules.
+
+The generated package/recipe shapes are not a registry or publication implementation. Independently maintained generated packages should use canonical Runtime/Core; native build, observation, distribution and Full conveniences remain optional. No automatic native download or install at invocation. Review semantic and public API changes separately from artifact and documentation changes.
+
+Greenfield versions: body `snakepit.body/3`, operation/interface identity `/2`, Surface `/2`, compiler `/3`, plan ETF `/2`; Python descriptor ABI 2 and Rust ABI 1 are independent. Durable prototype schema 4 is dynamic-only. No build, test, native dispatch or runtime qualification was performed. See [verification](verification.md).
+
+Existing executable consumer fixtures are not a verification result. Some positive generated-Python and receiver scenarios now require the deferred approved export-table and receiver profiles; retain these as blocked acceptance obligations rather than treating a skipped or refused call as success. The model policies in fixtures are not production authorization.

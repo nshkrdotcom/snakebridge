@@ -138,7 +138,7 @@ class Endpoint:
                 context.abort(grpc.StatusCode.FAILED_PRECONDITION, "launch authentication required")
         if set(body) != expected or not valid_identifier(body.get("client_id")) or body.get("worker_id") != self.worker_id:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, "invalid hello identity")
-        if body["body_contract"] != "snakepit.body/2":
+        if body["body_contract"] != "snakepit.body/3":
             context.abort(grpc.StatusCode.FAILED_PRECONDITION, "unsupported body contract")
         if body["session_ttl_ms"] != self._lease.ttl_ms or body["max_frame_bytes"] != self.maximum:
             context.abort(grpc.StatusCode.FAILED_PRECONDITION, "configured channel limits differ")
@@ -152,7 +152,7 @@ class Endpoint:
         # No resources have been created if the Hello reply is lost. Its lease
         # expires monotonically; a second Hello never steals that session.
         reply = self._envelope(hello["session_id"], lease_ms=hello["lease_ms"],
-            max_frame_bytes=self.maximum, body_contract="snakepit.body/2", capabilities=wire.encode_value(self._guest.capabilities))
+            max_frame_bytes=self.maximum, body_contract="snakepit.body/3", capabilities=wire.encode_value(self._guest.capabilities))
         if self._launch_secret is not None:
             fields = (body["launch_challenge"], self.worker_id, self.incarnation_id, hello["session_id"])
             data = b"".join(len(raw).to_bytes(4, "big") + raw for raw in (field.encode("utf-8") for field in fields))

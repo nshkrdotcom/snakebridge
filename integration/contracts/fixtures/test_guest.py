@@ -15,7 +15,7 @@ def call(guest, name, args, kwargs):
     trace = dict(trace_id=uuid4().hex, span_id=uuid4().hex[:16])
     payload = dict(module="reference_guest", path=[name], args=args,
                    kwargs=Extension("python", "dict", kwargs), result_policy={"mode": "copy"})
-    request = dict(operation=dict(namespace="snakebridge.python/2", name="call", payload=payload),
+    request = dict(operation=dict(namespace="snakebridge.python/2", name="call", ref=None, payload=payload),
                    request_id=uuid4().hex, attempt_id=uuid4().hex,
                    scope=None, trace=trace, budget_ms=5000)
     result = guest.execute(request)

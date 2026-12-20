@@ -4,7 +4,7 @@ defmodule SnakeBridge.Compiler.Surface do
   It grants no authority to import a package, load a binary or execute a call.
   """
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Bindings, Inventory, Observation}
+  alias SnakeBridge.Compiler.{Frontend, Observation}
 
   def plan(libraries, mode \\ :preferred)
   def plan(libraries, mode) when mode in [:preferred, :full] do
@@ -14,7 +14,8 @@ defmodule SnakeBridge.Compiler.Surface do
          true <- length(paths) == length(Enum.uniq(paths)) do
       ordered = Enum.sort_by(plans, & &1.module)
       reports = Enum.map(ordered, & &1.report)
-      {:ok, %{id: digest({"snakebridge.surface/1", reports}), libraries: reports}}
+      emission = Enum.map(ordered, & &1.emission)
+      {:ok, %{id: plan_id(reports, emission), libraries: reports, emission: emission}}
     else
       false -> {:error, :invalid_inventory_or_duplicate_path}
       error -> error
@@ -22,11 +23,18 @@ defmodule SnakeBridge.Compiler.Surface do
   end
   def plan(_, _), do: {:error, :invalid_surface}
 
+  @doc "Public review view. Internal validated lowering records stay with the trusted build plan."
+  def review(plan), do: Map.take(plan, [:id, :libraries])
+
   def generate(libraries, mode \\ :preferred, expected \\ nil) do
-    with {:ok, review} <- plan(libraries, mode),
-         true <- is_nil(expected) or expected == review.id,
-         index = Map.new(libraries, &{&1.module, &1}),
-         {:ok, builds} <- Observation.collect(review.libraries, &emit(index[&1.module], &1, review.id)),
+    with {:ok, plan} <- plan(libraries, mode), do: emit(plan, expected)
+  end
+
+  @doc "Emit the exact reviewed in-memory plan. No inventory or language selection here."
+  def emit(%{id: id, libraries: reports, emission: records}, expected \\ nil) do
+    with true <- id == plan_id(reports, records) and (is_nil(expected) or expected == id),
+         true <- length(reports) == length(records),
+         {:ok, builds} <- Observation.collect(Enum.zip(reports, records), fn {report, record} -> emit_library(report, record, id) end),
          paths = for(build <- builds, file <- build.elixir ++ build.guest, do: String.downcase(file.path)),
          :ok <- if(length(paths) == length(Enum.uniq(paths)), do: :ok, else: {:error, :duplicate_path}) do
       {:ok, builds}
@@ -36,9 +44,12 @@ defmodule SnakeBridge.Compiler.Surface do
     end
   end
 
+  defp plan_id(reports, records), do: digest({"snakebridge.surface/2", reports, records})
+
   defp library(%{language: lang, module: mod, observation: obs} = lib, mode) when is_map(obs) do
     with true <- Compiler.module?(mod) and hd(String.split(mod, ".")) not in ["Elixir", "SnakeBridge", "Snakepit"],
-         {:ok, inventory} <- Inventory.read(lang, obs, mod),
+         {:ok, frontend} <- Frontend.select(lang, Map.get(lib, :frontend)),
+         {:ok, inventory} <- frontend.inventory(obs, mod),
          rows = Enum.sort_by(inventory, & &1.route),
          {:ok, rules} <- rules(lib, rows, mode) do
       entries = Enum.map(rows, &decide(&1, rules, mod))
@@ -60,7 +71,9 @@ defmodule SnakeBridge.Compiler.Surface do
         resolution: Map.get(obs, "resolution", "unverified"),
         evidence_id: digest({evidence, rows}), docs_id: digest(Enum.map(rows, &{&1.route, &1.doc})),
         operations_id: digest(Enum.map(selected, &Map.take(&1.operation, [:operation_id, :interface_id])))}
-      {:ok, %{module: mod, report: report}}
+      selected_routes = MapSet.new(selected, & &1.route)
+      projections = for row <- rows, MapSet.member?(selected_routes, row.route), do: row.projection
+      {:ok, %{module: mod, report: report, emission: %{frontend: frontend, rows: projections}}}
     else
       false -> {:error, :invalid_namespace}
       error -> error
@@ -96,24 +109,19 @@ defmodule SnakeBridge.Compiler.Surface do
     operation = if status == "selected" do
       Map.merge(row.form, %{namespace: mod, name: name, route: row.route,
         execution: "unary", cancellation: "no_rollback", limits: "core_value",
-        errors: "snakepit_outcome", provenance_ref: digest(row.provenance)})
+        errors: "snakepit_outcome", provenance_ref: digest(row.provenance),
+        origin: row.projection.ir.origin.family, origin_status: to_string(row.projection.ir.origin.status),
+        projection: row.projection.ir.projection})
     end
     %{route: row.route, name: name, status: status, reason: reason, operation: operation,
       evidence_ref: digest(row.provenance)}
   end
 
-  defp emit(_, %{blockers: [_ | _] = blockers}, _), do: {:error, {:review_required, blockers}}
-  defp emit(%{language: lang, module: mod, observation: obs}, report, id) do
+  defp emit_library(%{blockers: [_ | _] = blockers}, _, _), do: {:error, {:review_required, blockers}}
+  defp emit_library(report, %{frontend: frontend, rows: rows}, id) do
     ops = for %{status: "selected", operation: op} <- report.entries, do: op
-    selected = for op <- ops do
-      case lang do
-        :python -> %{module: op.namespace, identity: op.route, name: op.name}
-        :rust -> %{path: op.route, name: op.name}
-      end
-    end
-    opts = if lang == :rust, do: [module: mod], else: [namespace: mod]
-    with {:ok, build} <- Bindings.generate(lang, obs, selected, opts) do
-      expected = Map.new(ops, &{&1.operation_id, &1.interface_id})
+    expected = ops |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id}) |> Enum.uniq() |> Enum.sort()
+    with {:ok, build} <- frontend.emit(report.module, rows, report.evidence_id) do
       if expected == build.interfaces do
         info = Map.merge(report, %{generation_id: build.generation_id, interfaces: expected, plan_id: id})
         {:ok, Map.put(build, :report, info)}

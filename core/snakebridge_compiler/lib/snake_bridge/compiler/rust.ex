@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Compiler.Rust do
   @moduledoc "Static copied-value exports. Input paths are selected by the trusted build."
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Artifact, Identity, Observation}
+  alias SnakeBridge.Compiler.{Artifact, Identity, Observation, OperationIR}
   @variants %{"String" => "Text", "bool" => "Bool", "i64" => "Int"}
   @abi "snakebridge.rust/1"
 
@@ -11,7 +11,8 @@ defmodule SnakeBridge.Compiler.Rust do
          true <- selections != [] and Observation.bounded_list?(selections, 1024),
          {:ok, rows} <- Observation.collect(selections, &select(functions, &1)),
          true <- length(Enum.uniq_by(rows, & &1.name)) == length(rows) do
-      emit(module, Enum.sort_by(rows, & &1.name), obs)
+      rows = Enum.map(rows, &project(&1, obs["library_origin"]))
+      emit_plan(module, rows, Identity.digest(obs))
     else
       false -> {:error, :invalid_or_duplicate_exports}
       error -> error
@@ -34,10 +35,16 @@ defmodule SnakeBridge.Compiler.Rust do
 
   def select(_, _), do: {:error, :invalid_selection}
 
-  defp emit(module, rows, obs) do
-    id = Identity.digest({"snakebridge.rust.generation/1", @abi, module, rows, obs})
-    rows = Enum.map(rows, &Map.merge(&1, Identity.rust(&1)))
-    interfaces = Map.new(rows, &{&1.operation_id, &1.interface_id})
+  def project(row, origin) do
+    ir = OperationIR.rust(row, origin)
+    row |> Map.merge(OperationIR.identity(ir)) |> Map.put(:ir, ir)
+  end
+
+  @doc "Emit from selected, validated lowering records; no source observation or selection."
+  def emit_plan(module, rows, evidence_id) do
+    rows = Enum.sort_by(rows, & &1.name)
+    id = Identity.digest({"snakebridge.rust.generation/2", @abi, module, rows, evidence_id})
+    interfaces = rows |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id}) |> Enum.uniq() |> Enum.sort()
     exports = Enum.map(rows, &{&1.name, length(&1.args) + 1})
     source = "defmodule #{module} do\n  @moduledoc \"Generated Rust exports. Pass a SnakeBridge context as the first argument.\"\n" <>
       "  def __snakebridge_generation__, do: #{inspect(id)}\n" <>
@@ -45,17 +52,17 @@ defmodule SnakeBridge.Compiler.Rust do
     artifact = %Artifact{module: module, path: Compiler.output_path(module), source: source, exports: exports}
     guest = """
     pub const ABI: &str = "#{@abi}";
-    use snakebridge_guest::Value;
+    use snakebridge_guest::{Value, DispatchOutcome};
     pub const EXPORTS: &[snakebridge_guest::Export] = &[
     #{Enum.map_join(rows, "\n", &export/1)}
     ];
     pub fn dispatch(abi: &str, interface: &str, name: &str, args: Vec<Value>)
-        -> Result<Value, &'static str> {
-        if abi != ABI { return Err("wrong_interface"); }
+        -> DispatchOutcome {
+        if abi != ABI { return DispatchOutcome::Rejected("wrong_interface"); }
         let mut args = args.into_iter();
         match (name, interface) {
     #{Enum.map_join(rows, "\n", &arm/1)}
-            _ => Err("unknown_operation"),
+            _ => DispatchOutcome::Rejected("unknown_operation"),
         }
     }
     """
@@ -82,15 +89,15 @@ defmodule SnakeBridge.Compiler.Rust do
   defp arm(row) do
     params = Enum.with_index(row.args)
     extract = Enum.map_join(params, "\n", fn {type, i} ->
-      "            let Some(Value::#{@variants[type]}(a#{i})) = args.next() else { return Err(\"invalid_argument\"); };"
+      "            let Some(Value::#{@variants[type]}(a#{i})) = args.next() else { return DispatchOutcome::Rejected(\"invalid_argument\"); };"
     end)
     args = Enum.map_join(params, ", ", fn {_, i} -> "a#{i}" end)
     """
             ("#{row.operation_id}", "#{row.interface_id}") => {
     #{extract}
-                if args.next().is_some() { return Err("invalid_arity"); }
+                if args.next().is_some() { return DispatchOutcome::Rejected("invalid_arity"); }
                 let f: fn(#{Enum.join(row.args, ", ")}) -> #{row.result} = #{row.path};
-                Ok(Value::#{@variants[row.result]}(f(#{args})))
+                DispatchOutcome::Completed(Ok(Value::#{@variants[row.result]}(f(#{args}))))
             },
     """
   end

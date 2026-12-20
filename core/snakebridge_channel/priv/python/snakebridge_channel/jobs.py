@@ -22,6 +22,8 @@ def execute(guest, correlation, raw, remaining):
     ids = wire.decode_body(correlation.encode())
     operation = wire.decode_body(raw.encode())
     operation["payload"] = wire.decode_value(operation["payload"])
+    if operation.get("ref") is not None:
+        return "failed", '{"code":"durable_admission_deferred"}'
     if operation["namespace"] == "snakepit.resource":
         return "failed", '{"code":"scope_unsupported"}'
     request = dict(operation=operation, request_id=ids["request_id"], attempt_id=ids["attempt_id"],
@@ -81,7 +83,7 @@ def serve(directory, release_id, *, guest_factory=Guest):
         with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
             db.execute("PRAGMA synchronous=FULL")
             if (db.execute("PRAGMA application_id").fetchone() != (0x534A4F42,) or
-                    db.execute("PRAGMA user_version").fetchone() != (3,)):
+                    db.execute("PRAGMA user_version").fetchone() != (4,)):
                 raise ValueError("unsupported job store")
             guest = guest_factory("jobs", uuid4().hex)
             db.execute("UPDATE jobs_v2 SET state='unknown',terminal_ms=? "

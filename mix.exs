@@ -12,7 +12,6 @@ defmodule SnakeBridge.Workspace.MixProject do
       deps_path: Path.join([__DIR__, "deps", "tooling"]),
       deps: [
         {:blitz, "== 0.5.0", only: [:dev, :test], runtime: false},
-        {:weld, "== 0.20.3", only: [:dev, :test], runtime: false},
         {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
       ],
       aliases: [

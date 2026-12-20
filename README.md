@@ -30,9 +30,9 @@ See [multilingual generation](guides/multilingual.md) for the Rust observer, pai
 | `tools/snakebridge_observer` | Env + Compiler | Bounded acquisition, observation assets and explicit generation/build tools |
 | `apps/snakebridge` | Full Pit + Runtime + Channel + Compiler + Env + Observer | Registry and pool clients, job submission |
 
-The root coordinates Blitz/Weld only. Source dependencies are fixed; explicit isolated publication staging translates the Runtime dependency into the public Snakepit package. The compiler is a real dependency-free functional core. Runtime calls an injected executor and never imports a pool, worker implementation, or gRPC channel. The composition's default executor comes from Snakepit; the Full root selects it explicitly.
+The root coordinates workspace tooling. Runtime always depends on Pit Core. The compiler is a real dependency-free functional core. Runtime calls an injected executor and never imports a pool, worker implementation, or gRPC channel. The composition's default executor comes from Snakepit; the Full root selects it explicitly.
 
-Weld produces the existing `snakebridge` artifact with a dependency on the welded `snakepit` artifact. Snakepit owns the neutral contract once. Bridge does not embed a second copy of Core or Pit's private assets.
+Snakepit owns the neutral contract once. Bridge does not embed a second copy of Core or Pit's private assets.
 
 ## Durable Python jobs (prototype)
 
@@ -44,7 +44,7 @@ Create a private persistent directory, open it once to initialize the job schema
 /opt/app/venv/bin/python -m snakebridge_channel.jobs /var/lib/myapp/jobs --release-id billing-2026-12
 ```
 
-Use the assembled Python package or set the service’s `PYTHONPATH` to the installed welded product’s `priv/python`. Run as the store owner, set `KillMode=control-group` and `Restart=on-failure`, and enable the service at boot. The worker claims queued jobs whose release ID exactly matches its deployment. Jobs for other releases remain queued until claimed by a matching worker, cancelled, or expired. A service restart drops its Python heap and resolves unfinished claims as unknown.
+Use the assembled Python package or set the service’s `PYTHONPATH` to both installed asset roots from `SnakeBridge.Guest.python_paths/0`. Run as the store owner, set `KillMode=control-group` and `Restart=on-failure`, and enable the service at boot. The worker claims queued jobs whose release ID exactly matches its deployment. Jobs for other releases remain queued until claimed by a matching worker, cancelled, or expired. A service restart drops its Python heap and resolves unfinished claims as unknown.
 
 ```elixir
 {:ok, store} = Snakepit.Jobs.open("/var/lib/myapp/jobs")

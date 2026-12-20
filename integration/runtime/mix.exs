@@ -8,6 +8,8 @@ defmodule SnakeBridge.RuntimeFixture.MixProject do
       elixir: "~> 1.18",
       elixirc_paths: ["test/support"],
       deps: [
+        {:snakebridge_lite, path: "../../apps/snakebridge_lite"},
+        {:snakepit_lite, path: "../../../snakepit/core/snakepit_lite"},
         {:snakebridge, path: "../../apps/snakebridge"},
         {:snakepit, path: "../../../snakepit/core/snakepit"}
       ]

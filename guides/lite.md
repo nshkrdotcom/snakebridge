@@ -39,7 +39,7 @@ For managed execution supply executable and a trusted bootstrap adapter. Default
 
 Select apps/snakebridge instead. It selects core/snakepit, with registry, pools, durable jobs and managed recovery. After starting the configured Full runtime, acquire a context using SnakeBridge.context(Snakepit.pool("analysis")). The generated Client.Math.sqrt call remains identical. Use the pool's lifetime policy instead of a Lite stop handle.
 
-Flat Weld commands currently exercise an isolated Full fixture only. Lite and Full must coexist in one dependency graph with a single canonical owner per shared OTP app, module and private asset. Never ship overlapping flat packages or rewrite Lite edges to Full. See [the architecture decision](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/lite.md).
+Lite and Full must coexist in one dependency graph with a single canonical owner per shared OTP app, module and private asset. Never ship overlapping flat packages or rewrite Lite edges to Full. See [the architecture decision](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/lite.md).
 
 See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.
 

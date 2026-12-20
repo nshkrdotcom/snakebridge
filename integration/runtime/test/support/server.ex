@@ -48,7 +48,7 @@ defmodule SnakeBridge.RuntimeFixture.Server do
     manager = Path.join(@fixtures, "managed_process.py")
     args = [manager, python, "-u"] ++ Keyword.fetch!(opts, :args)
     # Resolve the applications owning the actual loaded modules. A detached
-    # welded consumer therefore uses only installed :snakebridge assets.
+    # consumer uses only assets belonging to those canonical apps..
     {:ok, application_paths} = SnakeBridge.Guest.python_paths()
     paths = Enum.join(application_paths ++ [@fixtures], ":")
 

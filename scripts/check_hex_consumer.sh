@@ -2,14 +2,13 @@
 set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 python3 "$repo_root/scripts/check_toolchain.py" grpc
-if [[ $# -ne 4 ]]; then
-  printf '%s\n' 'Usage: scripts/check_hex_consumer.sh REGISTRY_URL PUBLIC_PEM_KEY PIT_PACKAGE_TAR BRIDGE_PACKAGE_TAR' >&2
+if [[ $# -ne 3 ]]; then
+  printf '%s\n' 'Usage: scripts/check_hex_consumer.sh REGISTRY_URL PUBLIC_PEM_KEY CANDIDATE_ARCHIVE_DIR' >&2
   exit 2
 fi
 registry_url="$1"
 public_key="$(realpath -- "$2")"
-pit_tar="$(realpath -- "$3")"
-bridge_tar="$(realpath -- "$4")"
+archives="$(realpath -- "$3")"
 python3 - "$registry_url" "$public_key" <<'PY'
 import pathlib
 import sys
@@ -33,7 +32,7 @@ repo, consumer = map(pathlib.Path, sys.argv[1:])
 ignore = shutil.ignore_patterns("deps", "_build", "mix.lock", "__pycache__")
 shutil.copytree(repo / "integration" / "consumer", consumer, ignore=ignore)
 fixture = repo / "integration" / "runtime"
-shutil.copytree(fixture / "test", consumer / "test", dirs_exist_ok=True, ignore=ignore)
+shutil.copytree(fixture / "test", consumer / "test", dirs_exist_ok=True, ignore=shutil.ignore_patterns("composition_test.exs", "__pycache__"))
 shutil.copytree(fixture / "fixtures", consumer / "fixtures", ignore=ignore)
 PY
 printf 'Hex consumer and evidence directory: %s\n' "$run_root"
@@ -45,21 +44,26 @@ cd "$run_root/consumer"
 mix hex.repo set hexpm --url "$registry_url" --public-key "$public_key"
 mix hex.repo show hexpm --url
 mix deps.get
-python3 - "$HEX_HOME" "$pit_tar" "$bridge_tar" "$run_root" <<'PY'
+python3 - "$HEX_HOME" "$archives" "$run_root" <<'PY'
 import hashlib
 import json
 import pathlib
 import sys
 
-home, pit, bridge, run = map(pathlib.Path, sys.argv[1:])
+home, archives, run = map(pathlib.Path, sys.argv[1:])
 evidence = {}
-for package, expected in [("snakepit", pit), ("snakebridge", bridge)]:
-    cached = home / "packages" / "hexpm" / f"{package}-1.0.0.tar"
+cache = home / "packages" / "hexpm"
+for cached in sorted(cache.glob("snake*.tar")):
+    package = cached.name.removesuffix(".tar")
+    expected = archives / cached.name
     expected_hash = hashlib.sha256(expected.read_bytes()).hexdigest()
     actual_hash = hashlib.sha256(cached.read_bytes()).hexdigest()
     if actual_hash != expected_hash:
         raise SystemExit(f"Hex consumed different {package} package bytes")
-    evidence[package] = {"sha256": actual_hash, "version": "1.0.0"}
+    evidence[package] = {"sha256": actual_hash}
+for app in ("snakepit", "snakepit_lite", "snakebridge", "snakebridge_lite"):
+    if not any(name.startswith(app + "-") for name in evidence):
+        raise SystemExit(f"Missing archive for {app}")
 (run / "package_hashes.json").write_text(json.dumps(evidence, indent=2) + "\n")
 PY
 mix compile --warnings-as-errors

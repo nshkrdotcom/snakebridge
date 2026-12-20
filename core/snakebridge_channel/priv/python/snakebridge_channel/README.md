@@ -49,10 +49,8 @@ Failed or hanging finalizers quarantine the guest; they never grant a new owner
 access to abandoned objects. No channel method launches or kills an OS process.
 
 Both source private directories appear on `PYTHONPATH` during development.
-Weld projects them into a single published `snakebridge/priv/python` directory,
-which supplies both packages. A downstream host obtains this path from the
-surviving `:snakebridge` application. No Python assets are projected into the
-published `snakepit` product.
+Keep both canonical OTP owners. Resolve their roots using `SnakeBridge.Guest.python_paths/0`.
+
 
 Run the wire/lease and live-network tests from the repository with
 `scripts/check_python.sh`. Missing grpcio/protobuf makes live tests explicitly

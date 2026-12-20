@@ -48,7 +48,7 @@ for {app, required} <- expected do
         do: raise("Unexpected dependency in independent component #{app}")
     end
 
-    unless Enum.all?([:blitz, :weld], &(&1 not in names)),
+    unless Enum.all?([:blitz], &(&1 not in names)),
       do: raise("Tooling dependency entered #{app}")
   end)
 end

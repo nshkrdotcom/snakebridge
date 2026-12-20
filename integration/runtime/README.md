@@ -3,7 +3,7 @@
 This is a non-product Mix consumer of the source Pit and Bridge compositions.
 It uses the same generated binding for direct endpoints, two pools, resource
 operations and externally managed network workers. It is part of qualification,
-not part of either welded package.
+not part of any published package.
 
 ```sh
 mix deps.get

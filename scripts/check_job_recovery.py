@@ -48,8 +48,7 @@ def predict():
         return dspy.Predict("question -> answer")(question="Two plus two?").answer
 """)
 
-    # Use each selected application's installed priv; in a welded product the
-    # semantic guest shares snakebridge's priv directory with the channel.
+    # Resolve installed Runtime and Channel assets from their canonical owners.
     def beam(code, *, background=False):
         command = ["mix", "run", "--no-compile", "-e", code, "--", str(root)]
         if background:

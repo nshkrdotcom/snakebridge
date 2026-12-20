@@ -61,13 +61,21 @@ defmodule SnakeBridge.Lite do
   defp defaults(language, opts) do
     route = Keyword.get(opts, :transport, if(language == :rust, do: :socket, else: :grpc))
     {roots, opts} = Keyword.pop(opts, :module_roots, [])
-    guest = %{language: language, module_roots: roots}
+    mode = Keyword.get(opts, :admission_mode, :contract_bound)
+    {table, opts} = Keyword.pop(opts, :export_table)
+    guest = %{language: language, module_roots: roots, admission_mode: mode, export_table: table}
     opts = Keyword.merge(opts, guest: guest, transport: route)
     valid_roots = is_list(roots) and Enum.all?(roots, &(is_binary(&1) and Path.type(&1) == :absolute))
-    if valid_roots and (roots == [] or language == :python) do
-      select(language, route, opts)
-    else
-      {:error, Error.new(:invalid_module_roots)}
+    cond do
+      not valid_roots or (roots != [] and language != :python) -> {:error, Error.new(:invalid_module_roots)}
+      mode not in [:contract_bound, :trusted_dynamic] -> {:error, Error.new(:invalid_admission_mode)}
+      mode == :trusted_dynamic and (language != :python or table != nil) ->
+        {:error, Error.new(:invalid_trust_profile)}
+      language == :python and mode == :contract_bound and
+          Keyword.get(opts, :custody, :sub_direct) == :sub_direct and
+          route != :nif and not (is_binary(table) and Path.type(table) == :absolute) ->
+        {:error, Error.new(:missing_export_table)}
+      true -> select(language, route, opts)
     end
   end
 

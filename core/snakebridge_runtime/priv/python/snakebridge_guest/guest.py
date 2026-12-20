@@ -57,7 +57,7 @@ class Guest:
     }
 
     def __init__(self, worker_id, incarnation_id, *, capacity=1024, scope_capacity=4096,
-                 trust_profile="trusted_ffi", adapters=(), environment_claims=None, export_table=None):
+                 trust_profile="contract_bound", adapters=(), environment_claims=None, export_table=None):
         if not identifier(worker_id) or not identifier(incarnation_id):
             raise GuestError("invalid_worker_identity")
         if type(capacity) is not int or capacity < 1 or type(scope_capacity) is not int or scope_capacity < 1:
@@ -74,8 +74,10 @@ class Guest:
         # The host authenticates the table with its release. This is an extra
         # restriction on trusted FFI. It never enables reflective dispatch.
         self._exports = None
+        if trust_profile == "contract_bound" and export_table is None:
+            raise GuestError("invalid_export_table")
         if export_table is not None:
-            if (trust_profile != "trusted_ffi" or export_table.get("schema") != "snakebridge.python.exports/1"
+            if (trust_profile != "contract_bound" or type(export_table) is not dict or export_table.get("schema") != "snakebridge.python.exports/2"
                     or not identifier(export_table.get("generation_id")) or not export_table.get("exports")):
                 raise GuestError("invalid_export_table")
             entries = export_table["exports"]
@@ -84,7 +86,7 @@ class Guest:
             routes = {}
             for e in entries:
                 if (type(e) is not dict or e.get("receiver") is not False
-                        or not all(identifier(e.get(k)) for k in ("operation_id", "interface_id", "kind"))
+                        or not all(identifier(e.get(k)) for k in ("operation_id", "interface_id", "binding_id", "kind"))
                         or not identifier(e.get("module"), 1024) or type(e.get("path")) is not list
                         or not 1 <= len(e["path"]) <= 32 or not all(identifier(p, 1024) for p in e["path"])):
                     raise GuestError("invalid_export_table")
@@ -94,8 +96,8 @@ class Guest:
                 routes[pair] = (e["kind"], e["module"], tuple(e["path"]))
             self._exports = frozenset(pair + route for pair, route in routes.items())
         self.cleanup_failed = False
-        # Only explicitly advertised namespaces authorize a dispatch.
-        reflective = trust_profile == "trusted_ffi"
+        # Advertised namespaces describe support only.
+        reflective = trust_profile in ("contract_bound", "trusted_dynamic")
         self.capabilities = dict(type(self).capabilities) if reflective else {"serial": True}
         self.capabilities.update({
             "capability_schema": "snakepit.capabilities/1",
@@ -627,7 +629,7 @@ class Guest:
                 if operation.get("namespace") == "snakepit.resource":
                     if operation.get("ref") is not None:
                         raise GuestError("unapproved_export")
-                    if self._router.trust_profile != "trusted_ffi":
+                    if self._router.trust_profile == "constrained_service":
                         raise GuestError("capability_unsupported")
                     proposed = operation.get("payload", {}).get("scope")
                     if operation.get("name") == "open_scope":

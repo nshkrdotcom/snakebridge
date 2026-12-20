@@ -18,7 +18,7 @@ class GRPCChannelTests(unittest.TestCase):
         from snakebridge_channel.server import create_server
         from snakebridge_channel.protocol_pb2_grpc import EndpointStub
         self.grpc = grpc
-        self.server, self.service, endpoint = create_server(listen="127.0.0.1:0",
+        self.server, self.service, endpoint = create_server(trust_profile="trusted_dynamic", listen="127.0.0.1:0",
             worker_id="worker", token="fixture-token", insecure_loopback=True, session_ttl_ms=600)
         self.server.start()
         self.service.start()

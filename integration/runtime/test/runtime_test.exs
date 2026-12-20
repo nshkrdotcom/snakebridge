@@ -18,19 +18,24 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     %{root: root, token: token}
   end
 
-  defp launch(id, token) do
-    server = start_supervised!(Server.guest(id, token) |> then(&{Server, &1}))
+  defp launch(id, token, mode \\ :contract_bound) do
+    flags = case mode do
+      :contract_bound -> ["--export-table", SnakeBridge.RuntimeFixture.Bindings.table(token)]
+      :trusted_dynamic -> ["--trust-profile", "trusted_dynamic"]
+    end
+    server = start_supervised!(Server.guest(id, token, flags) |> then(&{Server, &1}))
     ready = Server.ready(server)
     admit = fn request, authority ->
-      interfaces = SnakeFixture.Generated.__snakebridge_interfaces__()
+      bindings = SnakeFixture.Generated.__snakebridge_bindings__()
       {:ok,
-       %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "fixture", isolation: :external, interfaces: interfaces},
-       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "fixture", request: request}}
+       %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "fixture", isolation: :external, bindings: bindings},
+       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "fixture", request: request, binding_id: bindings[request.operation.ref]}}
     end
 
     {server,
      [
        id: id,
+       admission_mode: mode,
        admission_policy: admit,
        binding: Snakepit.GRPC.Binding,
        binding_options: [
@@ -91,24 +96,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
              } =
                Generated.echo(context, [nil], %{"timeout" => 4})
 
-      assert %Outcome{
-               status: :completed,
-               value: %Snakepit.Core.Value.Extension{
-                 namespace: "python",
-                 name: "dict",
-                 value: [
-                   ["value", nil],
-                   [
-                     "kwargs",
-                     %Snakepit.Core.Value.Extension{
-                       namespace: "python",
-                       name: "dict",
-                       value: [["timeout", 4]]
-                     }
-                   ]
-                 ]
-               }
-             } =
+      assert %Outcome{status: :rejected} =
                SnakeBridge.call(context, "snakebridge_fixture", "echo", [nil], %{"timeout" => 4})
     end
 
@@ -117,8 +105,8 @@ defmodule SnakeBridge.RuntimeFixtureTest do
 
   test "two named pools retain independent settings and an endpoint scope survives pool restart",
        %{token: token} do
-    {_, first} = launch("one", token)
-    {_, second} = launch("two", token)
+    {_, first} = launch("one", token, :trusted_dynamic)
+    {_, second} = launch("two", token, :trusted_dynamic)
 
     start_supervised!(
       {Snakepit.Runtime,
@@ -144,7 +132,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
                ]
              }
            } =
-             Generated.echo(ctx(cpu), [2], %{})
+             SnakeBridge.call(ctx(cpu), "snakebridge_fixture", "echo", [2], %{})
 
     {:ok, scope} = Runtime.open_scope(ctx(cpu), "test-owner")
     scoped = ctx(cpu, scope)
@@ -180,7 +168,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
                ]
              }
            } =
-             Generated.echo(ctx(gpu), [3], %{})
+             SnakeBridge.call(ctx(gpu), "snakebridge_fixture", "echo", [3], %{})
 
     assert %Outcome{status: :completed, value: 12} = SnakeBridge.RuntimeFixture.DynamicCounter.add(scoped, handle, [2], %{})
     assert %Outcome{status: :completed, error: nil} = Runtime.close_scope(scoped)
@@ -255,7 +243,7 @@ defmodule SnakeBridge.RuntimeFixtureTest do
   end
 
   test "replacement incarnation rejects the original handle", %{token: token} do
-    {server, worker} = launch("replace", token)
+    {server, worker} = launch("replace", token, :trusted_dynamic)
 
     start_supervised!(
       {Snakepit.Runtime, authority_id: "replacement", workers: [worker], pools: []}
@@ -272,14 +260,14 @@ defmodule SnakeBridge.RuntimeFixtureTest do
     # Renewal may already have observed the lost session before this new call.
     # Pre-dispatch detection rejects; loss during dispatch remains unknown.
     # The separate dispatch-barrier test asserts the latter deterministically.
-    assert %Outcome{status: disconnected, error: error} = Generated.echo(ctx(target), [1], %{})
+    assert %Outcome{status: disconnected, error: error} = SnakeBridge.call(ctx(target), "snakebridge_fixture", "echo", [1], %{})
     assert disconnected in [:rejected, :unknown]
     refute is_nil(error)
 
     # A separate endpoint registration is a new authority epoch even if the logical worker name is reused.
     stop_supervised!(Snakepit.Runtime)
     stop_supervised("replace")
-    {_, replacement} = launch("replace", token)
+    {_, replacement} = launch("replace", token, :trusted_dynamic)
 
     start_supervised!(
       {Snakepit.Runtime, authority_id: "replacement", workers: [replacement], pools: []}

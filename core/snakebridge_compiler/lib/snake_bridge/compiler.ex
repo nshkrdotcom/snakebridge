@@ -23,7 +23,7 @@ defmodule SnakeBridge.Compiler do
   """
   alias SnakeBridge.Compiler.{Artifact, Identity, Observation, OperationIR, Plan, Symbol}
 
-  @reserved ~w(__snakebridge_interfaces__ after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__ __snakebridge_abi__ __snakebridge_generation__)
+  @reserved ~w(__snakebridge_bindings__ __snakebridge_interfaces__ after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__ __snakebridge_abi__ __snakebridge_generation__)
 
   defdelegate normalize(observations), to: Observation
   defdelegate environment(observations), to: Observation
@@ -98,6 +98,7 @@ defmodule SnakeBridge.Compiler do
       %{"operation_id" => pair.operation_id, "interface_id" => pair.interface_id}
     end) |> Enum.uniq() |> Enum.sort()
   end
+  def bindings(%Plan{bindings: rows}), do: OperationIR.binding_index(rows)
   def interface_digest(%Plan{} = plan), do: Identity.digest(interfaces(plan))
   def generation_id(%Plan{} = plan), do: generation_id_from_digest(plan_digest(plan))
   def generation_id_from_digest(hash), do: digest(:erlang.term_to_binary({semantic_id(), runtime_abi(), plan_encoding(), hash}, [:deterministic]))
@@ -109,9 +110,11 @@ defmodule SnakeBridge.Compiler do
     {:ok, Enum.map(files, fn {module, selected} ->
       exports = Enum.map(selected, &{&1.name, &1.arity})
       pairs = interfaces(%{plan | bindings: selected})
+      index = OperationIR.binding_index(selected)
       definitions = Enum.map_join(selected, "\n", &definition/1)
       source = "defmodule #{module} do\n  @moduledoc \"Generated Python exports. Pass an explicit context first.\"\n" <>
         "  def __snakebridge_exports__, do: #{inspect(exports, limit: :infinity)}\n" <>
+        "  def __snakebridge_bindings__, do: #{inspect(index, limit: :infinity)}\n" <>
         "  def __snakebridge_interfaces__, do: #{inspect(pairs, limit: :infinity)}\n" <>
         "  def __snakebridge_abi__, do: 2\n" <>
         "  def __snakebridge_generation__, do: #{inspect(generation)}\n\n" <>
@@ -156,13 +159,8 @@ defmodule SnakeBridge.Compiler do
     if module?(module) and name?(name) and available_shape(symbol) == :ok do
       ir = OperationIR.python(symbol, origin)
       receiver? = ir.lowering.receiver
-      fixed = fixed_args(symbol)
-      arity = cond do
-        is_list(fixed) -> length(fixed) + 1
-        receiver? -> 4
-        true -> 3
-      end
-      {:ok, %{module: module, name: name, arity: arity, fixed: fixed,
+      arity = if receiver?, do: 4, else: 3
+      {:ok, %{module: module, name: name, arity: arity, fixed: nil,
               receiver?: receiver?, symbol: symbol, ir: ir}}
     else
       {:error, :invalid_selection}
@@ -177,11 +175,11 @@ defmodule SnakeBridge.Compiler do
     end
   end
   # Only specialize one unambiguous, fully required positional shape.
-  defp fixed_args(%{kind: :call, signatures: [%{parameters: params}]}) when is_list(params) do
+  def fixed_args(%{kind: :call, signatures: [%{parameters: params}]}) when is_list(params) do
     if length(params) <= 32 and Enum.all?(params, &(&1.kind in [:positional_only, :positional_or_keyword] and &1.default == :missing)),
       do: Enum.with_index(params, fn _, i -> "arg#{i}" end)
   end
-  defp fixed_args(_), do: nil
+  def fixed_args(_), do: nil
 
   defp available_shape(%{kind: nil, identity: identity}), do: {:error, {:missing_observation, identity}}
   defp available_shape(%{kind: kind}) when kind in [:method, :attr, :set_attr],
@@ -194,7 +192,7 @@ defmodule SnakeBridge.Compiler do
   def name?(value), do: is_binary(value) and byte_size(value) <= 128 and value not in @reserved and Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, value)
 
   defp no_collisions(bindings) do
-    pairs = Enum.map(bindings, &OperationIR.identity(&1.ir))
+    pairs = Enum.map(bindings, &Map.take(OperationIR.identity(&1.ir), [:operation_id, :interface_id]))
     exports = Enum.map(bindings, &{&1.module, &1.name, &1.arity})
     modules = bindings |> Enum.map(& &1.module) |> Enum.uniq()
     paths = Enum.map(modules, &output_path/1)

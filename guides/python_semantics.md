@@ -49,7 +49,7 @@ The initial profile does not advertise push streaming, host callbacks, async gen
 
 ## Initial activity, trust and result contracts
 
-The versioned reflective namespace is `snakebridge.python/2`. `trusted_ffi` registers that namespace; `constrained_service` registers only explicit `app.*` versioned named-operation adapters. The latter has no generic reflection or resource-control operation by default. Adapter preparation is validation-only; invocation returns a semantic result to the one Guest settlement/staging pipeline. No adapter owns a separate resource table. Deployment must trust the adapter code itself.
+The versioned reflective namespace is `snakebridge.python/2`. `contract_bound` requires the generated table and verifies pair, kind and route. Only `trusted_dynamic` allows raw reflection. `constrained_service` registers only explicit `app.*` versioned named-operation adapters. The latter has no generic reflection or resource-control operation by default. Adapter preparation is validation-only; invocation returns a semantic result to the one Guest settlement/staging pipeline. No adapter owns a separate resource table. Deployment must trust the adapter code itself.
 
 The initial ordinary-awaitable policy is `refuse`: an awaitable is not returned as a successful opaque handle. A newly created native coroutine can be closed without executing its body; an arbitrary external task is not cancelled. Async event-loop ownership is a separate later profile.
 

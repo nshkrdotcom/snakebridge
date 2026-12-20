@@ -28,8 +28,10 @@ Keep Sub for managed children. Drop the channel and gRPC when a Rust socket bind
     {:ok, supervisor} = DynamicSupervisor.start_link(strategy: :one_for_one)
     {:ok, python} = SnakeBridge.Lite.connect(supervisor, :python,
       id: "analysis", custody: :attached, admission_policy: policy, binding_options: grpc_options)
-    Client.Math.sqrt(python.context, 81)  # recorded fixed signature
+    Client.Math.sqrt(python.context, [81], %{})
     SnakeBridge.Lite.stop(python)
+
+The attached Python server must already have its matching export table. For managed Python, supply `export_table: absolute_path` to Lite. The trusted bootstrap adapter must pass the selected profile and authenticated table to the guest. A separate `admission_mode: :trusted_dynamic` Python client has no table. Use it only for explicitly authorized reflection. A generated client cannot fall back to it.
 
 For managed execution supply executable and a trusted bootstrap adapter. Defaults are Sub Direct with :socket for Rust or :grpc for Python. The adapter receives guest metadata in opts[:guest], separate from transport options. Built-in managed bootstrap remains deferred. Every persistent endpoint gets a distinct PID pin. Reuse a context across calls, never across replacements.
 

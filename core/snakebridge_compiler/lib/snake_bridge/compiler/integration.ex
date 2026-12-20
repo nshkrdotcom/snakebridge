@@ -13,7 +13,7 @@ defmodule SnakeBridge.Compiler.Integration do
     defstruct @enforce_keys
   end
   defmodule PackageManifest do
-    @enforce_keys [:namespace_owner, :library_origin, :operation_refs, :runtime_contract,
+    @enforce_keys [:namespace_owner, :library_origin, :operation_refs, :bindings, :public_api, :runtime_contract,
                    :source_digest, :documentation_digest, :native_artifacts,
                    :dependency_closures, :qualification, :provenance, :license]
     defstruct @enforce_keys

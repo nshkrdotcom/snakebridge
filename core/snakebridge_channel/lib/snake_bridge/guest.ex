@@ -50,22 +50,27 @@ defmodule SnakeBridge.Guest do
   defp valid_options?(opts) do
     keys = [:resolution, :python, :worker_id, :listen, :token_file, :distribution, :module_roots,
       :insecure_loopback, :tls_cert, :tls_key, :client_ca, :session_ttl_ms, :max_frame_bytes,
-      :maximum_concurrent_rpcs, :trust_profile, :environment_file, :adapters]
+      :maximum_concurrent_rpcs, :trust_profile, :export_table, :environment_file, :adapters]
     Keyword.keyword?(opts) and match?({:ok, _}, Keyword.validate(opts, keys)) and
       (Keyword.has_key?(opts, :resolution) != Keyword.has_key?(opts, :python)) and
       bounded?(Keyword.get(opts, :session_ttl_ms, 30_000), 300, 300_000) and
       bounded?(Keyword.get(opts, :max_frame_bytes, 8_388_608), 4096, 8_388_608) and
       bounded?(Keyword.get(opts, :maximum_concurrent_rpcs, 32), 2, 128) and
-      Keyword.get(opts, :trust_profile, :trusted_ffi) in [:trusted_ffi, :constrained_service, "trusted_ffi", "constrained_service"] and
+      valid_profile?(Keyword.get(opts, :trust_profile, :contract_bound), opts[:export_table], Keyword.get(opts, :adapters, [])) and
       is_list(Keyword.get(opts, :adapters, [])) and Enum.all?(Keyword.get(opts, :adapters, []), &is_binary/1) and
       is_list(Keyword.get(opts, :module_roots, [])) and
       Enum.all?(Keyword.get(opts, :module_roots, []), &(is_binary(&1) and Path.type(&1) == :absolute))
   end
+  defp valid_profile?(:contract_bound, path, []), do: is_binary(path) and Path.type(path) == :absolute
+  defp valid_profile?(:trusted_dynamic, nil, []), do: true
+  defp valid_profile?(:constrained_service, nil, _), do: true
+  defp valid_profile?(_, _, _), do: false
+
   defp bounded?(value, low, high), do: is_integer(value) and value >= low and value <= high
   defp flags(opts) do
     for {key, flag} <- [session_ttl_ms: "--session-ttl-ms", max_frame_bytes: "--max-frame-bytes",
       maximum_concurrent_rpcs: "--maximum-concurrent-rpcs", trust_profile: "--trust-profile",
-      environment_file: "--environment-file"], value = Keyword.get(opts, key, Map.get(%{session_ttl_ms: 30_000, max_frame_bytes: 8_388_608, maximum_concurrent_rpcs: 32, trust_profile: :trusted_ffi}, key)), not is_nil(value),
+      export_table: "--export-table", environment_file: "--environment-file"], value = Keyword.get(opts, key, Map.get(%{session_ttl_ms: 30_000, max_frame_bytes: 8_388_608, maximum_concurrent_rpcs: 32, trust_profile: :contract_bound}, key)), not is_nil(value),
       reduce: [] do
         acc -> acc ++ [flag, to_string(value)]
     end

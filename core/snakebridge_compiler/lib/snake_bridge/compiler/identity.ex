@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Compiler.Identity do
   @moduledoc """
   Library origin, upstream item and explicit projection name an operation.
-  Only its boundary semantics and language ABI identify an interface. Public
+  The interface pins boundary semantics. The binding pins ABI and lowering. Public
   spelling, documentation, export set, artifact and deployment remain separate.
   Unresolved origins are local development identities; not publication identities.
   """
@@ -21,14 +21,22 @@ defmodule SnakeBridge.Compiler.Identity do
       else: %{status: :unresolved, family: Atom.to_string(language) <> ":" <> fallback}
   end
 
-  # Only callable IDs use this versioned semantic projection. The compiler
-  # issues both strings. Guest SDKs compare them as opaque bytes.
+  # Operation, interface and binding IDs use this versioned semantic projection. The compiler
+  # issues all three strings. Guest SDKs compare them as opaque bytes.
   def encoding, do: "snakebridge.semantic/1"
 
+  # Every direct binding has a scoped origin. Only a separately qualified
+  # equivalence declaration may choose a shared, language-neutral contract.
   def operation(ir) do
-    operation = fingerprint({"snakebridge.operation/2", ir.language, ir.origin, ir.item, ir.projection, ir.kind})
-    interface = fingerprint({"snakebridge.interface/2", operation, ir.abi, ir.semantic})
-    %{operation_id: operation, interface_id: interface}
+    {origin, item, projection, kind, semantic} = case ir.equivalence do
+      nil -> {{:native, ir.language, ir.origin}, ir.item, ir.projection, ir.kind, ir.semantic}
+      eq -> {{:shared, eq.family}, eq.item, eq.projection, eq.kind, eq.semantic}
+    end
+    op = fingerprint({"snakebridge.operation/3", origin, item, projection, kind})
+    iface = fingerprint({"snakebridge.interface/3", op, semantic})
+    binding = fingerprint({"snakebridge.binding/1", op, iface, ir.language, ir.abi,
+                           ir.origin, ir.item, ir.projection, ir.kind, ir.semantic, ir.lowering})
+    %{operation_id: op, interface_id: iface, binding_id: binding}
   end
 
   @doc false

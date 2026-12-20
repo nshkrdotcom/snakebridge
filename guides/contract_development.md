@@ -52,7 +52,7 @@ The offline consumer can start from recorded inputs before managed guests exist.
 
 StreamData 1.4.0 is test-only. The live property reuses four guests for 100 short histories. Reproduce a failure with the printed seed. The per-route cases use barriers to establish contention, deadlines and loss after a recorded effect. Wire-specific destructive faults run once per common adapter on each OS.
 
-B1 compiles real generated Elixir and Rust and checks visible docs. The Python test invokes Guest directly. B2–B4 require authenticated Sub bootstrap and a Rust host staged as integration/contracts/stage/reference_guest[.exe] with the full generated interface. These are pending. A deferred result or missing binary blocks the gate. The lifetime driver covers normal stop, supervisor death and abrupt VM halt. It observes Linux root exit via pidfd and Windows root plus descendant exit via retained process handles. It requires Python pidfd support on Linux. A supervisor exit alone cannot satisfy this gate.
+B1 compiles real generated Elixir and Rust and checks visible docs. The Python test invokes Guest directly. Stage the matching Python `exports_<generation>.json` as `integration/contracts/stage/exports.json` for managed and attached cases. B2–B4 require authenticated Sub bootstrap and a Rust host staged as integration/contracts/stage/reference_guest[.exe] with the full generated interface. These are pending. A deferred result or missing binary blocks the gate. The lifetime driver covers normal stop, supervisor death and abrupt VM halt. It observes Linux root exit via pidfd and Windows root plus descendant exit via retained process handles. It requires Python pidfd support on Linux. A supervisor exit alone cannot satisfy this gate.
 
 For B5 package the actual release and run a clean consumer outside the checkout, with no sibling paths or local interpreter imports. Archive lock digests, tool versions, ExUnit seed and result including omissions. A source-only pass never certifies the packaged release.
 
@@ -61,6 +61,6 @@ and a working local venv. It starts an independent Python service as a test
 peer on an ephemeral loopback listener and proves both denial and success.
 Its test-only Port does not exercise Sub. For B5 copy fixtures/staged.exs and fixtures/routes.exs
 to the isolated candidate consumer and run
-`mix run --no-compile staged.exs VENV_PYTHON RUST_HOST MODULE_DIRECTORY DOC_DIRECTORY`
+`mix run --no-compile staged.exs VENV_PYTHON RUST_HOST MODULE_DIRECTORY DOC_DIRECTORY EXPORT_TABLE`
 with relative paths to staged artifacts. Remove access to sibling checkouts.
 The existing signed Hex consumer gate covers package identity separately.

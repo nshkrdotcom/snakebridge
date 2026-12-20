@@ -44,7 +44,7 @@ descriptors, paths and exports.
 
 ## Generated API
 
-Fixed required positional functions take a context followed by individual values.
+Only explicitly pinned positional projections take individual values after the context.
 Other module functions, constructors and class/static methods take `(context, args,
 kwargs)`. Generated instance methods remain blocked until a typed receiver profile
 binds the member to the owning domain. The trusted dynamic API supports explicit receivers.

@@ -102,6 +102,7 @@ defmodule ContractDoctor do
         digest = :crypto.hash(:sha256, source) |> Base.encode16(case: :lower)
         unless digest == entry["sha256"], do: fail("generated file differs from inventory")
       end
+      file(Path.join(@consumer, "stage/exports.json"))
       file(Path.join(@consumer, "stage/reference_peer.py"))
       file(Path.join(@consumer, if(windows, do: "stage/snakebridge-rust-observer.exe", else: "stage/snakebridge-rust-observer")))
       file(Path.join(@consumer, if(windows, do: "stage/reference_guest.exe", else: "stage/reference_guest")))

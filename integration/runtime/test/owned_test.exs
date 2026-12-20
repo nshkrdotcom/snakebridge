@@ -1,6 +1,5 @@
 defmodule SnakeBridge.OwnedRuntimeFixtureTest do
   use ExUnit.Case, async: true
-  alias SnakeFixture.Generated
   alias Snakepit.Core.{Handle, Outcome}
   alias Snakepit.Worker.{Lifecycle, Systemd}
   @moduletag :systemd
@@ -55,6 +54,7 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
         listen: endpoint,
         token_file: token,
         python: python,
+        trust_profile: :trusted_dynamic,
         insecure_loopback: true,
         module_roots: [@fixtures]
       )
@@ -81,11 +81,12 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
        workers: [
          [
            id: "owned",
+           admission_mode: :trusted_dynamic,
            admission_policy: fn request, authority ->
-             interfaces = SnakeFixture.Generated.__snakebridge_interfaces__()
+             bindings = SnakeFixture.Generated.__snakebridge_bindings__()
              {:ok,
-              %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "owned", isolation: :external, interfaces: interfaces},
-              %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "owned", request: request}}
+              %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "owned", isolation: :external, bindings: bindings},
+              %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "owned", request: request, binding_id: bindings[request.operation.ref]}}
            end,
            binding: Snakepit.GRPC.Binding,
            binding_options: [
@@ -110,7 +111,7 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
       )
 
     assert %Outcome{status: :completed, value: %Snakepit.Core.Value.Extension{namespace: "python", name: "dict", value: [["value", 17], ["kwargs", %Snakepit.Core.Value.Extension{name: "dict", value: []}]]}} =
-             Generated.echo(context, [17], %{})
+             SnakeBridge.call(context, "snakebridge_fixture", "echo", [17], %{})
 
     {:ok, scope} = SnakeBridge.open_scope(context, "owned-test-owner")
     {:ok, scoped} = SnakeBridge.Context.with_scope(context, scope)

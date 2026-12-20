@@ -4,7 +4,7 @@ defmodule SnakeBridge.Compiler.Surface do
   It grants no authority to import a package, load a binary or execute a call.
   """
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Frontend, Identity, Observation, OperationIR}
+  alias SnakeBridge.Compiler.{Frontend, Identity, Observation, OperationIR, PublicAPI}
 
   defmodule Snapshot do
     @moduledoc false
@@ -63,12 +63,17 @@ defmodule SnakeBridge.Compiler.Surface do
          {:ok, frontend} <- Frontend.select(lang, Map.get(lib, :frontend)),
          {:ok, inventory} <- frontend.inventory(obs, mod),
          :ok <- validate_inventory(inventory, lang),
-         rows = Enum.sort_by(inventory, & &1.route),
+         {:ok, projected} <- PublicAPI.apply_to(inventory, Map.get(lib, :public_api)),
+         {:ok, qualified} <- qualify(projected, Map.get(lib, :equivalences, %{})),
+         rows = Enum.sort_by(qualified, & &1.route),
          {:ok, rules} <- rules(lib, rows, mode) do
       entries = Enum.map(rows, &decide(&1, rules, mod))
       selected = Enum.filter(entries, &(&1.status == "selected"))
       limit = if mode == :preferred, do: 64, else: 1024
+      selected_routes = MapSet.new(selected, & &1.route)
+      public = for row <- rows, MapSet.member?(selected_routes, row.route), do: PublicAPI.describe(mod, row)
       blockers = cond do
+        lib[:public_api] != nil and lib.public_api != public -> ["public_api_drift"]
         selected == [] -> ["empty_selection"]
         length(selected) > limit -> ["review_selection_budget"]
         Enum.any?(entries, &(&1.status == "blocked")) -> ["unsupported_explicit_selection"]
@@ -81,12 +86,11 @@ defmodule SnakeBridge.Compiler.Surface do
         {key, list} when key in ["symbols", "failures"] and is_list(list) -> {key, Enum.sort(list)}
         pair -> pair
       end)
-      report = %{identity_encoding: Identity.encoding(), module: mod, language: to_string(lang), mode: to_string(mode),
+      report = %{public_api: public, public_api_id: PublicAPI.digest(public), identity_encoding: Identity.encoding(), module: mod, language: to_string(lang), mode: to_string(mode),
         coverage: Map.get(obs, "coverage", "supplied_inventory"), entries: entries, blockers: blockers,
         resolution: Map.get(obs, "resolution", "unverified"),
         evidence_id: digest({evidence, rows}), docs_id: digest(Enum.map(rows, &{&1.route, &1.doc})),
         operations_id: digest(Enum.map(selected, &Map.take(&1.operation, [:operation_id, :interface_id])))}
-      selected_routes = MapSet.new(selected, & &1.route)
       projections = for row <- rows, MapSet.member?(selected_routes, row.route), do: row.projection
       {:ok, %{module: mod, report: report, emission: %{frontend: frontend, rows: projections}}}
     else
@@ -98,6 +102,23 @@ defmodule SnakeBridge.Compiler.Surface do
 
   # The planner projects review data from IR. Frontends cannot provide an
   # independent version of the semantic contract or omit the public arity.
+  defp qualify(rows, mappings) when is_map(mappings) do
+    if Enum.all?(Map.keys(mappings), fn route -> Enum.any?(rows, &(&1.route == route)) end) do
+      Observation.collect(rows, fn row ->
+        case Map.fetch(mappings, row.route) do
+          :error -> {:ok, row}
+          {:ok, mapping} when not is_nil(row.projection) ->
+            with {:ok, ir} <- OperationIR.qualify(row.projection.ir, mapping),
+              do: {:ok, put_in(row.projection.ir, ir)}
+          _ -> {:error, :unqualified_mapping}
+        end
+      end)
+    else
+      {:error, :unqualified_mapping}
+    end
+  end
+  defp qualify(_, _), do: {:error, :unqualified_mapping}
+
   defp validate_inventory(rows, language) do
     valid = fn
       %{reason: nil, selection: %{name: name}, projection: %{name: name, arity: arity,
@@ -154,7 +175,10 @@ defmodule SnakeBridge.Compiler.Surface do
       declared = Enum.map(ops, &{&1.namespace, &1.name, &1.arity}) |> Enum.sort()
       emitted = for artifact <- build.elixir, {name, arity} <- artifact.exports,
         do: {artifact.module, name, arity}
-      if expected == build.interfaces and declared == Enum.sort(emitted) do
+      expected_bindings = Map.new(ops, fn op ->
+        {%{"operation_id" => op.operation_id, "interface_id" => op.interface_id}, op.binding_id}
+      end)
+      if expected == build.interfaces and expected_bindings == build.bindings and declared == Enum.sort(emitted) do
         info = Map.merge(report, %{generation_id: build.generation_id, interfaces: expected, plan_id: id})
         {:ok, Map.put(build, :report, info)}
       else

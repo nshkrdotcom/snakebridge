@@ -69,6 +69,7 @@ impl Matched {
 
 pub struct Export {
     route: &'static str,
+    binding_id: &'static str,
     abi: &'static str,
     operation: &'static str,
     interface: &'static str,
@@ -77,9 +78,10 @@ pub struct Export {
 
 impl Export {
     pub const fn new(route: &'static str, abi: &'static str, operation: &'static str,
-                     interface: &'static str, dispatch: fn(Matched) -> DispatchOutcome) -> Self {
-        Self { route, abi, operation, interface, dispatch }
+                     interface: &'static str, binding_id: &'static str, dispatch: fn(Matched) -> DispatchOutcome) -> Self {
+        Self { route, abi, operation, interface, binding_id, dispatch }
     }
+    pub fn binding_id(&self) -> &'static str { self.binding_id }
     pub fn route(&self) -> &'static str { self.route }
     pub fn operation(&self) -> &'static str { self.operation }
     pub fn interface(&self) -> &'static str { self.interface }

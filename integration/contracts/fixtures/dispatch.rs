@@ -39,7 +39,7 @@ fn wrong_interface_or_shape_cannot_be_a_success() {
 #[test]
 fn ambiguous_expired_or_wrong_abi_calls_cannot_enter_native_code() {
     use snakebridge_guest::Export;
-    let export = || Export::new("probe", "abi", "op", "pair", |_| panic!("unexpected effect"));
+    let export = || Export::new("probe", "abi", "op", "pair", "binding", |_| panic!("unexpected effect"));
     let call = |abi, budget| Call::new(
         Correlation::new("0123456789abcdef0123456789abcdef", "fedcba9876543210",
                          None, "req", "attempt"),

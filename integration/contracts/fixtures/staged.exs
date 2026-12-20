@@ -2,9 +2,9 @@
 # Arguments are relative paths inside the staged release, including the venv.
 Code.require_file("routes.exs", __DIR__)
 alias Reference.Routes
-[python, rust, modules, docs] = System.argv()
+[python, rust, modules, docs, table] = System.argv()
 root = File.cwd!()
-for path <- [python, rust, modules, docs] do
+for path <- [python, rust, modules, docs, table] do
   unless Path.type(path) == :relative and ".." not in Path.split(path) and File.exists?(path),
     do: raise("consumer inputs must be staged under the working directory")
 end
@@ -16,7 +16,7 @@ for module <- ~w(Reference.Python Reference.Rust Reference.Hex) do
   unless File.regular?(Path.join(docs, module <> ".html")), do: raise("missing release docs")
 end
 {:ok, host} = DynamicSupervisor.start_link(strategy: :one_for_one)
-paths = %{python: Path.expand(python), rust: Path.expand(rust), modules: Path.expand(modules)}
+paths = %{python: Path.expand(python), rust: Path.expand(rust), modules: Path.expand(modules), table: Path.expand(table)}
 for {lang, wire} = route <- Routes.all() do
   options = Routes.options(route, "staged-#{lang}-#{wire}", paths)
   # Exercise the advertised defaults with no explicit custody or transport.

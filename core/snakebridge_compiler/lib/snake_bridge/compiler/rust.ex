@@ -43,7 +43,7 @@ defmodule SnakeBridge.Compiler.Rust do
 
   @doc "Emit from selected, validated lowering records; no source observation or selection."
   def emit_plan(module, rows, evidence_id) do
-    pairs = Enum.map(rows, &OperationIR.identity(&1.ir))
+    pairs = Enum.map(rows, &Map.take(OperationIR.identity(&1.ir), [:operation_id, :interface_id]))
     if length(pairs) != length(Enum.uniq(pairs)) do
       {:error, :ambiguous_dispatch_pair}
     else
@@ -52,6 +52,7 @@ defmodule SnakeBridge.Compiler.Rust do
   end
 
   defp emit_unique(module, rows, evidence_id) do
+    index = OperationIR.binding_index(rows)
     rows = rows |> Enum.sort_by(& &1.name) |> Enum.map(fn projection ->
       projection.ir.lowering
       |> Map.merge(OperationIR.identity(projection.ir))
@@ -61,6 +62,7 @@ defmodule SnakeBridge.Compiler.Rust do
     interfaces = rows |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id}) |> Enum.uniq() |> Enum.sort()
     exports = Enum.map(rows, &{&1.name, length(&1.args) + 1})
     source = "defmodule #{module} do\n  @moduledoc \"Generated Rust exports. Pass a SnakeBridge context as the first argument.\"\n" <>
+      "  def __snakebridge_bindings__, do: #{inspect(index, limit: :infinity)}\n" <>
       "  def __snakebridge_interfaces__, do: #{inspect(interfaces, limit: :infinity)}\n" <>
       "  def __snakebridge_generation__, do: #{inspect(id)}\n" <>
       Enum.map_join(rows, "", &wrapper/1) <> "end\n"
@@ -80,11 +82,11 @@ defmodule SnakeBridge.Compiler.Rust do
         }
     }
     """
-    {:ok, %{generation_id: id, interfaces: interfaces, elixir: [artifact], guest: [%{path: "bindings_#{id}.rs", source: guest}]}}
+    {:ok, %{generation_id: id, interfaces: interfaces, bindings: index, elixir: [artifact], guest: [%{path: "bindings_#{id}.rs", source: guest}]}}
   end
 
   defp export(row) do
-    ~s|    snakebridge_guest::Export::new("#{row.path}", ABI, "#{row.operation_id}", "#{row.interface_id}", dispatch),|
+    ~s|    snakebridge_guest::Export::new("#{row.path}", ABI, "#{row.operation_id}", "#{row.interface_id}", "#{row.binding_id}", dispatch),|
   end
 
   defp wrapper(row) do

@@ -2,7 +2,7 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
   @moduledoc false
   alias SnakeBridge.Compiler
 
-  def compile do
+  defp plan do
     kinds = [
       {"echo", "call", ["echo"]},
       {"block", "call", ["block_after_dispatch"]},
@@ -33,7 +33,18 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
 
     {:ok, symbols} = Compiler.normalize(raw)
     {:ok, plan} = Compiler.plan(symbols, selections)
-    {:ok, [artifact]} = Compiler.emit(plan)
+    plan
+  end
+
+  def table(token) do
+    {:ok, %{guest: [table]}} = Compiler.Bindings.emit_python_plan(plan())
+    path = Path.expand(token <> ".exports.json")
+    File.write!(path, table.source)
+    path
+  end
+
+  def compile do
+    {:ok, [artifact]} = Compiler.emit(plan())
     Code.compile_string(artifact.source)
     :ok
   end

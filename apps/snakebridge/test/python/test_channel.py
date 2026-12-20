@@ -57,7 +57,7 @@ class WireTests(unittest.TestCase):
         self.assertEqual(outcome, wire.decode_outcome(wire.encode_outcome(outcome)))
 
     def test_actual_complete_frame_encoder_precedes_guest_handle_commit(self):
-        guest = Guest("w", "i")
+        guest = Guest("w", "i", trust_profile="trusted_dynamic")
         scope = dict(authority_id="a", authority_epoch="e", domain_id="w", domain_epoch="i",
                      id="s", owner_id="owner", generation=0, pool=None)
         guest.open_scope(scope)

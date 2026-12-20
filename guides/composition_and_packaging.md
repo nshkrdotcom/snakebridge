@@ -34,7 +34,7 @@ The authored Runtime dependency is fixed. The explicit publication wrapper stage
 
 ## Deployment and trust
 
-Local, remote, or separately managed container guests use the same authenticated channel. TLS is the default; insecure loopback is explicit. `trusted_ffi` executes arbitrary Python with the guest account privileges; `constrained_service` permits only registered exact-version named handlers and defaults to copied-only results. Neither is a Python sandbox. Resource limits and process privileges are deployment choices. Systemd ownership is optional and requires positive containment evidence; a portable external guest remains attached, never silently downgraded to an owned best-effort process group.
+Local, remote, or separately managed container guests use the same authenticated channel. TLS is the default; insecure loopback is explicit. The default `contract_bound` profile requires the release export table. Explicit `trusted_dynamic` executes arbitrary Python with guest account privileges. `constrained_service` permits only registered exact-version named handlers and defaults to copied-only results. Neither is a Python sandbox. Resource limits and process privileges are deployment choices. Systemd ownership is optional and requires positive containment evidence; a portable external guest remains attached, never silently downgraded to an owned best-effort process group.
 
 ## Configuration
 

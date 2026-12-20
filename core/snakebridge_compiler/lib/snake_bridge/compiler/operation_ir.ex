@@ -9,7 +9,31 @@ defmodule SnakeBridge.Compiler.OperationIR do
   """
   alias SnakeBridge.Compiler.Identity
   @enforce_keys [:language, :origin, :item, :projection, :abi, :kind, :semantic, :lowering]
-  defstruct @enforce_keys
+  defstruct @enforce_keys ++ [equivalence: nil]
+
+  # The build authority supplies qualified mappings over exact native bindings.
+  # Foreign observations alone cannot declare equivalence.
+  defmodule Equivalence do
+    @enforce_keys [:family, :item, :projection, :kind, :semantic, :native_binding_id,
+                   :qualification_id]
+    defstruct @enforce_keys
+  end
+
+  def qualify(%__MODULE__{equivalence: nil, origin: %{status: :declared}} = ir,
+              %Equivalence{} = eq) do
+    if eq.native_binding_id == identity(ir).binding_id and
+         Enum.all?([eq.family, eq.item, eq.projection, eq.qualification_id], &(is_binary(&1) and byte_size(&1) in 1..512)) and
+         eq.kind == ir.kind and is_map(eq.semantic) and map_size(eq.semantic) > 0,
+      do: {:ok, %{ir | equivalence: eq}}, else: {:error, :unqualified_mapping}
+  end
+  def qualify(_, _), do: {:error, :unqualified_mapping}
+
+  def binding_index(rows) do
+    Map.new(rows, fn row ->
+      ids = identity(row.ir)
+      {%{"operation_id" => ids.operation_id, "interface_id" => ids.interface_id}, ids.binding_id}
+    end)
+  end
 
   def python(symbol, origin) do
     shapes = case symbol.signatures do
@@ -48,7 +72,8 @@ defmodule SnakeBridge.Compiler.OperationIR do
   @doc "Public, JSON-safe view of the canonical planned semantics."
   def review(%__MODULE__{} = ir) do
     Map.merge(identity(ir), %{kind: to_string(ir.kind), lowering: ir.abi,
-      semantic: public_data(ir.semantic)})
+      semantic: public_data(if(ir.equivalence, do: ir.equivalence.semantic, else: ir.semantic)),
+      equivalence: public_data(ir.equivalence)})
   end
   defp public_data(value) when is_tuple(value), do: value |> Tuple.to_list() |> public_data()
   defp public_data(value) when is_list(value), do: Enum.map(value, &public_data/1)

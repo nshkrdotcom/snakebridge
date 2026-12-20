@@ -58,7 +58,10 @@ defmodule Reference.ManagedTest do
       a = connect(host, @route, "a")
       b = connect(host, @route, "b")
       marker = Path.join(dir, "effects")
-      denied = connect(host, @route, "denied", admission_policy: nil)
+      {lang, _} = @route
+      opts = Routes.options(@route, "missing") |> Keyword.delete(:admission_policy)
+      assert {:error, %{code: :admission_denied}} = Lite.connect(host, lang, opts)
+      denied = connect(host, @route, "denied", admission_policy: fn _, _ -> :deny end)
       assert %{status: :rejected, error: %{code: :admission_denied} = error} =
         call(@route, denied, :record, [marker, "private-input"])
       refute inspect(error) =~ "private-input"
@@ -128,11 +131,13 @@ defmodule Reference.ManagedTest do
   test "B3 copied-only Python refuses scopes before doing work", %{host: host} do
     ctx = connect(host, {:python, :stdio}, "copy").context
     assert {:error, %{code: :unsupported_capability}} = Runtime.open_scope(ctx, "owner")
+    raw = %{abi: 2, kind: :call, module: "reference_guest", path: ["echo"]}
+    assert %{status: :rejected} = Runtime.invoke(ctx, raw, ["private"], %{})
     assert %{value: "ok"} = Python.echo(ctx, ["ok"], %{})
   end
 
   test "B3 Python gRPC resources belong to one owner and expire on release", %{host: host} do
-    client = connect(host, {:python, :grpc}, "scoped")
+    client = connect(host, {:python, :grpc}, "scoped", admission_mode: :trusted_dynamic, export_table: nil)
     {:ok, scope} = Runtime.open_scope(client.context, "owner")
     {:ok, ctx} = Context.with_scope(client.context, scope)
     constructor = %{abi: 2, kind: :construct, module: "reference_guest", path: ["Counter"]}

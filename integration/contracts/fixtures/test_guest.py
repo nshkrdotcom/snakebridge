@@ -8,6 +8,7 @@ from uuid import uuid4
 
 sys.path[:0] = [str(Path(__file__).resolve().parent),
                 str(Path(__file__).resolve().parents[3] / "core/snakebridge_runtime/priv/python")]
+from snakebridge_guest.values import GuestError
 from snakebridge_guest import Bytes, Extension, Guest, current_trace
 
 
@@ -23,6 +24,10 @@ def call(guest, name, args, kwargs):
 
 
 class GuestContract(unittest.TestCase):
+    def test_unbound_guest_never_falls_back_to_reflection(self):
+        with self.assertRaises(GuestError):
+            Guest(uuid4().hex, uuid4().hex)
+
     def test_isolated_concurrent_calls(self):
         gate = threading.Barrier(4, timeout=5)
         cases = [("describe", [], [], "omitted"), ("describe", [], [["value", None]], "none"),
@@ -30,7 +35,7 @@ class GuestContract(unittest.TestCase):
                  ("echo", ["λ"], [], "λ")]
 
         def invoke(case):
-            guest = Guest(uuid4().hex, uuid4().hex)
+            guest = Guest(uuid4().hex, uuid4().hex, trust_profile="trusted_dynamic")
             gate.wait()
             return call(guest, *case[:3])
 

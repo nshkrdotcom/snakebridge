@@ -48,7 +48,8 @@ def main():
     parser.add_argument("--session-ttl-ms", type=int, default=30_000)
     parser.add_argument("--max-frame-bytes", type=int, default=8_388_608)
     parser.add_argument("--maximum-concurrent-rpcs", type=int, default=32)
-    parser.add_argument("--trust-profile", choices=("trusted_ffi", "constrained_service"), default="trusted_ffi")
+    parser.add_argument("--trust-profile", choices=("contract_bound", "trusted_dynamic", "constrained_service"), default="contract_bound")
+    parser.add_argument("--export-table")
     parser.add_argument("--adapter", action="append", default=[], help="trusted module:factory")
     parser.add_argument("--environment-file", help="bounded operator-attested compatibility claims JSON")
     args = parser.parse_args()
@@ -72,6 +73,15 @@ def main():
             if len(data) > 65536:
                 raise ValueError("environment claims exceed limit")
             claims = {"operator_attested": json.loads(data)}
+        if (args.trust_profile == "contract_bound") != (args.export_table is not None):
+            raise ValueError("export table and profile disagree")
+        table = None
+        if args.export_table is not None:
+            with Path(args.export_table).open("rb") as handle:
+                raw = handle.read(16_777_217)
+            if len(raw) > 16_777_216:
+                raise ValueError("export table exceeds limit")
+            table = json.loads(raw)
         launch_secret = None
         credentials = os.environ.get("CREDENTIALS_DIRECTORY")
         if credentials:
@@ -86,7 +96,7 @@ def main():
             client_ca=args.client_ca, insecure_loopback=args.insecure_loopback,
             session_ttl_ms=args.session_ttl_ms, max_frame_bytes=args.max_frame_bytes,
             maximum_concurrent_rpcs=args.maximum_concurrent_rpcs, trust_profile=args.trust_profile,
-            adapters=adapters, environment_claims=claims, launch_secret=launch_secret)
+            adapters=adapters, export_table=table, environment_claims=claims, launch_secret=launch_secret)
         server.start()
         service.start()
     except (ValueError, OSError, ImportError, AttributeError):

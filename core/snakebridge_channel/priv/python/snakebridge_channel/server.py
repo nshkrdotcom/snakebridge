@@ -48,7 +48,7 @@ def read_token(path):
 class Endpoint:
     def __init__(self, *, worker_id, token, ttl_ms=30_000, maximum=MAX_FRAME_BYTES,
                  incarnation_id=None, guest=None, clock=time.monotonic,
-                 trust_profile="trusted_ffi", adapters=(), environment_claims=None, launch_secret=None):
+                 trust_profile="contract_bound", adapters=(), environment_claims=None, launch_secret=None, export_table=None):
         if not valid_identifier(worker_id):
             raise ValueError("invalid worker identity")
         self.worker_id = worker_id
@@ -61,7 +61,7 @@ class Endpoint:
         self._clock = clock
         self._lease = Lease(ttl_ms=ttl_ms)
         self._guest = guest or Guest(worker_id, self.incarnation_id, trust_profile=trust_profile,
-                                     adapters=adapters, environment_claims=environment_claims)
+                                     adapters=adapters, export_table=export_table, environment_claims=environment_claims)
         self._guest_lock = threading.Lock()
         self._stop = threading.Event()
         self._sweeper = threading.Thread(target=self._sweep, name="snakebridge-session-lease", daemon=True)
@@ -244,8 +244,8 @@ class Endpoint:
 def create_server(*, listen, worker_id, token, tls_cert=None, tls_key=None,
                   client_ca=None, insecure_loopback=False, session_ttl_ms=30_000,
                   max_frame_bytes=MAX_FRAME_BYTES, maximum_concurrent_rpcs=32,
-                  guest=None, incarnation_id=None, trust_profile="trusted_ffi",
-                  adapters=(), environment_claims=None, launch_secret=None):
+                  guest=None, incarnation_id=None, trust_profile="contract_bound",
+                  adapters=(), environment_claims=None, launch_secret=None, export_table=None):
     host, port = split_endpoint(listen)
     if type(max_frame_bytes) is not int or not 4096 <= max_frame_bytes <= MAX_FRAME_BYTES:
         raise ValueError("frame limit must be between 4096 and 8388608 bytes")
@@ -258,7 +258,7 @@ def create_server(*, listen, worker_id, token, tls_cert=None, tls_key=None,
         raise ValueError("TLS certificate and key are required")
     service = Endpoint(worker_id=worker_id, token=token, ttl_ms=session_ttl_ms,
                        maximum=max_frame_bytes, guest=guest, incarnation_id=incarnation_id,
-                       trust_profile=trust_profile, adapters=adapters, environment_claims=environment_claims, launch_secret=launch_secret)
+                       trust_profile=trust_profile, adapters=adapters, export_table=export_table, environment_claims=environment_claims, launch_secret=launch_secret)
     server = grpc.server(ThreadPoolExecutor(max_workers=8, thread_name_prefix="snakebridge-rpc"),
         maximum_concurrent_rpcs=maximum_concurrent_rpcs,
         options=[("grpc.max_receive_message_length", max_frame_bytes - 5),

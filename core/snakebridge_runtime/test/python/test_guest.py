@@ -43,7 +43,7 @@ class Fixture:
 class GuestTests(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(SPEC, "the semantic guest implementation is absent")
-        self.guest = Guest("worker-1", "incarnation-1", capacity=4)
+        self.guest = Guest("worker-1", "incarnation-1", capacity=4, trust_profile="trusted_dynamic")
         self.scope = {
             "authority_id": "authority-1", "authority_epoch": "epoch-1",
             "domain_id": "worker-1", "domain_epoch": "incarnation-1",

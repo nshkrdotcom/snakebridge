@@ -42,6 +42,7 @@ defmodule Mix.Tasks.Snakebridge.Bind do
       do: Mix.raise("Invalid or conflicting library origin")
     observation = if declared, do: Map.put(observation, "library_origin", declared), else: observation
     spec = %{language: lang, module: module, observation: observation, exclude: Map.get(entry, "exclude", [])}
+    spec = if Map.has_key?(entry, "public_api"), do: Map.put(spec, :public_api, entry["public_api"]), else: spec
     if Map.has_key?(entry, "preferred"), do: Map.put(spec, :preferred, entry["preferred"]), else: spec
   end
 

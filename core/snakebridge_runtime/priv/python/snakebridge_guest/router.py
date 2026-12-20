@@ -12,12 +12,14 @@ class GuestAdapter(Protocol):
 
 class GuestRouter:
     def __init__(self, trust_profile, adapters):
-        if trust_profile not in ("trusted_ffi", "constrained_service"):
+        if trust_profile not in ("contract_bound", "trusted_dynamic", "constrained_service"):
             raise ValueError("invalid trust profile")
         self.trust_profile = trust_profile
         self._routes = {}
-        if trust_profile == "trusted_ffi":
+        if trust_profile in ("contract_bound", "trusted_dynamic"):
             self._routes[REFLECTION] = None
+        if adapters and trust_profile != "constrained_service":
+            raise ValueError("application adapters require a constrained service")
         for adapter in adapters:
             for namespace in adapter.namespaces():
                 if (not identifier(namespace) or not namespace.startswith("app.") or

@@ -27,7 +27,7 @@ Source and publication selection are explicit build operations, not runtime sett
 |---|---|
 | Context | Explicit target/executor; `budget_ms: 30000` (1–86400000); `result_policy: :copy`, optional scope, parent trace, requirements and executor options. Each invocation gets a fresh child span. |
 | Env | Explicit interpreter or provider; absolute resolved executable and distinct child overrides. Python import-policy variables are rejected. |
-| Guest | Exactly one `python` or `resolution`; worker, listen and token file required. `distribution: :bundled`; `module_roots: []` (bundled only); TLS by default. `session_ttl_ms: 30000` (300–300000), `max_frame_bytes: 8388608` (4096–8388608), `maximum_concurrent_rpcs: 32` (2–128), `trust_profile: :trusted_ffi`; explicit adapters/evidence. |
+| Guest | Exactly one `python` or `resolution`; worker, listen and token file required. `distribution: :bundled`; `module_roots: []` (bundled only); TLS by default. `session_ttl_ms: 30000` (300–300000), `max_frame_bytes: 8388608` (4096–8388608), `maximum_concurrent_rpcs: 32` (2–128), `trust_profile: :contract_bound` requires an absolute `export_table`. Use `:trusted_dynamic` explicitly for reflection or `:constrained_service` for named adapters. |
 | Compiler / Build | Strict missing and stub-only policies; explicit namespace and reserved inventory for publication. ABI 2 and versioned plan encoding contribute to generation identity. |
 | Observer | Explicit interpreter and module/symbol selection; CLI `timeout_ms: 10000` (1–300000), `max_output_bytes: 1048576` (1024–16777216). |
 

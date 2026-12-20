@@ -49,17 +49,49 @@ defmodule Reference.GenerationTest do
     refute File.exists?(Path.join(bad, "inventory.json"))
   end
 
-  test "one fixed signature produces a named operation, typespec and paired export table" do
+  test "B1 better discovery preserves the public API until positional arguments are approved" do
     [python, _] = specs()
     sig = %{"parameters" => [%{"name" => "value", "kind" => "positional_only"}],
             "provenance" => %{"source" => "recorded"}}
     fixed = put_in(python.observation["symbols"][Access.at(0)]["signatures"], [sig])
-    assert {:ok, [build]} = SnakeBridge.Compiler.Surface.generate([fixed])
+    alias SnakeBridge.Compiler.Surface
+    assert {:ok, plan} = Surface.plan([python])
+    [review] = Surface.review(plan).libraries
+    assert {:ok, [stable]} = Surface.generate([Map.put(fixed, :public_api, review.public_api)])
+    assert {"describe", 3} in hd(stable.elixir).exports
+    positional = Enum.map(review.public_api, fn
+      %{"name" => "describe"} = row -> %{row | "arguments" => "positional", "arity" => 2}
+      row -> row
+    end)
+    assert {:error, _} = Surface.generate([Map.put(python, :public_api, positional)])
+    assert {:ok, [build]} = Surface.generate([Map.put(fixed, :public_api, positional)])
     assert {"describe", 2} in hd(build.elixir).exports
     assert hd(build.elixir).source =~ "@spec describe("
     table = JSON.decode!(hd(build.guest).source)
     assert table["generation_id"] == build.generation_id
-    assert Enum.any?(table["exports"], &(&1["path"] == ["describe"] and is_binary(&1["operation_id"]) and is_binary(&1["interface_id"])))
+    assert Enum.any?(table["exports"], &(&1["path"] == ["describe"] and is_binary(&1["operation_id"]) and is_binary(&1["interface_id"]) and is_binary(&1["binding_id"])))
+  end
+
+  test "B0 only qualified mappings share an interface, never a native binding" do
+    alias SnakeBridge.Compiler.{OperationIR, Surface}
+    rows = for {spec, route} <- Enum.zip(specs(), [["reference_guest", "echo"], "reference_guest::echo"]) do
+      spec = spec |> Map.put(:preferred, [route])
+                  |> Map.update!(:observation, &Map.put(&1, "library_origin", "fixture"))
+      assert {:ok, [direct]} = Surface.generate([spec])
+      [{pair, native}] = Map.to_list(direct.bindings)
+      eq = %OperationIR.Equivalence{family: "fixture", item: "echo", kind: :call,
+        projection: "text", semantic: %{input: :utf8, output: :utf8, effects: :none},
+        qualification_id: "review-1", native_binding_id: native}
+      stale = %{eq | native_binding_id: "unreviewed"}
+      assert {:error, _} = Surface.generate([Map.put(spec, :equivalences, %{route => stale})])
+      assert {:ok, [shared]} = Surface.generate([Map.put(spec, :equivalences, %{route => eq})])
+      [{contract, binding}] = Map.to_list(shared.bindings)
+      {pair, contract, binding}
+    end
+    [{py, common, a}, {rust, other, b}] = rows
+    refute py == rust
+    assert common == other
+    refute a == b
   end
 
   test "a pinned review detects growth, and empty preferred never widens" do

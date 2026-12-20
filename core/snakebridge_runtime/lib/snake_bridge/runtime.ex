@@ -18,7 +18,8 @@ defmodule SnakeBridge.Runtime do
          {:ok, %Operation{} = op, hard} <- adapter.lower(controls, descriptor, args, kwargs),
          :ok <- same_ref(descriptor, op.ref),
          {:ok, configured} <- Context.with_requirements(context, hard) do
-      submit(configured, {:ok, op}) |> validate_result(adapter, descriptor)
+      check = fn value -> adapter.validate_result(value, descriptor) end
+      submit(configured, {:ok, op}, check)
     else
       :error -> rejection(context, Error.new(:unsupported_binding_abi))
       {:error, %Error{} = error} -> rejection(context, error)
@@ -33,15 +34,6 @@ defmodule SnakeBridge.Runtime do
                 %{"operation_id" => op, "interface_id" => iface}), do: :ok
   defp same_ref(desc, nil) when not is_map_key(desc, :operation_id) and not is_map_key(desc, :interface_id), do: :ok
   defp same_ref(_, _), do: {:error, Error.new(:operation_ref_mismatch)}
-
-  # Only the runtime owns settlement. A bad result after dispatch is uncertain.
-  defp validate_result(%Outcome{status: :completed, error: nil} = result, adapter, descriptor) do
-    case capture(fn -> adapter.validate_result(result.value, descriptor) end) do
-      {:ok, :ok} -> result
-      _ -> %{result | status: :unknown, value: nil, error: Error.new(:invalid_foreign_result)}
-    end
-  end
-  defp validate_result(result, _, _), do: result
 
   def next(context, handle), do: submit(context, Python.cursor_operation(:next, handle))
   def close_cursor(%Context{} = context, handle), do: submit(%{context | requirements: nil}, Python.cursor_operation(:close_cursor, handle))
@@ -87,7 +79,8 @@ defmodule SnakeBridge.Runtime do
   end
   def release(context, _), do: rejection(context, Error.new(:scope_required))
 
-  defp submit(%Context{} = context, {:ok, %Operation{} = operation}) do
+  defp submit(context, operation, check \\ nil)
+  defp submit(%Context{} = context, {:ok, %Operation{} = operation}, check) do
     operation = if operation.namespace != "snakebridge.python/2" or operation.name == "close_cursor", do: operation,
       else: %{operation | payload: Map.put(operation.payload, "result_policy", %{"mode" => Atom.to_string(context.result_policy)})}
     request = request(context, operation)
@@ -96,21 +89,26 @@ defmodule SnakeBridge.Runtime do
          :ok <- if(context.scope != nil or context.result_policy == :ref,
                    do: Executor.check(context.executor.module_info(:exports), :resources), else: :ok),
          :ok <- handles(operation.payload, context.scope) do
-      settle(request, fn -> context.executor.invoke(context.target, request, Keyword.put(context.executor_options, :caller, self())) end)
+      opts = Keyword.merge(context.executor_options, caller: self(), result_check: check)
+      # Managed authorities already assessed the reply before reuse. A bare
+      # executor can return an unchecked receipt to the same Pit decision.
+      captured = capture(fn -> context.executor.invoke(context.target, request, opts) end)
+      Snakepit.Core.Settlement.resolve(request, captured, check)
     else
       {:error, error} -> Outcome.rejected(request, error)
     end
   end
-  defp submit(context, {:error, %Error{} = error}), do: rejection(context, error)
-  defp submit(context, _), do: rejection(context, Error.new(:invalid_context))
+  defp submit(context, {:error, %Error{} = error}, _), do: rejection(context, error)
+  defp submit(context, _, _), do: rejection(context, Error.new(:invalid_context))
 
   defp resource(context, action, arguments, payload) do
     request = resource_request(%{context | requirements: nil}, action, payload)
     with :ok <- Target.validate(context.target), :ok <- Request.validate(request),
          :ok <- Executor.check(context.executor.module_info(:exports), :resources) do
-      settle(request, fn ->
+      captured = capture(fn ->
         apply(context.executor, action, [context.target | arguments] ++ [resource_options(context, request)])
       end)
+      Snakepit.Core.Settlement.resolve(request, captured)
     else
       {:error, error} -> Outcome.rejected(request, error)
     end
@@ -122,15 +120,6 @@ defmodule SnakeBridge.Runtime do
   defp resource_options(%Context{} = context, request), do: Keyword.merge(context.executor_options,
     [caller: self(), request_id: request.request_id, attempt_id: request.attempt_id, trace: request.trace,
       budget_ms: request.budget_ms, requirements: request.requirements])
-
-  defp settle(request, call) do
-    case capture(call) do
-      {:ok, outcome} ->
-        if Outcome.valid_for?(outcome, request), do: outcome,
-          else: Outcome.unknown(request, Error.new(:invalid_settlement))
-      {:error, reason} -> Outcome.unknown(request, Error.new(reason))
-    end
-  end
 
   defp capture(call) do
     {:ok, call.()}

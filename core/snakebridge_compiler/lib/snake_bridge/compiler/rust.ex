@@ -25,7 +25,7 @@ defmodule SnakeBridge.Compiler.Rust do
          true <- Regex.match?(~r/\A[a-zA-Z_][a-zA-Z0-9_]*(::[a-zA-Z_][a-zA-Z0-9_]*)+\z/, path),
          {:ok, %{"args" => args, "result" => result}} <- Map.fetch(functions, path),
          true <- Observation.bounded_list?(args, 16) and Enum.all?([result | args], &Map.has_key?(@variants, &1)) do
-      {:ok, %{path: path, name: name, args: args, result: result}}
+      {:ok, %{path: path, name: name, args: args, result: result, doc: Map.get(functions[path], "doc", "")}}
     else
       _ -> {:error, {:unsupported_rust_export, path}}
     end
@@ -34,17 +34,19 @@ defmodule SnakeBridge.Compiler.Rust do
   defp select(_, _), do: {:error, :invalid_selection}
 
   defp emit(module, rows) do
-    encoded = :erlang.term_to_binary({@abi, rows}, [:deterministic])
+    encoded = :erlang.term_to_binary({@abi, Enum.map(rows, &Map.delete(&1, :doc))}, [:deterministic])
     id = :crypto.hash(:sha256, encoded) |> Base.encode16(case: :lower)
     exports = Enum.map(rows, &{&1.name, length(&1.args) + 1})
-    source = "defmodule #{module} do\n  @moduledoc false\n" <>
+    source = "defmodule #{module} do\n  @moduledoc \"Generated Rust exports. Pass a SnakeBridge context as the first argument.\"\n" <>
       "  def __snakebridge_generation__, do: #{inspect(id)}\n" <>
       Enum.map_join(rows, "", &wrapper(&1, id)) <> "end\n"
     artifact = %Artifact{module: module, path: Compiler.output_path(module), source: source, exports: exports}
     guest = """
     pub const ABI: &str = "#{@abi}";
     pub const INTERFACE: &str = "#{id}";
-    pub enum Value { Text(String), Bool(bool), Int(i64) }
+    use snakebridge_guest::Value;
+    pub const EXPORT: snakebridge_guest::Export =
+        snakebridge_guest::Export { interface: INTERFACE, dispatch };
     pub fn dispatch(abi: &str, interface: &str, name: &str, args: Vec<Value>)
         -> Result<Value, &'static str> {
         if abi != ABI || interface != INTERFACE { return Err("wrong_interface"); }
@@ -62,6 +64,8 @@ defmodule SnakeBridge.Compiler.Rust do
     args = Enum.map_join(Enum.with_index(row.args), ", ", fn {_, i} -> "a#{i}" end)
     params = if args == "", do: "ctx", else: "ctx, " <> args
     descriptor = %{abi: @abi, generation_id: id, name: row.name, args: row.args, result: row.result}
+    doc = "`#{row.path}(#{Enum.join(row.args, ", ")}) -> #{row.result}`\n\nReturns a Snakepit outcome.\n\n" <> row.doc
+    "  @doc #{inspect(doc, printable_limit: :infinity)}\n" <>
     "  def #{row.name}(#{params}) do\n" <>
       "    SnakeBridge.Runtime.invoke(ctx, #{inspect(descriptor)}, [#{args}], %{})\n  end\n"
   end

@@ -101,7 +101,7 @@ defmodule SnakeBridge.Compiler do
     {:ok, Enum.map(files, fn {module, selected} ->
       exports = Enum.map(selected, &{&1.name, &1.arity})
       definitions = Enum.map_join(selected, "\n", &definition(&1, generation))
-      source = "defmodule #{module} do\n  @moduledoc false\n" <>
+      source = "defmodule #{module} do\n  @moduledoc \"Generated Python exports. Pass a SnakeBridge context, positional args and keyword args.\"\n" <>
         "  def __snakebridge_exports__, do: #{inspect(exports, limit: :infinity)}\n" <>
         "  def __snakebridge_abi__, do: 2\n" <>
         "  def __snakebridge_generation__, do: #{inspect(generation)}\n\n" <>
@@ -171,7 +171,9 @@ defmodule SnakeBridge.Compiler do
     arguments = if binding.receiver?, do: "context, receiver, args, kwargs", else: "context, args, kwargs"
     descriptor = inspect(Map.put(binding.descriptor, :generation_id, generation), limit: :infinity, printable_limit: :infinity)
     descriptor = if binding.receiver?, do: "Map.put(#{descriptor}, :receiver, receiver)", else: descriptor
-    doc = inspect(binding.symbol.doc || false, limit: :infinity, printable_limit: :infinity)
+    origin = Enum.join(binding.symbol.identity, ".")
+    description = binding.symbol.doc || "Calls `#{origin}` and returns a Snakepit outcome."
+    doc = inspect(description, limit: :infinity, printable_limit: :infinity)
     "  @doc #{doc}\n" <>
       "  def #{binding.name}(#{arguments}) do\n" <>
       "    SnakeBridge.Runtime.invoke(context, #{descriptor}, args, kwargs)\n" <>

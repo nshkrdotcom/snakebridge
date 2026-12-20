@@ -31,3 +31,9 @@ def crash(marker):
         out.flush()
         os.fsync(out.fileno())
     os._exit(71)
+
+
+def descendant():
+    import subprocess
+    import sys
+    return subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"]).pid

@@ -1,0 +1,86 @@
+defmodule Reference.ManagedTest do
+  use ExUnit.Case, async: true
+  alias SnakeBridge.{Direct, Runtime, Context}
+  alias Snakepit.Core.{Handle, Value.Bytes}
+  alias Reference.{Python, Rust}
+  @moduletag timeout: 90_000
+  @moduletag :managed
+  @moduletag :tmp_dir
+
+  setup do
+    %{host: start_supervised!({DynamicSupervisor, strategy: :one_for_one})}
+  end
+
+  defp connect(host, language, id, extra \\ []) do
+    suffix = if match?({:win32, _}, :os.type()), do: ".exe", else: ""
+    executable = case language do
+      :rust -> Path.expand("../stage/reference_guest" <> suffix, __DIR__)
+      :python ->
+        relative = if suffix == "", do: "bin/python", else: "Scripts/python.exe"
+        Path.expand("../../../.venv/" <> relative, __DIR__)
+    end
+    opts = [id: id, executable: executable] ++ extra
+    opts = if language == :python, do: Keyword.put(opts, :module_roots, [Path.expand("../fixtures", __DIR__)]), else: opts
+    assert {:ok, client} = Direct.connect(host, language, opts)
+    client
+  end
+
+  test "B2 two independent instances per language preserve values and identities", %{host: host} do
+    clients = for n <- 1..2, lang <- [:python, :rust], do: {lang, connect(host, lang, "#{lang}-#{n}")}
+    calls = for {lang, client} <- clients do
+      Task.async(fn ->
+        case lang do
+          :python -> Python.echo(client.context, ["λ"], %{})
+          :rust -> Rust.echo(client.context, "λ")
+        end
+      end)
+    end
+    replies = Task.await_many(calls, 15_000)
+    for r <- replies do
+      assert %{status: :completed, value: "λ", error: nil} = r
+      assert r.trace.trace_id =~ ~r/^[0-9a-f]{32}$/
+      assert r.trace.span_id =~ ~r/^[0-9a-f]{16}$/
+    end
+    for key <- [& &1.request_id, & &1.attempt_id, & &1.trace.trace_id, & &1.worker.incarnation_id] do
+      assert length(Enum.uniq_by(replies, key)) == 4
+    end
+    [{_, a}, {_, b}, {_, c}, _] = clients
+    assert :ok = Direct.stop(host, a)
+    assert %{value: "omitted"} = Python.describe(c.context, [], %{})
+    assert %{value: "none", status: :completed} = Python.describe(c.context, [], %{"value" => nil})
+    bytes = %Bytes{data: <<0, 255, 0>>}
+    assert %{value: ^bytes} = Python.echo(c.context, [bytes], %{})
+    assert %{status: :rejected} = Rust.increment(b.context, 9_223_372_036_854_775_808)
+    assert %{value: 42} = Rust.increment(b.context, 41)
+  end
+
+  test "B3 scopes cannot move between callers or survive close", %{host: host} do
+    client = connect(host, :python, "scoped")
+    {:ok, scope} = Runtime.open_scope(client.context, "owner")
+    {:ok, ctx} = Context.with_scope(client.context, scope)
+    assert %{value: %Handle{} = handle} = Python.counter(ctx, [4], %{})
+    other = Task.async(fn -> Python.counter_add(ctx, handle, [100], %{}) end)
+    assert %{status: :rejected} = Task.await(other)
+    assert %{status: :completed, value: 5} = Python.counter_add(ctx, handle, [1], %{})
+    assert %{status: :completed, error: nil} = Runtime.close_scope(ctx)
+    assert %{status: :rejected} = Python.counter_add(ctx, handle, [1], %{})
+  end
+
+  test "B3 unapproved generation cannot reach a guest", %{host: host} do
+    client = connect(host, :python, "denied", context: [generation_approvals: %{}])
+    assert %{status: :rejected, error: %{code: :environment_not_approved}} =
+             Python.echo(client.context, ["private-input"], %{})
+  end
+
+  test "B4 loss after the guest effect never replays or crosses instances", %{host: host, tmp_dir: dir} do
+    marker = Path.join(dir, "effects")
+    client = connect(host, :python, "doomed")
+    other = connect(host, :python, "survivor")
+    assert %{status: :unknown, trace: trace} = Python.crash(client.context, [marker], %{})
+    assert %{status: :completed, value: 7} = Python.echo(other.context, [7], %{})
+    fresh = connect(host, :python, "doomed")
+    assert %{value: 8} = Python.echo(fresh.context, [8], %{})
+    refute Python.echo(client.context, [9], %{}).status == :completed
+    assert File.read!(marker) == trace.trace_id <> "\n"
+  end
+end

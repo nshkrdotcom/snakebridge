@@ -25,8 +25,7 @@ worker reached by that authority may be on another machine.
 available and exports invoke/3. Only scoped and reference calls need the full resource callback group. A missing executor
 is a configuration error before invocation. Unknown context controls are
 rejected. This local runtime check is separate from the pure compiler, which
-never loads modules. The context creates one trace when none is supplied;
-subsequent calls retain it and allocate fresh request and attempt identities.
+never loads modules. Supply a parent trace to correlate calls. Each invocation receives a new span, request and attempt. Without a parent each call starts a trace.
 
 ## Outcomes, scopes and values
 

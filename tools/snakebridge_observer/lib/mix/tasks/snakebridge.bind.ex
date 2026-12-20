@@ -54,6 +54,17 @@ defmodule Mix.Tasks.Snakebridge.Bind do
                                                    "snakebridge_observe", args))
   end
 
+  defp observe(:rust, %{"cargo_metadata" => file} = entry, root, _) do
+    metadata = read_json(Path.expand(file, root))
+    case SnakeBridge.Observer.Cargo.resolve(metadata, entry, root) do
+      {:ok, crate, source, evidence} ->
+        executable(entry, "snakebridge-rust-observer", root)
+        |> run_observer(["--source", source, crate])
+        |> Map.put("resolution", evidence)
+      {:error, reason} -> Mix.raise("Cargo inventory failed #{inspect(reason)}")
+    end
+  end
+
   defp observe(:rust, %{"package" => package, "source" => source} = entry, root, _) do
     run_observer(executable(entry, "snakebridge-rust-observer", root),
                  ["--source", Path.expand(source, root), package])

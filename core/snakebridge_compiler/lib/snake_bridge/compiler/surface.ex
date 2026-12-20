@@ -57,6 +57,7 @@ defmodule SnakeBridge.Compiler.Surface do
       end)
       report = %{module: mod, language: to_string(lang), mode: to_string(mode),
         coverage: Map.get(obs, "coverage", "supplied_inventory"), entries: entries, blockers: blockers,
+        resolution: Map.get(obs, "resolution", "unverified"),
         evidence_id: digest({evidence, rows}), docs_id: digest(Enum.map(rows, &{&1.route, &1.doc})),
         operations_id: digest(Enum.map(selected, &Map.delete(&1.operation, :provenance_ref)))}
       {:ok, %{module: mod, report: report}}

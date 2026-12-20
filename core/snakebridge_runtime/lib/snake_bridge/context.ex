@@ -58,8 +58,10 @@ defmodule SnakeBridge.Context do
         executor_options: context.executor_options, result_policy: context.result_policy, generation_approvals: context.generation_approvals)
   end
 
-  def with_result_policy(%__MODULE__{} = context, policy) when policy in [:copy, :strict_copy, :ref],
-    do: with(:ok <- resource_support(context.executor, context.scope, policy), do: {:ok, %{context | result_policy: policy}})
+  def with_result_policy(%__MODULE__{} = context, policy) when policy in [:copy, :strict_copy, :ref] do
+    with :ok <- resource_support(context.executor, context.scope, policy),
+      do: {:ok, %{context | result_policy: policy}}
+  end
   def with_result_policy(_, _), do: {:error, Error.new(:invalid_result_policy)}
   def with_requirements(%__MODULE__{} = context, requirements) do
     with :ok <- Requirements.validate(requirements), do: {:ok, %{context | requirements: requirements}}

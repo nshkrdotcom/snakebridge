@@ -16,7 +16,7 @@ In the trusted build step, decode the JSON and select a public Elixir name.
       module: "MyApp.Text"
     )
 
-Stage build.elixir in the consumer's generated source tree and build.guest in a dedicated Rust module with the selected Cargo dependency. The build owner checks module/path collisions and pins target, crate identity, lockfile and features. The generated fn pointer makes Rust check the declared signature. The observer sees explicit free functions in one module. No Cargo discovery, macro expansion, cfg evaluation, traits, borrows, generics or automatic staging yet. A trusted build can also supply the observation directly.
+Stage build.elixir in the consumer's generated source tree and build.guest in a dedicated Rust module with the selected Cargo dependency. The build owner checks module/path collisions and pins target, crate identity, lockfile and features. The generated fn pointer makes Rust check the declared signature. The observer sees explicit free functions in one module. The optional recorded Cargo graph selects one library. Macro expansion, cfg evaluation, traits, borrows, generics and automatic staging remain deferred. A trusted build can also supply the observation directly.
 
 The binding must authenticate the release and advertise these capabilities, with the actual interface fingerprint substituted.
 
@@ -68,7 +68,7 @@ Surface.plan/2 returns coverage, selection reasons, blockers, operation contract
 
 For Python, source reads top-level functions from one module with the standard AST library. Live imports require explicit runtime_observation approval and the POSIX launcher. Use recorded evidence on Windows until live containment qualifies. Signatures with one fully required positional shape can yield Client.Math.isqrt(ctx, 144). Complex and unknown calls preserve explicit args and kwargs. The optional trusted Python Guest export_table argument accepts a generated exports_*.json object from an authenticated release. It restricts reflective module routes. Receiver operations require the separate scoped profile and are denied under this table. This filter does not sandbox trusted Python code.
 
-The Rust observer reports syntax for one module. Use Cargo resolution and concrete compiler checks before claiming an export works. Keep generics behind explicit specializations and resource-heavy libraries behind reviewed facades. See the [binding design](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/generation.md) for release gates and deferred work.
+The Rust observer reports syntax for one module. The [recorded Cargo workflow](../native/rust/README.md) adds resolution evidence to the plan. Use Cargo resolution and concrete compiler checks before claiming an export works. Keep generics behind explicit specializations and resource-heavy libraries behind reviewed facades. See the [binding design](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/generation.md) for release gates and deferred work.
 
 ## Batch generation with docs
 

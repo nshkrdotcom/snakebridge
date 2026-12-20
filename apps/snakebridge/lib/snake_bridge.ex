@@ -1,10 +1,10 @@
 defmodule SnakeBridge do
   @moduledoc """
-  Full composition for pooled or registry-resolved clients. The host application starts Snakepit explicitly.
+  Full composition with an injectable operation executor. Start Snakepit.Runtime for registered clients.
   This application starts no pool, Python interpreter or registry at boot.
 
   This root selects the Full Snakepit executor. The independent starter root is SnakeBridge.Lite.
-  Runtime-only consumers supply another core-compatible executor directly.
+  Both roots can use an explicit invoke-only executor without registry lookup.
   """
   alias SnakeBridge.{Context, Runtime}
 

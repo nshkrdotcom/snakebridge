@@ -15,8 +15,10 @@ defmodule SnakeBridge.Rust do
     with true <- Contract.id?(name) and Contract.id?(id),
          true <- length(args) == length(types) and length(types) <= 16,
          true <- Enum.zip(types, args) |> Enum.all?(fn {type, value} -> valid?(type, value) end),
-         true <- is_map(interfaces) and Map.get(interfaces, @abi, id) == id do
-      caps = Map.put(req.capabilities, "interfaces", Map.put(interfaces, @abi, id))
+         true <- is_map(interfaces),
+         approved = Map.get(interfaces, @abi, %{}),
+         true <- is_map(approved) and Map.get(approved, id, true) == true do
+      caps = Map.put(req.capabilities, "interfaces", Map.put(interfaces, @abi, Map.put(approved, id, true)))
       op = %Operation{namespace: @abi, name: name, payload: %{"interface" => id, "args" => args}}
       {:ok, %{context | requirements: %{req | capabilities: caps}}, op}
     else

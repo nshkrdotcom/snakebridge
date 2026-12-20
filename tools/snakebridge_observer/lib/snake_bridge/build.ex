@@ -143,6 +143,25 @@ defmodule SnakeBridge.Build do
   end
   defp selections(_), do: {:error, :invalid_selection}
 
+  @doc "Stage one immutable multilingual build with documented clients and guest modules."
+  def libraries(libraries, destination, mode \\ :preferred) do
+    with {:ok, builds} <- Compiler.Surface.generate(libraries, mode),
+         :ok <- create_destination(destination) do
+      files = for build <- builds, {folder, artifacts} <- [{"lib", build.elixir}, {"native", build.guest}],
+                  artifact <- artifacts do
+        %{path: Path.join(folder, artifact.path), source: artifact.source}
+      end
+      report = %{libraries: Enum.map(builds, & &1.report),
+                 files: Enum.map(files, &%{path: &1.path, sha256: digest(&1.source)})}
+      pending = Path.join(destination, ".inventory.pending")
+      with :ok <- write_artifacts(destination, files),
+           :ok <- File.write(pending, JSON.encode!(report), [:exclusive]),
+           :ok <- File.rename(pending, Path.join(destination, "inventory.json")) do
+        {:ok, report}
+      end
+    end
+  end
+
   defp create_destination(destination) do
     case File.mkdir(destination) do
       :ok -> :ok

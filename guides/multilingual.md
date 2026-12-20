@@ -22,9 +22,9 @@ The binding must authenticate the release and advertise these capabilities, with
 
     %{"capability_schema" => "snakepit.capabilities/1",
       "operations" => %{"snakebridge.rust/1" => true},
-      "interfaces" => %{"snakebridge.rust/1" => build.interface}}
+      "interfaces" => %{"snakebridge.rust/1" => %{build.interface => true}}}
 
-The guest adapter decodes Core.Value positional arguments into generated Value variants and calls dispatch(namespace, payload.interface, name, args). It owns limits, error mapping and correlated settlement. The generated module has no dependency on sockets, Sub or a NIF. Version 1 accepts owned String, bool and i64 only. Multiple functions share one interface per active Rust endpoint. The fingerprint covers the selected mapping and types. Approving the binary is separate.
+The guest adapter decodes Core.Value positional arguments into generated Value variants and calls dispatch(namespace, payload.interface, name, args). It owns limits, error mapping and correlated settlement. The generated module has no dependency on sockets, Sub or a NIF. Version 1 accepts owned String, bool and i64 only. An endpoint can advertise several independently generated interfaces. The fingerprint covers the selected mapping and types. Approving the binary is separate.
 
     {:ok, opts} = Snakepit.Worker.Direct.pin(target, endpoint)
     {:ok, context} = SnakeBridge.Context.new(target, opts)
@@ -49,3 +49,28 @@ returns a deferred error. The default Rust transport is :socket, Python
 uses :grpc. Select :stdio or :cli explicitly. :port requires :port_owner.
 :nif requires Rust and :embedded. A pool supplies a different context and
 owns instance selection. Never pass a direct stop handle to the pool.
+
+## Batch generation with docs
+
+    libraries = [
+      %{language: :python, module: "Client.Math", observation: python_inventory},
+      %{language: :rust, module: "Client.Text", observation: rust_inventory}
+    ]
+    SnakeBridge.Build.libraries(libraries, "generated")
+    SnakeBridge.Build.libraries(libraries, "generated_full", :full)
+
+Supply observations as decoded JSON. Run the Python observer with --module
+and optionally --surface full or repeated --symbol. Run the Rust observer
+with a dependency name and module source on stdin. Omitting function names
+selects public free functions. Override automatic selection per library with
+preferred: [selection] using the corresponding compiler's selection shape.
+The full mode covers the supplied inventory only. Acquire full observations
+first. A single-module scan cannot establish package coverage. Split large
+inventories by module and supply distinct Elixir namespaces.
+
+Include generated/lib in the consumer's elixirc_paths. Add ExDoc as a dev
+dependency and run mix docs in that consumer. Keep the full and preferred
+trees separate. Review inventory.json for omissions, failures and file
+digests. Register generated/native modules in the consumer guest using
+snakebridge-guest from native/rust/crates/guest. The generated EXPORT
+constants form its dispatch table. This build never starts a guest.

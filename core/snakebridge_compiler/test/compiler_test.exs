@@ -26,7 +26,7 @@ defmodule SnakeBridge.CompilerTest do
   end
 
   defp normalize(symbols) do
-    Compiler.normalize(%{"schema" => "snakebridge.observation/1", "symbols" => symbols})
+    Compiler.normalize(%{"schema" => "snakebridge.observation/2", "symbols" => symbols})
   end
 
   test "a single sorted plan owns emitted exports and literal documentation" do

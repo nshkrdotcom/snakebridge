@@ -17,7 +17,7 @@ defmodule SnakeBridge.CompilerContractTest do
     documentation = ~S|A quote """ and literal #{never_evaluated}, with Unicode λ.|
 
     observations = %{
-      "schema" => "snakebridge.observation/1",
+      "schema" => "snakebridge.observation/2",
       "symbols" => [
         %{
           "identity" => ["math", "sqrt"],

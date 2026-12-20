@@ -196,7 +196,8 @@ def observe(module, qualified):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--module", required=True)
-    parser.add_argument("--symbol", action="append", required=True)
+    parser.add_argument("--symbol", action="append", default=[])
+    parser.add_argument("--surface", choices=("preferred", "full"), default="preferred")
     parser.add_argument("--manifest-sha256")
     options = parser.parse_args()
     if len(options.symbol) > 256:
@@ -204,7 +205,24 @@ def main():
     with contextlib.redirect_stdout(sys.stderr):
         module = importlib.import_module(options.module)
         observations, failures = [], []
-        for symbol in options.symbol:
+        names = options.symbol
+        if not names:
+            public = vars(module).get("__all__")
+            if public is not None and (type(public) not in (list, tuple) or
+                                       not all(type(x) is str and x.isidentifier() for x in public)):
+                raise SystemExit("invalid_public_exports")
+            roots = public if public is not None else [k for k in vars(module) if not k.startswith("_")]
+            names = []
+            for name in sorted(set(roots)):
+                item = inspect.getattr_static(module, name, _MISSING)
+                if options.surface == "full" or public is not None or callable(item):
+                    names.append(name)
+                if options.surface == "full" and type(item) is type:
+                    names.extend(name + "." + part for part in sorted(vars(item))
+                                 if not part.startswith("_"))
+        if len(names) > 4096:
+            raise SystemExit("selection_limit")
+        for symbol in names:
             try:
                 observations.append(observe(module, symbol))
             except Exception as error:
@@ -212,7 +230,8 @@ def main():
                                  "reason": type(error).__name__,
                                  "availability": "missing" if str(error) == "missing_symbol" else "inspection_error"})
         environment = environment_evidence(module, observations, options.manifest_sha256)
-    json.dump({"schema": "snakebridge.observation/1", "symbols": observations, "failures": failures,
+    json.dump({"schema": "snakebridge.observation/2", "root": options.module,
+               "coverage": "explicit" if options.symbol else "module_" + options.surface, "symbols": observations, "failures": failures,
                "environment": environment},
               sys.stdout, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 

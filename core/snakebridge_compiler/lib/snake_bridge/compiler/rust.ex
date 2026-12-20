@@ -7,7 +7,7 @@ defmodule SnakeBridge.Compiler.Rust do
 
   def generate(%{"schema" => "snakebridge.rust.observation/1", "functions" => functions},
                selections, [module: module]) when is_map(functions) do
-    with true <- Compiler.module?(module) and not String.starts_with?(module, "Elixir."),
+    with true <- Compiler.module?(module) and hd(String.split(module, ".")) not in ["Elixir", "Snakepit", "SnakeBridge"],
          true <- selections != [] and Observation.bounded_list?(selections, 1024),
          {:ok, rows} <- Observation.collect(selections, &select(functions, &1)),
          true <- length(Enum.uniq_by(rows, & &1.name)) == length(rows) do
@@ -24,6 +24,7 @@ defmodule SnakeBridge.Compiler.Rust do
     with true <- Compiler.name?(name) and is_binary(path) and byte_size(path) <= 512,
          true <- Regex.match?(~r/\A[a-zA-Z_][a-zA-Z0-9_]*(::[a-zA-Z_][a-zA-Z0-9_]*)+\z/, path),
          {:ok, %{"args" => args, "result" => result}} <- Map.fetch(functions, path),
+         true <- is_binary(Map.get(functions[path], "doc", "")),
          true <- Observation.bounded_list?(args, 16) and Enum.all?([result | args], &Map.has_key?(@variants, &1)) do
       {:ok, %{path: path, name: name, args: args, result: result, doc: Map.get(functions[path], "doc", "")}}
     else

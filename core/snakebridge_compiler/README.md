@@ -22,7 +22,7 @@ interpreter, ABI, file, distribution or runtime-version lookup.
 
 ## Observations
 
-The ingress schema is `snakebridge.observation/1`. Each symbol records an exact
+The ingress schema is `snakebridge.observation/2`. Each symbol records an exact
 Python lookup identity (`[module, class_or_member, ...]`), callable kind,
 provenance, raw documentation and either unknown signature shape or separate
 signature alternatives. Each alternative has its own shape provenance,

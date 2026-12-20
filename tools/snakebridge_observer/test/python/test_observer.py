@@ -28,7 +28,7 @@ class ObserverTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
-        self.assertEqual(data["schema"], "snakebridge.observation/1")
+        self.assertEqual(data["schema"], "snakebridge.observation/2")
         constant, static = data["symbols"]
         self.assertEqual(constant["kind"], "get")
         self.assertEqual(static["kind"], "static_method")

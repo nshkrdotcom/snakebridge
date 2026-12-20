@@ -15,7 +15,7 @@ defmodule SnakeBridge.GeneratedBindingTest do
   end
 
   test "ordinary generated source compiles and uses the same runtime against every target selector" do
-    raw = %{"schema" => "snakebridge.observation/1", "symbols" => [%{
+    raw = %{"schema" => "snakebridge.observation/2", "symbols" => [%{
       "identity" => ["fixture", "echo"], "kind" => "call",
       "provenance" => %{"source" => "recorded"}, "signatures" => "unknown",
       "doc" => ~S|Literal """ and #{not_code}.|

@@ -17,7 +17,7 @@ defmodule SnakeBridge.BuildTest do
       "modules" => [%{"identity" => ["math"], "origin" => "built-in", "content_sha256" => "unknown"}],
       "manifest_sha256" => "unknown", "stubs" => "not_observed"
     }
-    observation = %{"schema" => "snakebridge.observation/1", "environment" => environment, "symbols" => [%{
+    observation = %{"schema" => "snakebridge.observation/2", "environment" => environment, "symbols" => [%{
       "identity" => ["math", "sqrt"], "kind" => "call",
       "provenance" => %{"source" => "recorded"}, "signatures" => "unknown"
     }]}

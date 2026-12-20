@@ -34,7 +34,7 @@ end
 
 defmodule SnakeBridge.Compiler.Observation do
   @moduledoc """
-  Bounded, pure ingress for `snakebridge.observation/1` maps. This module does
+  Bounded, pure ingress for `snakebridge.observation/2` maps. This module does
   not acquire observations, decode files, import Python or load a runtime.
 
   Parameter shapes already describe the public callable after descriptor
@@ -52,7 +52,7 @@ defmodule SnakeBridge.Compiler.Observation do
                 "var_keyword" => :var_keyword}
   @scalars ["unknown", "null", "boolean", "integer", "float", "text", "bytes"]
 
-  def normalize(%{"schema" => schema, "symbols" => symbols} = raw) when schema in ["snakebridge.observation/1", "snakebridge.observation/2"] do
+  def normalize(%{"schema" => schema, "symbols" => symbols} = raw) when schema == "snakebridge.observation/2" do
     with true <- bounded_list?(symbols, 4096) and bounded_list?(Map.get(raw, "failures", []), 4096),
          {:ok, _environment} <- environment(raw),
          {:ok, values} <- collect(symbols, &symbol/1),

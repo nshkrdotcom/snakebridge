@@ -12,7 +12,7 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
     ]
 
     raw = %{
-      "schema" => "snakebridge.observation/1",
+      "schema" => "snakebridge.observation/2",
       "symbols" =>
         Enum.map(kinds, fn {name, kind, path} ->
           %{

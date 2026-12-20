@@ -9,7 +9,7 @@ For a host-supplied executor, use a local target and a borrowed client.
     Client.Text.normalize(client.context, "sample")
     :ok = SnakeBridge.Lite.stop(client)
 
-Only invoke/3 is mandatory. The executor must check interface requirements and settle the original attempt. Scope controls reject an incomplete resource protocol before dispatch. Full can inject the same executor with SnakeBridge.context(target, executor: MyExecutor).
+Only invoke/3 is mandatory. The executor must check operation contract, isolation and deployment admission (`Snakepit.Core.Admission.check/4`) and settle the original attempt. Scope controls reject an incomplete resource protocol before dispatch. Full can inject the same executor with SnakeBridge.context(target, executor: MyExecutor).
 
 ## Persistent guests
 
@@ -27,7 +27,7 @@ Keep Sub for managed children. Drop the channel and gRPC when a Rust socket bind
 
     {:ok, supervisor} = DynamicSupervisor.start_link(strategy: :one_for_one)
     {:ok, python} = SnakeBridge.Lite.connect(supervisor, :python,
-      id: "analysis", custody: :attached, binding_options: grpc_options)
+      id: "analysis", custody: :attached, admission_policy: policy, binding_options: grpc_options)
     Client.Math.sqrt(python.context, 81)  # recorded fixed signature
     SnakeBridge.Lite.stop(python)
 
@@ -37,4 +37,4 @@ For managed execution supply executable and a trusted bootstrap adapter. Default
 
 Select apps/snakebridge instead. It selects core/snakepit, with registry, pools, durable jobs and managed recovery. After starting the configured Full runtime, acquire a context using SnakeBridge.context(Snakepit.pool("analysis")). The generated Client.Math.sqrt call remains identical. Use the pool's lifetime policy instead of a Lite stop handle.
 
-Weld currently stages only Full. A future Lite projection must preserve the same Runtime ABI and avoid linking a second Pit Core. Do not combine overlapping flat packages. See [the architecture decision](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/lite.md).
+Flat Weld commands currently exercise an isolated Full fixture only. Lite and Full must coexist in one dependency graph with a single canonical owner per shared OTP app, module and private asset. Never ship overlapping flat packages or rewrite Lite edges to Full. See [the architecture decision](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/lite.md).

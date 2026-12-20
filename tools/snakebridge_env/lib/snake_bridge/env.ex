@@ -89,18 +89,27 @@ defmodule SnakeBridge.Env do
 end
 
 defmodule SnakeBridge.Env.Compatibility do
-  @moduledoc "Host policy approval is explicit, generation-specific and session-fenced. No observation fingerprint implies compatibility."
-  def approve(generation, fence, evidence, policy) when is_function(policy, 3) do
-    case policy.(generation, fence, evidence) do
-      {:ok, claims} when is_map(claims) -> {:ok, %{generation: generation, fence: fence, claims: claims}}
+  @moduledoc """
+  Host policy approval is explicit, deployment-specific and authority-scoped.
+  No observation fingerprint or generation ID alone implies permission.
+  """
+  def approve(deployment_id, authority, interfaces, evidence, policy)
+      when is_binary(deployment_id) and is_map(authority) and is_map(interfaces) and is_function(policy, 4) do
+    case policy.(deployment_id, authority, interfaces, evidence) do
+      {:ok, claims} when is_map(claims) ->
+        {:ok, %{deployment_id: deployment_id, authority: authority, interfaces: interfaces, claims: claims}}
       {:error, _} = error -> error
       _ -> {:error, :compatibility_not_established}
     end
   end
-  @doc "Group explicitly approved worker fences for Context generation_approvals."
-  def approvals(records) when is_list(records) do
-    Enum.group_by(records, & &1.generation, & &1.fence)
+
+  def permit(%{deployment_id: deployment, authority: authority, interfaces: interfaces, claims: claims},
+             %{"operation_id" => op, "interface_id" => interface} = contract, authority) do
+    if Map.get(interfaces, op) == interface do
+      {:ok, %{deployment_id: deployment, authority: authority, contract: contract, claims: claims}}
+    else
+      {:error, :unapproved_contract}
+    end
   end
-  def claims(%{generation: generation, fence: fence, claims: claims}, generation, fence), do: {:ok, claims}
-  def claims(_, _, _), do: {:error, :stale_compatibility_approval}
+  def permit(_, _, _), do: {:error, :stale_compatibility_approval}
 end

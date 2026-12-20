@@ -20,8 +20,15 @@ defmodule Reference.AttachedTest do
     assert_receive {^port, {:data, {:eol, line}}}, 15_000
     endpoint = String.trim(line)
     assert endpoint =~ ~r/^127\.0\.0\.1:[0-9]+$/
+    admit = fn request, authority ->
+      contract = request.requirements.contract
+      interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+      {:ok,
+       %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "attached", isolation: :external, interfaces: interfaces},
+       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "attached", contract: contract}}
+    end
     connect = fn token ->
-      Lite.connect(host, :python, id: "attached", custody: :attached,
+      Lite.connect(host, :python, id: "attached", custody: :attached, admission_policy: admit,
         binding_options: [endpoint: endpoint, worker_id: "attached", token_file: token,
                           insecure_loopback: true])
     end

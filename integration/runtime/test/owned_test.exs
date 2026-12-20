@@ -81,6 +81,13 @@ defmodule SnakeBridge.OwnedRuntimeFixtureTest do
        workers: [
          [
            id: "owned",
+           admission_policy: fn request, authority ->
+             contract = request.requirements && request.requirements.contract
+             interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+             {:ok,
+              %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "owned", isolation: :external, interfaces: interfaces},
+              %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "owned", contract: contract}}
+           end,
            binding: Snakepit.GRPC.Binding,
            binding_options: [
              endpoint: endpoint,

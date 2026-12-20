@@ -12,19 +12,20 @@ defmodule SnakeBridge.Runtime do
   alias Snakepit.Core.{Contract, Error, Executor, Handle, Operation, Outcome, Request, Requirements, Scope, Target, Trace, Value}
   alias Snakepit.Core.Value.Extension
 
-  def invoke(context, %{abi: "snakebridge.rust/1"} = descriptor, args, kwargs) do
-    with {:ok, approved} <- generation_context(context, descriptor),
-         {:ok, configured, operation} <- SnakeBridge.Rust.lower(approved, descriptor, args, kwargs) do
-      submit(configured, {:ok, operation})
-      |> SnakeBridge.Rust.check_result(descriptor.result)
-    else
+  def invoke(%Context{} = context, %{abi: "snakebridge.rust/1"} = descriptor, args, kwargs) do
+    case SnakeBridge.Rust.lower(context, descriptor, args, kwargs) do
+      {:ok, configured, operation} ->
+        submit(configured, {:ok, operation})
+        |> SnakeBridge.Rust.check_result(descriptor.result)
       {:error, error} -> rejection(context, error, "snakebridge.rust/1")
     end
   end
+  def invoke(context, %{abi: "snakebridge.rust/1"}, _, _),
+    do: rejection(context, Error.new(:invalid_context), "snakebridge.rust/1")
 
   def invoke(context, descriptor, args, kwargs) do
     if is_map(descriptor) and Map.get(descriptor, :abi) == 2 do
-      with {:ok, configured} <- generation_context(context, descriptor) do
+      with {:ok, configured} <- contract_context(context, descriptor) do
         submit(configured, Python.lower(descriptor, args, kwargs))
       else
         {:error, error} -> rejection(context, error)
@@ -34,18 +35,19 @@ defmodule SnakeBridge.Runtime do
     end
   end
 
-  # A host that supplies approvals selects enforced compatibility. Nil means
-  # structural-only dispatch, not a claim that an environment is compatible.
-  defp generation_context(%Context{generation_approvals: approvals} = context, %{generation_id: generation}) when is_map(approvals) do
-    with {:ok, fences} <- Map.fetch(approvals, generation),
-         {:ok, requirements} <- Requirements.with_approved_fences(context.requirements, fences) do
+  # Generated descriptors bind one operation and callable interface. Host
+  # deployment evidence and permission remain the executor's dispatch check.
+  defp contract_context(%Context{} = context, %{operation_id: op, interface_id: interface}) do
+    with {:ok, requirements} <- Requirements.with_contract(context.requirements, op, interface) do
       {:ok, %{context | requirements: requirements}}
-    else
-      _ -> {:error, Error.new(:environment_not_approved)}
     end
   end
-  defp generation_context(%Context{} = context, _), do: {:ok, context}
-  defp generation_context(_, _), do: {:error, Error.new(:invalid_context)}
+  defp contract_context(%Context{} = context, descriptor) do
+    if Map.has_key?(descriptor, :operation_id) or Map.has_key?(descriptor, :interface_id),
+      do: {:error, Error.new(:invalid_python_operation)},
+      else: {:ok, context}
+  end
+  defp contract_context(_, _), do: {:error, Error.new(:invalid_context)}
 
   def next(context, handle), do: submit(context, Python.cursor_operation(:next, handle))
   def close_cursor(%Context{} = context, handle), do: submit(%{context | requirements: nil}, Python.cursor_operation(:close_cursor, handle))

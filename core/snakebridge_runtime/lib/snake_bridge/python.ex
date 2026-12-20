@@ -4,7 +4,7 @@ defmodule SnakeBridge.Python do
   never occupy the kwargs map. Omission is an absent argument, not a sentinel
   inserted into the Python call. Live handles use the neutral core identity.
   """
-  alias Snakepit.Core.{Error, Handle, Operation, Value}
+  alias Snakepit.Core.{Contract, Error, Handle, Operation, Value}
   alias Snakepit.Core.Value.{Bytes, Extension}
 
   @callable [:call, :construct, :class_method, :static_method]
@@ -25,7 +25,8 @@ defmodule SnakeBridge.Python do
          {:ok, pairs} <- keyword_pairs(kwargs),
          true <- argument_shape?(kind, args, pairs),
          {:ok, subject} <- subject(kind, descriptor),
-         payload = Map.merge(subject, %{"path" => path, "args" => args, "kwargs" => dict(pairs)}),
+         {:ok, contract} <- contract_payload(descriptor),
+         payload = subject |> Map.merge(contract) |> Map.merge(%{"path" => path, "args" => args, "kwargs" => dict(pairs)}),
          :ok <- Value.validate(payload) do
       {:ok, %Operation{namespace: "snakebridge.python/2", name: Atom.to_string(kind), payload: payload}}
     else
@@ -68,6 +69,17 @@ defmodule SnakeBridge.Python do
       do: {:ok, %{"module" => module}}, else: {:error, Error.new(:invalid_python_module)}
   end
   defp subject(_, _), do: {:error, Error.new(:invalid_python_target)}
+
+  defp contract_payload(%{operation_id: op, interface_id: interface}) do
+    if Contract.id?(op) and Contract.id?(interface),
+      do: {:ok, %{"contract" => %{"operation_id" => op, "interface_id" => interface}}},
+      else: {:error, Error.new(:invalid_python_operation)}
+  end
+  defp contract_payload(descriptor) do
+    if Map.has_key?(descriptor, :operation_id) or Map.has_key?(descriptor, :interface_id),
+      do: {:error, Error.new(:invalid_python_operation)},
+      else: {:ok, %{}}
+  end
 
   defp path?(path) do
     is_list(path) and length(path) in 1..32 and

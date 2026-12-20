@@ -8,11 +8,19 @@ defmodule SnakeBridge.EnvTest do
     assert {:ok, []} = Env.preparation_plan(%Env.Spec{provider: :existing})
   end
 
-  test "compatibility approval is bound to generation and exact fence" do
-    fence = %{"worker_id" => "one", "session_id" => "session"}
-    assert {:ok, approval} = Env.Compatibility.approve("generation", fence, %{}, fn _, _, _ -> {:ok, %{"api" => "approved"}} end)
-    assert {:ok, %{"api" => "approved"}} = Env.Compatibility.claims(approval, "generation", fence)
-    assert {:error, :stale_compatibility_approval} = Env.Compatibility.claims(approval, "other", fence)
-    assert Env.Compatibility.approvals([approval]) == %{"generation" => [fence]}
+  test "compatibility approval binds deployment, authority and per-operation contract" do
+    authority = %{"authority_id" => "service", "authority_epoch" => "e1"}
+    interfaces = %{"op-1" => "if-1"}
+    contract = %{"operation_id" => "op-1", "interface_id" => "if-1"}
+    assert {:ok, approval} =
+             Env.Compatibility.approve("release-1", authority, interfaces, %{}, fn _, _, _, _ ->
+               {:ok, %{"api" => "approved"}}
+             end)
+    assert {:ok, %{deployment_id: "release-1", contract: ^contract, claims: %{"api" => "approved"}}} =
+             Env.Compatibility.permit(approval, contract, authority)
+    assert {:error, :unapproved_contract} =
+             Env.Compatibility.permit(approval, %{"operation_id" => "op-2", "interface_id" => "if-2"}, authority)
+    assert {:error, :stale_compatibility_approval} =
+             Env.Compatibility.permit(approval, contract, Map.put(authority, "authority_epoch", "e2"))
   end
 end

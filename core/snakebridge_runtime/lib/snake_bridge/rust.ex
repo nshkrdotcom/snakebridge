@@ -5,23 +5,18 @@ defmodule SnakeBridge.Rust do
   @abi "snakebridge.rust/1"
 
   def lower(%Context{scope: nil, result_policy: policy} = context,
-            %{abi: @abi, generation_id: id, name: name, args: types, result: result},
+            %{abi: @abi, operation_id: op_id, interface_id: interface, args: types, result: result},
             args, kwargs)
       when policy in [:copy, :strict_copy] and is_list(args) and is_list(types) and
            kwargs == %{} and result in ["bool", "String", "i64"] do
-    req = context.requirements || %Requirements{}
-    interfaces = Map.get(req.capabilities, "interfaces", %{})
-
-    with true <- Contract.id?(name) and Contract.id?(id),
+    with true <- Contract.id?(op_id) and Contract.id?(interface),
          true <- length(args) == length(types) and length(types) <= 16,
          true <- Enum.zip(types, args) |> Enum.all?(fn {type, value} -> valid?(type, value) end),
-         true <- is_map(interfaces),
-         approved = Map.get(interfaces, @abi, %{}),
-         true <- is_map(approved) and Map.get(approved, id, true) == true do
-      caps = Map.put(req.capabilities, "interfaces", Map.put(interfaces, @abi, Map.put(approved, id, true)))
-      op = %Operation{namespace: @abi, name: name, payload: %{"interface" => id, "args" => args}}
-      {:ok, %{context | requirements: %{req | capabilities: caps}}, op}
+         {:ok, requirements} <- Requirements.with_contract(context.requirements, op_id, interface) do
+      op = %Operation{namespace: @abi, name: op_id, payload: %{"interface" => interface, "args" => args}}
+      {:ok, %{context | requirements: requirements}, op}
     else
+      {:error, _} = error -> error
       _ -> {:error, Error.new(:invalid_rust_call)}
     end
   end

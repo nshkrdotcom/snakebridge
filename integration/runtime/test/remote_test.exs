@@ -18,6 +18,13 @@ defmodule SnakeBridge.RemoteWorkerTest do
        workers: [
          [
            id: worker,
+           admission_policy: fn request, authority ->
+             contract = request.requirements && request.requirements.contract
+             interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+             {:ok,
+              %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "remote", isolation: :external, interfaces: interfaces},
+              %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "remote", contract: contract}}
+           end,
            binding: Snakepit.GRPC.Binding,
            binding_options: [
              endpoint: endpoint,

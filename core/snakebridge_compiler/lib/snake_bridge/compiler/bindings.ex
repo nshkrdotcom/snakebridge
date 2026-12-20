@@ -11,12 +11,13 @@ defmodule SnakeBridge.Compiler.Bindings do
          {:ok, artifacts} <- Compiler.emit(plan) do
       id = Compiler.generation_id(plan)
       exports = for b <- plan.bindings do
-        %{name: b.name, kind: to_string(b.descriptor.kind), module: b.descriptor.module,
+        %{name: b.name, operation_id: b.descriptor.operation_id, interface_id: b.descriptor.interface_id,
+          kind: to_string(b.descriptor.kind), module: b.descriptor.module,
           path: b.descriptor.path, receiver: b.receiver?}
       end
-      table = %{schema: "snakebridge.python.exports/1", interface: id, exports: exports}
+      table = %{schema: "snakebridge.python.exports/1", generation_id: id, exports: exports}
       guest = %{path: "exports_#{id}.json", source: JSON.encode!(table)}
-      {:ok, %{interface: id, elixir: artifacts, guest: [guest]}}
+      {:ok, %{generation_id: id, interfaces: Compiler.interfaces(plan), elixir: artifacts, guest: [guest]}}
     end
   end
 

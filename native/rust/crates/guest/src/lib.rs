@@ -21,6 +21,8 @@ pub struct Call<'a> {
 }
 
 pub struct Export {
+    pub route: &'static str,
+    pub operation: &'static str,
     pub interface: &'static str,
     pub dispatch: Dispatch,
 }
@@ -31,7 +33,7 @@ pub fn invoke<'a>(exports: &[Export], call: Call<'a>)
     -> (Correlation<'a>, Result<Value, &'static str>) {
     let result = if call.budget_ms == 0 {
         Err("expired")
-    } else if let Some(export) = exports.iter().find(|x| x.interface == call.interface) {
+    } else if let Some(export) = exports.iter().find(|x| x.operation == call.operation && x.interface == call.interface) {
         (export.dispatch)(call.abi, call.interface, call.operation, call.args)
     } else {
         Err("unknown_interface")

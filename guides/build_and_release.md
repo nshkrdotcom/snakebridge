@@ -1,5 +1,7 @@
 # Native development, publication and integration
 
+**Release boundary.** Lite and Full must coexist in one dependency graph. Each shared OTP app, module and private asset has one source owner. The current flat Weld commands below exercise an isolated Full fixture only. Never ship that projection or rewrite a shared leaf to the Full root in a consumer release. Publication requires a detached mixed consumer with duplicate-owner checks. See [composition policy](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/lite.md).
+
 The tooling root coordinates separate Lite and Full compositions plus shared Runtime, Compiler, Channel, Env and Observer projects. See [composition and packaging](composition_and_packaging.md). Blitz and Weld remain tooling-only. Ordinary compilation does not launch Python or install packages.
 
 ## Fixed source dependencies and explicit publication

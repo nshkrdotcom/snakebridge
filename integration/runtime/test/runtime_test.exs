@@ -21,10 +21,18 @@ defmodule SnakeBridge.RuntimeFixtureTest do
   defp launch(id, token) do
     server = start_supervised!(Server.guest(id, token) |> then(&{Server, &1}))
     ready = Server.ready(server)
+    admit = fn request, authority ->
+      contract = request.requirements && request.requirements.contract
+      interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+      {:ok,
+       %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "fixture", isolation: :external, interfaces: interfaces},
+       %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "fixture", contract: contract}}
+    end
 
     {server,
      [
        id: id,
+       admission_policy: admit,
        binding: Snakepit.GRPC.Binding,
        binding_options: [
          endpoint: ready["endpoint"],

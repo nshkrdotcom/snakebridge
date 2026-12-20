@@ -14,9 +14,16 @@ for module <- ~w(Reference.Python Reference.Rust) do
   unless File.regular?(Path.join(docs, module <> ".html")), do: raise("missing release docs")
 end
 {:ok, host} = DynamicSupervisor.start_link(strategy: :one_for_one)
+admit = fn request, authority ->
+  contract = request.requirements.contract
+  interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+  {:ok,
+   %Snakepit.Core.Admission.Evidence{authority: authority, deployment_id: "staged", isolation: :external, interfaces: interfaces},
+   %Snakepit.Core.Admission.Grant{authority: authority, deployment_id: "staged", contract: contract}}
+end
 {:ok, py} = SnakeBridge.Lite.connect(host, :python, executable: Path.expand(python),
-                                      module_roots: [Path.expand(modules)])
-{:ok, rs} = SnakeBridge.Lite.connect(host, :rust, executable: Path.expand(rust))
+                                      module_roots: [Path.expand(modules)], admission_policy: admit)
+{:ok, rs} = SnakeBridge.Lite.connect(host, :rust, executable: Path.expand(rust), admission_policy: admit)
 %{status: :completed, value: "staged"} = Reference.Python.echo(py.context, ["staged"], %{})
 %{status: :completed, value: 42} = Reference.Rust.increment(rs.context, 41)
 :ok = SnakeBridge.Lite.stop(py)

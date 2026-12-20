@@ -59,7 +59,7 @@ defmodule SnakeBridge.Compiler.Surface do
         coverage: Map.get(obs, "coverage", "supplied_inventory"), entries: entries, blockers: blockers,
         resolution: Map.get(obs, "resolution", "unverified"),
         evidence_id: digest({evidence, rows}), docs_id: digest(Enum.map(rows, &{&1.route, &1.doc})),
-        operations_id: digest(Enum.map(selected, &Map.delete(&1.operation, :provenance_ref)))}
+        operations_id: digest(Enum.map(selected, &Map.take(&1.operation, [:operation_id, :interface_id])))}
       {:ok, %{module: mod, report: report}}
     else
       false -> {:error, :invalid_namespace}
@@ -113,8 +113,13 @@ defmodule SnakeBridge.Compiler.Surface do
     end
     opts = if lang == :rust, do: [module: mod], else: [namespace: mod]
     with {:ok, build} <- Bindings.generate(lang, obs, selected, opts) do
-      info = Map.merge(report, %{interface: build.interface, plan_id: id})
-      {:ok, Map.put(build, :report, info)}
+      expected = Map.new(ops, &{&1.operation_id, &1.interface_id})
+      if expected == build.interfaces do
+        info = Map.merge(report, %{generation_id: build.generation_id, interfaces: expected, plan_id: id})
+        {:ok, Map.put(build, :report, info)}
+      else
+        {:error, :emitter_contract_mismatch}
+      end
     end
   end
 

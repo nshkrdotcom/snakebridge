@@ -19,10 +19,19 @@ defmodule Reference.ManagedTest do
         relative = if suffix == "", do: "bin/python", else: "Scripts/python.exe"
         Path.expand("../../../.venv/" <> relative, __DIR__)
     end
-    opts = [id: id, executable: executable] ++ extra
+    opts = Keyword.merge([id: id, executable: executable, admission_policy: &admit/2], extra)
     opts = if language == :python, do: Keyword.put(opts, :module_roots, [Path.expand("../fixtures", __DIR__)]), else: opts
     assert {:ok, client} = Lite.connect(host, language, opts)
     client
+  end
+
+  defp admit(request, authority) do
+    alias Snakepit.Core.Admission
+    contract = request.requirements.contract
+    interfaces = if contract, do: %{contract["operation_id"] => contract["interface_id"]}, else: %{}
+    {:ok,
+     %Admission.Evidence{authority: authority, deployment_id: "reference", isolation: :external, interfaces: interfaces},
+     %Admission.Grant{authority: authority, deployment_id: "reference", contract: contract}}
   end
 
   test "B2 two independent instances per language preserve values and identities", %{host: host} do
@@ -66,9 +75,9 @@ defmodule Reference.ManagedTest do
     assert %{status: :rejected} = Python.counter_add(ctx, handle, [1], %{})
   end
 
-  test "B3 unapproved generation cannot reach a guest", %{host: host} do
-    client = connect(host, :python, "denied", context: [generation_approvals: %{}])
-    assert %{status: :rejected, error: %{code: :environment_not_approved}} =
+  test "B3 unapproved operation contract cannot reach a guest", %{host: host} do
+    client = connect(host, :python, "denied", admission_policy: nil)
+    assert %{status: :rejected, error: %{code: :admission_denied}} =
              Python.echo(client.context, ["private-input"], %{})
   end
 

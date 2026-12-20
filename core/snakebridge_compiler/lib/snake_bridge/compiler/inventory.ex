@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Compiler.Inventory do
   @moduledoc "Pure inventory adapters. Every route retains its evidence and an explicit disposition."
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.Rust
+  alias SnakeBridge.Compiler.{Identity, Rust}
 
   def read(:python, obs, mod) do
     with {:ok, symbols} <- Compiler.normalize(obs) do
@@ -29,6 +29,7 @@ defmodule SnakeBridge.Compiler.Inventory do
                  receiver: symbol.kind in [:method, :attr, :set_attr],
                  lowering: "snakebridge.python/2", values: "bounded_dynamic",
                  resource: to_string(symbol.resource), effects: if(is_list(symbol.effects), do: symbol.effects, else: "unknown")}
+        form = if is_nil(reason), do: Map.merge(form, Identity.python(symbol)), else: nil
         row(symbol.identity, selection, root, reason, form, symbol.provenance, symbol.doc)
       end
       {:ok, rows}
@@ -48,8 +49,8 @@ defmodule SnakeBridge.Compiler.Inventory do
         {reason, form} = case Rust.select(functions, selection) do
           {:ok, f} ->
             params = Enum.map(f.args, &%{type: &1, passing: "owned", presence: "required"})
-            {nil, %{kind: "call", parameters: params, result: f.result, receiver: false,
-                    lowering: "snakebridge.rust/1", values: "copy"}}
+            {nil, Map.merge(Identity.rust(f), %{kind: "call", parameters: params, result: f.result, receiver: false,
+                    lowering: "snakebridge.rust/1", values: "copy"})}
           _ -> {Map.get(failures, path, "unsupported_rust_export"), nil}
         end
         root = length(segments) == 1 and evidence["hidden"] != true and evidence["deprecated"] != true

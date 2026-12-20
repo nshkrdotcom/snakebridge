@@ -1,17 +1,17 @@
 defmodule SnakeBridge.Compiler.Rust do
   @moduledoc "Static copied-value exports. Input paths are selected by the trusted build."
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Artifact, Observation}
+  alias SnakeBridge.Compiler.{Artifact, Identity, Observation}
   @variants %{"String" => "Text", "bool" => "Bool", "i64" => "Int"}
   @abi "snakebridge.rust/1"
 
-  def generate(%{"schema" => "snakebridge.rust.observation/1", "functions" => functions},
+  def generate(%{"schema" => "snakebridge.rust.observation/1", "functions" => functions} = obs,
                selections, [module: module]) when is_map(functions) do
     with true <- Compiler.module?(module) and hd(String.split(module, ".")) not in ["Elixir", "Snakepit", "SnakeBridge"],
          true <- selections != [] and Observation.bounded_list?(selections, 1024),
          {:ok, rows} <- Observation.collect(selections, &select(functions, &1)),
          true <- length(Enum.uniq_by(rows, & &1.name)) == length(rows) do
-      emit(module, Enum.sort_by(rows, & &1.name))
+      emit(module, Enum.sort_by(rows, & &1.name), obs)
     else
       false -> {:error, :invalid_or_duplicate_exports}
       error -> error
@@ -34,37 +34,42 @@ defmodule SnakeBridge.Compiler.Rust do
 
   def select(_, _), do: {:error, :invalid_selection}
 
-  defp emit(module, rows) do
-    encoded = :erlang.term_to_binary({@abi, Enum.map(rows, &Map.delete(&1, :doc))}, [:deterministic])
-    id = :crypto.hash(:sha256, encoded) |> Base.encode16(case: :lower)
+  defp emit(module, rows, obs) do
+    id = Identity.digest({"snakebridge.rust.generation/1", @abi, module, rows, obs})
+    rows = Enum.map(rows, &Map.merge(&1, Identity.rust(&1)))
+    interfaces = Map.new(rows, &{&1.operation_id, &1.interface_id})
     exports = Enum.map(rows, &{&1.name, length(&1.args) + 1})
     source = "defmodule #{module} do\n  @moduledoc \"Generated Rust exports. Pass a SnakeBridge context as the first argument.\"\n" <>
       "  def __snakebridge_generation__, do: #{inspect(id)}\n" <>
-      Enum.map_join(rows, "", &wrapper(&1, id)) <> "end\n"
+      Enum.map_join(rows, "", &wrapper/1) <> "end\n"
     artifact = %Artifact{module: module, path: Compiler.output_path(module), source: source, exports: exports}
     guest = """
     pub const ABI: &str = "#{@abi}";
-    pub const INTERFACE: &str = "#{id}";
     use snakebridge_guest::Value;
-    pub const EXPORT: snakebridge_guest::Export =
-        snakebridge_guest::Export { interface: INTERFACE, dispatch };
+    pub const EXPORTS: &[snakebridge_guest::Export] = &[
+    #{Enum.map_join(rows, "\n", &export/1)}
+    ];
     pub fn dispatch(abi: &str, interface: &str, name: &str, args: Vec<Value>)
         -> Result<Value, &'static str> {
-        if abi != ABI || interface != INTERFACE { return Err("wrong_interface"); }
+        if abi != ABI { return Err("wrong_interface"); }
         let mut args = args.into_iter();
-        match name {
+        match (name, interface) {
     #{Enum.map_join(rows, "\n", &arm/1)}
             _ => Err("unknown_operation"),
         }
     }
     """
-    {:ok, %{interface: id, elixir: [artifact], guest: [%{path: "bindings_#{id}.rs", source: guest}]}}
+    {:ok, %{generation_id: id, interfaces: interfaces, elixir: [artifact], guest: [%{path: "bindings_#{id}.rs", source: guest}]}}
   end
 
-  defp wrapper(row, id) do
+  defp export(row) do
+    ~s(    snakebridge_guest::Export { route: "#{row.path}", operation: "#{row.operation_id}", interface: "#{row.interface_id}", dispatch },)
+  end
+
+  defp wrapper(row) do
     args = Enum.map_join(Enum.with_index(row.args), ", ", fn {_, i} -> "a#{i}" end)
     params = if args == "", do: "ctx", else: "ctx, " <> args
-    descriptor = %{abi: @abi, generation_id: id, name: row.name, args: row.args, result: row.result}
+    descriptor = %{abi: @abi, operation_id: row.operation_id, interface_id: row.interface_id, args: row.args, result: row.result}
     doc = "`#{row.path}(#{Enum.join(row.args, ", ")}) -> #{row.result}`\n\nReturns a Snakepit outcome.\n\n" <> row.doc
     types = %{"String" => "String.t()", "i64" => "integer()", "bool" => "boolean()"}
     spec = Enum.map_join(row.args, "", &(", " <> Map.fetch!(types, &1)))
@@ -81,7 +86,7 @@ defmodule SnakeBridge.Compiler.Rust do
     end)
     args = Enum.map_join(params, ", ", fn {_, i} -> "a#{i}" end)
     """
-            "#{row.name}" => {
+            ("#{row.operation_id}", "#{row.interface_id}") => {
     #{extract}
                 if args.next().is_some() { return Err("invalid_arity"); }
                 let f: fn(#{Enum.join(row.args, ", ")}) -> #{row.result} = #{row.path};

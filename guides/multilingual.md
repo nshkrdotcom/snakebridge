@@ -18,13 +18,12 @@ In the trusted build step, decode the JSON and select a public Elixir name.
 
 Stage build.elixir in the consumer's generated source tree and build.guest in a dedicated Rust module with the selected Cargo dependency. The build owner checks module/path collisions and pins target, crate identity, lockfile and features. The generated fn pointer makes Rust check the declared signature. The observer sees explicit free functions in one module. The optional recorded Cargo graph selects one library. Macro expansion, cfg evaluation, traits, borrows, generics and automatic staging remain deferred. A trusted build can also supply the observation directly.
 
-The binding must authenticate the release and advertise these capabilities, with the actual interface fingerprint substituted.
+The binding authenticates the release and advertises the Rust operation namespace. Peer capability advertisements confer no execution permission; the host `admission_policy` supplies trusted `Snakepit.Core.Admission.Evidence` (mapping approved `operation_id => interface_id` pairs from `build.interfaces`) and a `Grant` for the current authority and deployment.
 
     %{"capability_schema" => "snakepit.capabilities/1",
-      "operations" => %{"snakebridge.rust/1" => true},
-      "interfaces" => %{"snakebridge.rust/1" => %{build.interface => true}}}
+      "operations" => %{"snakebridge.rust/1" => true}}
 
-The guest adapter decodes Core.Value positional arguments into generated Value variants and calls dispatch(namespace, payload.interface, name, args). It owns limits, error mapping and correlated settlement. The generated module has no dependency on sockets, Sub or a NIF. Version 1 accepts owned String, bool and i64 only. An endpoint can advertise several independently generated interfaces. The fingerprint covers the selected mapping and types. Approving the binary is separate.
+The guest adapter decodes Core.Value positional arguments into generated Value variants and calls `invoke(generated::EXPORTS, call)` with `operation_id` and `interface_id`. It owns limits, error mapping and correlated settlement. The generated module has no dependency on sockets, Sub or a NIF. Version 1 accepts owned String, bool and i64 only. Adding an unrelated sibling export or renaming an Elixir wrapper leaves existing `operation_id` and `interface_id` contracts unchanged while producing a new `build.generation_id`. Approving the binary deployment is separate.
 
     {:ok, opts} = Snakepit.Worker.Direct.pin(target, endpoint)
     {:ok, context} = SnakeBridge.Context.new(target, opts)
@@ -39,8 +38,8 @@ Pass an existing DynamicSupervisor PID. Repeat connect for any number of
 clients with independent IDs. Generated functions always take the context.
 
     {:ok, a} = SnakeBridge.Lite.connect(supervisor, :python,
-      custody: :attached, id: "existing", binding_options: grpc_options)
-    {:ok, b} = SnakeBridge.Lite.connect(supervisor, :rust, executable: absolute_path)
+      custody: :attached, id: "existing", admission_policy: policy, binding_options: grpc_options)
+    {:ok, b} = SnakeBridge.Lite.connect(supervisor, :rust, executable: absolute_path, admission_policy: policy)
     MyApp.Text.normalize(b.context, "Example")
     SnakeBridge.Lite.stop(b)
 
@@ -92,8 +91,8 @@ Include generated/lib in the consumer's elixirc_paths. Add ExDoc as a dev
 dependency and run mix docs in that consumer. Keep the full and preferred
 trees separate. Review inventory.json for omissions, failures and file
 digests. Register generated/native modules in the consumer guest using
-snakebridge-guest from native/rust/crates/guest. The generated EXPORT
-constants form its dispatch table. This build never starts a guest.
+snakebridge-guest from native/rust/crates/guest. The generated EXPORTS
+slices form its dispatch table. This build never starts a guest.
 
 ### Mix entry
 

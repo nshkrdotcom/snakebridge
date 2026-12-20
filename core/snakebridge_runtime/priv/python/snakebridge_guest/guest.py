@@ -76,10 +76,12 @@ class Guest:
         self._exports = None
         if export_table is not None:
             if (trust_profile != "trusted_ffi" or export_table.get("schema") != "snakebridge.python.exports/1"
-                    or not export_table.get("interface") or not export_table.get("exports")):
+                    or not identifier(export_table.get("generation_id")) or not export_table.get("exports")):
                 raise GuestError("invalid_export_table")
-            self._exports = frozenset((e["kind"], e["module"], tuple(e["path"]))
-                                      for e in export_table["exports"] if not e["receiver"])
+            self._exports = frozenset(
+                (e["operation_id"], e["interface_id"], e["kind"], e["module"], tuple(e["path"]))
+                for e in export_table["exports"] if not e["receiver"]
+            )
         self.cleanup_failed = False
         # Only explicitly advertised namespaces authorize a dispatch.
         reflective = trust_profile == "trusted_ffi"
@@ -410,7 +412,12 @@ class Guest:
         if type(payload) is not dict:
             raise GuestError("invalid_payload")
         self._policy(payload)
-        keys = set(payload) - {"result_policy"}
+        contract = payload.get("contract")
+        if contract is not None:
+            if (type(contract) is not dict or set(contract) != {"operation_id", "interface_id"}
+                    or not identifier(contract.get("operation_id")) or not identifier(contract.get("interface_id"))):
+                raise GuestError("invalid_contract")
+        keys = set(payload) - {"result_policy", "contract"}
         args, kwargs = payload.get("args"), payload.get("kwargs")
         if type(args) is not list:
             raise GuestError("invalid_arguments")
@@ -437,8 +444,11 @@ class Guest:
             path = payload.get("path")
             if type(path) is not list or not 1 <= len(path) <= 32 or not all(identifier(p, 1024) for p in path):
                 raise GuestError("invalid_path")
-            if self._exports is not None and (name, payload.get("module"), tuple(path)) not in self._exports:
-                raise GuestError("unapproved_export")
+            if self._exports is not None:
+                if (contract is None or
+                        (contract["operation_id"], contract["interface_id"], name,
+                         payload.get("module"), tuple(path)) not in self._exports):
+                    raise GuestError("unapproved_export")
             if name in ("get", "attr") and (args or pairs):
                 raise GuestError("unexpected_arguments")
             if name == "set_attr" and (len(args) != 1 or pairs):

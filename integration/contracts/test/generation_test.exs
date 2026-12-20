@@ -56,8 +56,8 @@ defmodule Reference.GenerationTest do
     assert {"describe", 2} in hd(build.elixir).exports
     assert hd(build.elixir).source =~ "@spec describe("
     table = JSON.decode!(hd(build.guest).source)
-    assert table["interface"] == build.interface
-    assert Enum.any?(table["exports"], &(&1["path"] == ["describe"]))
+    assert table["generation_id"] == build.generation_id
+    assert Enum.any?(table["exports"], &(&1["path"] == ["describe"] and is_binary(&1["operation_id"]) and is_binary(&1["interface_id"])))
   end
 
   test "a pinned review detects growth, and empty preferred never widens" do
@@ -78,8 +78,22 @@ defmodule Reference.GenerationTest do
     changed = put_in(python.observation["symbols"][Access.at(0)]["doc"], "New description")
     assert {:ok, [first]} = SnakeBridge.Compiler.Surface.generate([python])
     assert {:ok, [second]} = SnakeBridge.Compiler.Surface.generate([changed])
-    assert first.interface == second.interface
+    assert first.interfaces == second.interfaces
     refute first.report.docs_id == second.report.docs_id
+
+    extra = put_in(rust.observation["functions"]["reference_guest::extra"], %{"args" => [], "result" => "bool", "doc" => ""})
+    assert {:ok, [base]} = SnakeBridge.Compiler.Surface.generate([rust], :full)
+    assert {:ok, [grown]} = SnakeBridge.Compiler.Surface.generate([extra], :full)
+    assert Map.take(grown.interfaces, Map.keys(base.interfaces)) == base.interfaces
+    refute base.generation_id == grown.generation_id
+
+    {:ok, renamed} =
+      SnakeBridge.Compiler.Rust.generate(
+        rust.observation,
+        [%{path: "reference_guest::increment", name: "add_one"}],
+        module: "Other.Namespace"
+      )
+    assert Map.to_list(renamed.interfaces) |> hd() in Map.to_list(base.interfaces)
   end
 
   @tag timeout: 120_000

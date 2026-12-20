@@ -90,25 +90,26 @@ end
 
 defmodule SnakeBridge.Env.Compatibility do
   @moduledoc """
-  Host policy approval is explicit, deployment-specific and authority-scoped.
+  Deployment compatibility selects a binding. Dispatch still requires an exact request grant.
   No observation fingerprint or generation ID alone implies permission.
   """
-  def approve(deployment_id, authority, interfaces, evidence, policy)
-      when is_binary(deployment_id) and is_map(authority) and is_list(interfaces) and is_function(policy, 4) do
-    case policy.(deployment_id, authority, interfaces, evidence) do
+  def approve(deployment_id, authority, bindings, evidence, policy)
+      when is_binary(deployment_id) and is_map(authority) and is_map(bindings) and map_size(bindings) in 1..4096 and is_function(policy, 4) do
+    case policy.(deployment_id, authority, bindings, evidence) do
       {:ok, claims} when is_map(claims) ->
-        {:ok, %{deployment_id: deployment_id, authority: authority, interfaces: interfaces, claims: claims}}
+        {:ok, %{deployment_id: deployment_id, authority: authority, bindings: bindings, claims: claims}}
       {:error, _} = error -> error
       _ -> {:error, :compatibility_not_established}
     end
   end
 
-  def permit(%{deployment_id: deployment, authority: authority, interfaces: interfaces, claims: claims},
+  def permit(%{deployment_id: deployment, authority: authority, bindings: bindings, claims: claims},
              %{"operation_id" => op, "interface_id" => interface} = contract, authority) do
-    if is_binary(op) and is_binary(interface) and contract in interfaces do
-      {:ok, %{deployment_id: deployment, authority: authority, contract: contract, claims: claims}}
+    with true <- map_size(contract) == 2 and is_binary(op) and is_binary(interface),
+         {:ok, id} when is_binary(id) and byte_size(id) > 0 <- Map.fetch(bindings, contract) do
+      {:ok, %{deployment_id: deployment, authority: authority, contract: contract, binding_id: id, claims: claims}}
     else
-      {:error, :unapproved_contract}
+      _ -> {:error, :unapproved_contract}
     end
   end
   def permit(_, _, _), do: {:error, :stale_compatibility_approval}

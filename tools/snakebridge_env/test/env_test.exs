@@ -10,13 +10,12 @@ defmodule SnakeBridge.EnvTest do
 
   test "compatibility approval binds deployment, authority and per-operation contract" do
     authority = %{"authority_id" => "service", "authority_epoch" => "e1"}
-    interfaces = [%{"operation_id" => "op-1", "interface_id" => "if-1"}]
     contract = %{"operation_id" => "op-1", "interface_id" => "if-1"}
     assert {:ok, approval} =
-             Env.Compatibility.approve("release-1", authority, interfaces, %{}, fn _, _, _, _ ->
+             Env.Compatibility.approve("release-1", authority, %{contract => "native-1"}, %{}, fn _, _, _, _ ->
                {:ok, %{"api" => "approved"}}
              end)
-    assert {:ok, %{deployment_id: "release-1", contract: ^contract, claims: %{"api" => "approved"}}} =
+    assert {:ok, %{deployment_id: "release-1", contract: ^contract, binding_id: "native-1", claims: %{"api" => "approved"}}} =
              Env.Compatibility.permit(approval, contract, authority)
     assert {:error, :unapproved_contract} =
              Env.Compatibility.permit(approval, %{"operation_id" => "op-2", "interface_id" => "if-2"}, authority)

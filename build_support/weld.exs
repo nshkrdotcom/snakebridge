@@ -1,6 +1,7 @@
 [
   schema: 2,
-  workspace: [root: "..", projects: ["apps/*", "core/*", "tools/*"]],
+  workspace: [root: "..", projects: ["apps/snakebridge", "core/snakebridge_runtime",
+    "core/snakebridge_channel", "core/snakebridge_compiler", "tools/snakebridge_env", "tools/snakebridge_observer"]],
   artifacts: [
     snakebridge: [
       layout: :flat,

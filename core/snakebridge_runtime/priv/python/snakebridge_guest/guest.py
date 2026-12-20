@@ -72,7 +72,7 @@ class Guest:
         self._router = GuestRouter(trust_profile, adapters)
         self._revoked = set()
         self.cleanup_failed = False
-        # Namespaces are exact semantic versions; legacy facts remain available.
+        # Only explicitly advertised namespaces authorize a dispatch.
         reflective = trust_profile == "trusted_ffi"
         self.capabilities = dict(type(self).capabilities) if reflective else {"serial": True}
         self.capabilities.update({

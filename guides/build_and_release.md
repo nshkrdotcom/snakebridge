@@ -1,10 +1,10 @@
 # Native development, publication and integration
 
-The tooling root coordinates five independent Mix components: Runtime, Compiler, Env, Observer and composition. See [composition and packaging](composition_and_packaging.md). Blitz and Weld remain tooling-only. Ordinary compilation does not launch Python or install packages.
+The tooling root coordinates separate Lite and Full compositions plus shared Runtime, Compiler, Channel, Env and Observer projects. See [composition and packaging](composition_and_packaging.md). Blitz and Weld remain tooling-only. Ordinary compilation does not launch Python or install packages.
 
 ## Fixed source dependencies and explicit publication
 
-Runtime's authored dependency is `{:snakepit_core, path: "../../../snakepit/core/snakepit_core"}`. There is no dependency-mode environment variable or Mix environment alias for publication. `scripts/prepare_publication.py` creates a content-addressed isolated workspace under `.publication/`, replaces that exact declaration with `{:snakepit, "~> 1.0.0"}`, and checks staged authored files before reuse. The source tree is never edited. `scripts/weld.sh` evaluates the staged native graph with real Weld. This is an explicit caller-side adaptation, not an undocumented Weld manifest key or a package alias. The actual Weld projection must retain the public dependency and no private apps or copied Pit modules. The staging operation was exercised; native Weld execution was unavailable.
+The Lite source root selects Pit Lite and the shared Runtime. The Full root selects Pit Full. Runtime depends only on Pit Core. No environment variable selects a dependency graph. The Full publication wrapper stages a separate workspace without Lite, translating the Full and Runtime Pit edges to the same published snakepit dependency. Never apply this translation to the Lite graph. The updated projection is unqualified.
 
 ## Native source and docs
 
@@ -36,7 +36,7 @@ scripts/verify_weld.sh
 
 The wrapper passes the real CLI through unchanged apart from the explicit root
 and isolated publication workspace. The manifest selects `apps/snakebridge`; the internal closure
-must select Runtime, Compiler, Env and Observer and leave Snakepit external. Flat mode uses
+must select Runtime, Channel, Compiler, Env and Observer and leave Snakepit external. Flat mode uses
 mapped source tests. It does not support `verify.artifact_tests` or configured
 smoke, so the independent consumer is outside the artifact manifest.
 

@@ -1,6 +1,6 @@
 # Direct consumer onboarding
 
-Read the [acceptance contract](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/acceptance.md). Run Pit's direct consumer first. The Bridge suite uses sibling snakepit and sub checkouts. Use the RFC 002 branches together, record all three commit IDs and keep the test consumer lock independent of the publication root. No pool, SQLite, systemd, Docker or language-wide test framework is required.
+Read the [acceptance contract](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/acceptance.md). Run Pit's Lite consumer first. This consumer selects Bridge Lite plus the Sub, gRPC, Python channel and build-time observer extensions. Full is exercised separately in integration/runtime. The Bridge suite uses sibling snakepit and sub checkouts. Use the RFC 002 branches together, record all three commit IDs and keep the test consumer lock independent of the publication root. No pool, SQLite, systemd, Docker or language-wide test framework is required.
 
 ## Native host
 

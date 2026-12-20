@@ -58,9 +58,8 @@ def predict():
 
     prelude = "[dir] = System.argv(); {:ok,s} = Snakepit.Jobs.open(dir); "
     paths = beam(prelude + """
-    app = if :code.lib_dir(:snakebridge_runtime) == {:error,:bad_name}, do: :snakebridge, else: :snakebridge_runtime
-    IO.puts("GUEST_PATH=" <> Enum.map_join([app,:snakebridge], ":", fn a ->
-      Path.join(to_string(:code.priv_dir(a)), "python") end))
+    {:ok, roots} = SnakeBridge.Guest.python_paths()
+    IO.puts("GUEST_PATH=" <> Enum.join(roots, ":"))
     """).split("GUEST_PATH=")[-1].strip()
     pythonpath = paths + os.pathsep + str(root)
 

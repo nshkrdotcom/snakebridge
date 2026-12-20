@@ -3,6 +3,7 @@
 </div>
 
 # SnakeBridge
+Start with the [contract consumer and onboarding guide](guides/contract_development.md).
 
 [![Hex.pm](https://img.shields.io/hexpm/v/snakebridge.svg)](https://hex.pm/packages/snakebridge)
 [![Docs](https://img.shields.io/badge/docs-hexdocs-blue.svg)](https://hexdocs.pm/snakebridge)

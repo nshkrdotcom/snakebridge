@@ -41,3 +41,12 @@ Run from a fresh consumer generation directory. It is intentionally immutable. G
 B1 compiles real generated Elixir and Rust and checks visible docs. The Python test invokes Guest directly. B2–B4 require authenticated Sub bootstrap and a Rust host staged as integration/contracts/stage/reference_guest[.exe] with the full generated interface. These are pending. A deferred result or missing binary blocks the gate. The lifetime driver observes Linux root exit via pidfd and Windows root plus descendant exit via retained process handles. It requires Python pidfd support on Linux. A supervisor exit alone cannot satisfy this gate.
 
 For B5 package the actual release and run a clean consumer outside the checkout, with no sibling paths or local interpreter imports. Archive lock digests, tool versions, ExUnit seed and result including omissions. A source-only pass never certifies the packaged release.
+
+The attached gate (`mix test --only attached`) needs the generated consumer
+and a working local venv. It starts an independent Python service as a test
+peer on an ephemeral loopback listener and proves both denial and success.
+Its test-only Port does not exercise Sub. For B5 copy fixtures/staged.exs
+to the isolated candidate consumer and run
+`mix run --no-compile staged.exs VENV_PYTHON RUST_HOST MODULE_DIRECTORY DOC_DIRECTORY`
+with relative paths to staged artifacts. Remove access to sibling checkouts.
+The existing signed Hex consumer gate covers package identity separately.

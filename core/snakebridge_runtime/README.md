@@ -1,5 +1,7 @@
 # SnakeBridge runtime
 
+Use the [development examples](../../examples/README.md) to follow a generated operation through a pinned context. A context and its live handles expire with their authority.
+
 This source project depends only on `snakepit_core`. It lowers Rust and Python operations
 and values and calls an explicitly supplied core-compatible executor. It starts
 no registry, pool, scheduler, worker or interpreter.

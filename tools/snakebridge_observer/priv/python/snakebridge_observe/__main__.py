@@ -1,8 +1,9 @@
-"""Bounded explicit observer runner for POSIX hosts; never a Mix compiler hook."""
+"""Bounded explicit observer runner; never a Mix compiler hook."""
 import argparse
 import json
 import os
-import selectors
+import queue
+import threading
 import signal
 import subprocess
 import sys
@@ -12,63 +13,101 @@ from pathlib import Path
 from .etf import encode
 
 
+def windows_job(process):
+    # No workload import until the child belongs to this private Job.
+    import ctypes
+    from ctypes.wintypes import HANDLE
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = HANDLE
+    job = HANDLE(kernel.CreateJobObjectW(None, None))
+    if not job or not kernel.AssignProcessToJobObject(job, HANDLE(process._handle)):
+        error = ctypes.WinError(ctypes.get_last_error())
+        if job:
+            kernel.CloseHandle(job)
+        raise error
+    return kernel, job
+
+
+def capture(process, deadline, limit):
+    # Anonymous Windows pipes cannot use selectors. Bound both streams together.
+    result = queue.SimpleQueue()
+    lock = threading.Lock()
+    output = bytearray()
+
+    def drain(pipe):
+        nonlocal limit
+        try:
+            while chunk := pipe.read1(8192):
+                with lock:
+                    limit -= len(chunk)
+                    if limit < 0:
+                        result.put("observation_output_limit")
+                        return
+                    if pipe is process.stdout:
+                        output.extend(chunk)
+            result.put(None)
+        except OSError:
+            result.put("observation_failed")
+
+    for pipe in (process.stdout, process.stderr):
+        threading.Thread(target=drain, args=(pipe,), daemon=True).start()
+    try:
+        for _ in range(2):
+            error = result.get(timeout=max(0, deadline - time.monotonic()))
+            if error:
+                raise RuntimeError(error)
+        if os.name == "nt":
+            code = process.wait(timeout=max(0, deadline - time.monotonic()))
+        else:
+            # Keep the leader PID reserved until the group has been killed.
+            while not (state := os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)):
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("observation_timeout")
+                time.sleep(0.005)
+            code = state.si_status if state.si_code == os.CLD_EXITED else -1
+    except (queue.Empty, subprocess.TimeoutExpired):
+        raise RuntimeError("observation_timeout") from None
+    if code:
+        raise RuntimeError("observation_failed")
+    return json.loads(output)
+
+
 def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=None, surface="preferred"):
-    if os.name != "posix" or not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
-        raise RuntimeError("observer_requires_posix_waitid_and_process_groups")
     root = str(Path(__file__).resolve().parent.parent)
     # Propagate the actual selected import paths explicitly, even under -I.
     # Empty paths are not implicit cwd authority.
     roots = list(dict.fromkeys([root] + [p for p in sys.path if p and os.path.isabs(p)]))
-    bootstrap = "import sys,runpy; n=int(sys.argv[1]); sys.path[:0]=sys.argv[2:2+n]; sys.argv=['snakebridge_observe.worker']+sys.argv[2+n:]; runpy.run_module('snakebridge_observe.worker',run_name='__main__')"
-    command = [sys.executable, "-I", "-c", bootstrap, str(len(roots)), *roots, "--module", module, "--surface", surface]
+    bootstrap = "import sys,runpy; sys.stdin.buffer.read(1) or sys.exit(1); n=int(sys.argv[1]); sys.path[:0]=sys.argv[2:2+n]; sys.argv=['snakebridge_observe.worker']+sys.argv[2+n:]; runpy.run_module('snakebridge_observe.worker',run_name='__main__')"
+    command = [sys.executable, "-I", "-S", "-X", "utf8", "-c", bootstrap, str(len(roots)), *roots, "--module", module, "--surface", surface]
     if manifest_sha256 is not None:
         command.extend(["--manifest-sha256", manifest_sha256])
     for symbol in symbols:
         command.extend(["--symbol", symbol])
-    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, start_new_session=True)
-    selector = selectors.DefaultSelector()
-    selector.register(process.stdout, selectors.EVENT_READ, "stdout")
-    selector.register(process.stderr, selectors.EVENT_READ, "stderr")
-    chunks = {"stdout": bytearray(), "stderr": bytearray()}
     deadline = time.monotonic() + timeout_ms / 1000
-    try:
-        while selector.get_map():
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise RuntimeError("observation_timeout")
-            for key, _ in selector.select(min(remaining, 0.05)):
-                data = os.read(key.fileobj.fileno(), 8192)
-                if not data:
-                    selector.unregister(key.fileobj)
-                    continue
-                chunks[key.data].extend(data)
-                if sum(len(value) for value in chunks.values()) > max_output_bytes:
-                    raise RuntimeError("observation_output_limit")
-        # Observe exit without reaping. The leader's PID must remain reserved
-        # until its process group is signalled, avoiding a PID-reuse kill race.
-        while True:
-            state = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-            if state is not None:
-                returncode = state.si_status if state.si_code == os.CLD_EXITED else -state.si_status
-                break
-            if time.monotonic() >= deadline:
-                raise RuntimeError("observation_timeout")
-            time.sleep(0.005)
-        if returncode != 0:
-            raise RuntimeError("observation_failed")
-        return json.loads(chunks["stdout"])
-    finally:
-        # The child and any descendants it keeps in this process group belong
-        # to this explicit tool run. Arbitrary code may escape; no sandbox claim.
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, start_new_session=True) as process:
+        job = None
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        process.wait()
-        selector.close()
-        process.stdout.close()
-        process.stderr.close()
+            if os.name == "nt":
+                job = windows_job(process)
+            process.stdin.write(b"1")
+            process.stdin.close()
+            return capture(process, deadline, max_output_bytes)
+        finally:
+            if job:
+                kernel, handle = job
+                terminated = kernel.TerminateJobObject(handle, 1)
+                kernel.CloseHandle(handle)
+                if not terminated:
+                    process.kill()
+                    raise RuntimeError("observation_cleanup_failed")
+            elif os.name == "nt":
+                process.kill()
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
 
 
 def main():

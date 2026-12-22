@@ -1,6 +1,6 @@
 # Render Markdown from Elixir
 
-From the SnakeBridge root on Linux or WSL, run all four examples with one command.
+These development examples use two real libraries and generated Elixir clients. From the SnakeBridge root on Linux or WSL run all four with one command.
 
 ```sh
 ./examples/run_all.sh
@@ -10,9 +10,17 @@ The shell script starts `elixir examples/run.exs`. Elixir checks the tools, inst
 
 ## Prerequisites
 
-Keep `snakebridge`, `snakepit` and `sub` as sibling source checkouts. Use Elixir 1.20 on OTP 29 with Mix and Hex, a C compiler (`cc`), rustup with Rust 1.98.0 and Cargo, and uv for Python. Both languages use Rust to build the Sub guardian. If needed, install Hex with `mix local.hex` and the toolchain with `rustup toolchain install 1.98.0`. uv selects or downloads CPython 3.13 and manages `examples/.venv`.
+Keep `snakebridge`, `snakepit` and `sub` as sibling source checkouts. Use Elixir 1.20 on OTP 29 with Mix and Hex, a native toolchain (`cc` on Linux or MSVC on Windows), rustup with Rust 1.98.0 and Cargo, and uv for Python. Both languages use Rust to build the Sub guardian. If needed, install Hex with `mix local.hex` and the toolchain with `rustup toolchain install 1.98.0`. uv selects or downloads CPython 3.13 and manages `examples/.venv`.
 
 Run `elixir examples/run.exs check` to check the tools alone. Missing prerequisites, failed builds, unexpected HTML or unconfirmed shutdown make the runner exit nonzero.
+
+On native Windows, use Windows Terminal with the Sub development signing certificate and toolchain described in [Sub](https://github.com/nshkrdotcom/sub). From SnakeBridge run
+
+```powershell
+& ..\sub\scripts\dev.ps1 -Thumbprint $thumbprint -Run { elixir.bat examples/run.exs }
+```
+
+Use your approved certificate thumbprint. The runner uses the signed Cargo target. A restrictive Windows parent Job can deny Independent placement. Keep the policy enabled and inspect any reservation before retrying.
 
 ## Run one example
 
@@ -31,12 +39,36 @@ The basic call prints the returned HTML.
 "# Hello, **Elixir**!" → <h1>Hello, <strong>Elixir</strong>!</h1>
 ```
 
-The concurrent calls render headings and paragraphs for Café, 東京 and Zürich. Output order can vary. A full run checks 14 results and prints four PASS lines after confirmed process-group cleanup.
+The concurrent calls render headings and paragraphs for Café, 東京 and Zürich. Output order can vary. A full run checks 14 results and prints four PASS lines after confirmed Linux process-group or Windows Job cleanup.
 
 ## Follow a call
 
 [Generation](generate.exs) selects Python’s `markdown.markdown` and a [typed Rust function](rust/src/lib.rs) that passes the parser to `html::push_html`. The generated Elixir modules expose `PythonMarkdown.render(ctx, [text], %{})` and `RustMarkdown.render(ctx, [text], %{})`.
 
-[The examples](render.exs) start real external guests through SnakeBridge Direct, Snakepit and linked Sub on the same Linux host. Each client owns one serial lane. The concurrent example waits for three clients to become ready, then gives each Elixir task its own context. Each task reuses that guest for its second call. The owner stops each client in an `after` block. Keep the original BEAM running throughout.
+[The examples](render.exs) start real external guests through SnakeBridge Direct, Snakepit and linked Sub on the original host by default. Each client owns one serial lane. The concurrent example waits for three clients to become ready, then gives each Elixir task its own context. Each task reuses that guest for its second call. The owner stops each client in an `after` block. Keep the original BEAM running throughout.
 
-Use trusted local source and build outputs. The examples run the code you just built. Cross-host execution requires separate deployment and qualification. For the broader fault and resource checks, see [consumer acceptance](../guides/contract_development.md).
+Use trusted local source and build outputs. The examples run the code you just built. Keep target artifacts and their dependency closure immutable during a run. For the broader fault and resource checks, see [consumer acceptance](../guides/contract_development.md).
+
+## Independent custody
+
+Run `elixir examples/run.exs independent /absolute/path/to/config.json` in the same build environment. This selects a separate Mix build with Managed, SubInd and OTP SSL. All four cases still call the same generated operations. A failed route or missing credential fails the run.
+
+For local custody, provision a private, persistent directory for exclusive controller records and a separate empty private namespace named with 32 lowercase hex digits. Use mode 0700 on Linux and an owner-only ACL on Windows. Supply absolute paths outside your checkout. For example
+
+```json
+{"route":"local","namespace":"/private/0123456789abcdef0123456789abcdef","records":"/private/records"}
+```
+
+Each slot retains sensitive launch intent until cleanup is confirmed. Keep the namespace and journal together across controller restarts. Do not delete a record to make a retry succeed. See [reclamation](../guides/direct.md#independent-custody).
+
+For remote execution, first prepare each target with its native tools and run its local examples. Provision [Sub's native agent](https://github.com/nshkrdotcom/sub/blob/main/docs/maintenance.md#native-agent) with a private namespace and audit directory, the verified guardian, one authorized client leaf and two fixed profiles. The agent uses the deployed interpreter and Rust executable. It needs no BEAM. Keep TLS keys outside the repository. The controller needs the exact same reviewed export files.
+
+| Field in the agent configuration for this runner | Value |
+|---|---|
+| `route`, `host`, `address`, `port` | `"agent"`, verified DNS identity, network address and integer port |
+| `certfile`, `keyfile`, `cacertfile` | Absolute paths to the controller certificate, key and trusted server CA |
+| `namespace`, `records`, `containment` | Namespace hex ID, private controller record directory and target `"group"` or `"strong"` |
+| `profiles` | Object mapping `python` and `rust` to the SHA-256 of each exact agent profile file |
+| `guests` | Object with those same keys, each containing `artifact` (target executable SHA-256) and `exports` (absolute target export path) |
+
+Pin the exact argument lists from [the launch contract](../guides/direct.md#independent-custody). Start the agent on the execution host with the absolute host configuration path. Supply the controller configuration to the same Independent command. The runner prints the selected host and checks returned HTML and cleanup. Never ship the agent's private key to the controller.

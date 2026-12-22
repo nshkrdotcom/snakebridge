@@ -68,6 +68,7 @@ defmodule ContractDoctor do
       version = command("rustup", ["run", toolchain, tool, "--version"], rust)
       unless String.starts_with?(version, tool <> " 1.98.0 "), do: fail("wrong #{tool} version")
     end
+    executable("uv")
     python = Path.join(@root, if(windows, do: ".venv/Scripts/python.exe", else: ".venv/bin/python"))
     command(python, ["-I", "-c", """
     import sys
@@ -75,7 +76,7 @@ defmodule ContractDoctor do
         raise SystemExit("use a CPython 3.13 venv")
     """], @root)
     if profile != "tools" do
-      command(python, ["-I", "-m", "pip", "check"], @root)
+      command("uv", ["pip", "check", "--python", python], @root)
       command(python, ["-I", "-c", """
       from importlib.metadata import version
       import snakepit_guest.driver, snakebridge_guest.linked, linked_fixture
@@ -91,7 +92,8 @@ defmodule ContractDoctor do
       for file <- ~w(generated/lib/rust.ex generated/lib/python.ex generated/rust.json generated/python.json generated/python.sha256 generated/rust.sha256) do
         file(Path.join(@consumer,file))
       end
-      file(Path.join(@consumer,if(windows,do: "guest/target/release/reviewed-guest.exe",else: "guest/target/release/reviewed-guest")))
+      target_dir = if windows, do: System.fetch_env!("CARGO_TARGET_DIR"), else: Path.join(@consumer, "guest/target")
+      file(Path.join(target_dir, if(windows, do: "release/reviewed-guest.exe", else: "release/reviewed-guest")))
     end
   end
 end

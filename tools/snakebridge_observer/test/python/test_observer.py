@@ -14,11 +14,11 @@ ROOT = Path(__file__).resolve().parents[2] / "priv" / "python"
 class ObserverTests(unittest.TestCase):
     def run_observer(self, source, *args):
         with tempfile.TemporaryDirectory() as directory:
-            Path(directory, "observed_fixture.py").write_text(source)
+            Path(directory, "observed_fixture.py").write_bytes(source.encode("utf-8"))
             environment = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), directory]))
             return subprocess.run(
                 [sys.executable, "-m", "snakebridge_observe", "--module", "observed_fixture", *args],
-                env=environment, text=True, capture_output=True, timeout=5,
+                env=environment, encoding="utf-8", capture_output=True, timeout=5,
             )
 
     def test_none_static_receiver_and_constructor_shape(self):

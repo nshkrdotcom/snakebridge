@@ -1,11 +1,13 @@
+Code.require_file("../paths.exs", __DIR__)
+
 defmodule Live do
   alias Snakepit.Core.Value.Bytes
 
   def profile(lang) do
     {exe, digest} =
       case lang do
-        "python" -> {"../../.venv/bin/python", PyExample.digest()}
-        "rust" -> {"guest/target/release/reviewed-guest", RustExample.digest()}
+        "python" -> {ContractPaths.python(), PyExample.digest()}
+        "rust" -> {ContractPaths.guest(), RustExample.digest()}
       end
 
     %{

@@ -1,5 +1,6 @@
 defmodule LinkedTest do
   use ExUnit.Case, async: true
+  @scope Snakepit.Sub.Binding.containment()
 
   for {lang, api} <- [{"python", PyExample}, {"rust", RustExample}] do
     @lang lang
@@ -19,7 +20,7 @@ defmodule LinkedTest do
       Live.resources(@lang, ctx)
       %{value: guest} = @api.pressure(ctx, [0], %{})
       assert %{value: ^guest} = @api.pressure(ctx, [2_097_152], %{})
-      assert {:ok, %{cleanup: {:confirmed, :group}}} = SnakeBridge.Direct.stop(pid)
+      assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
       assert %{status: :rejected} = @api.pressure(ctx, [0], %{})
     end
 
@@ -30,7 +31,7 @@ defmodule LinkedTest do
       for _ <- 1..128,
           do: assert(%{status: :rejected, error: %{code: :busy}} = @api.pressure(ctx, [0], %{}))
 
-      assert {:ok, %{cleanup: {:confirmed, :group}}} = SnakeBridge.Direct.stop(pid)
+      assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
       assert %{status: :unknown} = Task.await(task)
       :gen_tcp.close(peer)
     end
@@ -44,7 +45,7 @@ defmodule LinkedTest do
       assert %{status: :unknown} = Task.await(task)
       assert %{status: :rejected} = @api.pressure(ctx, [0], %{})
       assert %{status: :completed} = @api.pressure(sibling, [0], %{})
-      assert {:ok, %{cleanup: {:confirmed, :group}}} = SnakeBridge.Direct.stop(other)
+      assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(other)
     end
 
     test "#{lang} expiry after receipt leaves no new dispatch" do
@@ -62,7 +63,7 @@ defmodule LinkedTest do
       {task, peer} = block(@api, ctx)
       Task.shutdown(task, :brutal_kill)
       assert %{status: :rejected, error: %{code: :busy}} = @api.pressure(ctx, [0], %{})
-      assert {:ok, %{cleanup: {:confirmed, :group}}} = SnakeBridge.Direct.stop(pid)
+      assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
       assert {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
     end
 
@@ -86,8 +87,17 @@ defmodule LinkedTest do
             {:links, links} = Process.info(session, :links)
             [port] = Enum.filter(links, &is_port/1)
             {:os_pid, os} = Port.info(port, :os_pid)
-            assert Path.basename(File.read_link!("/proc/#{os}/exe")) =~ "subd-"
-            {_, 0} = System.cmd("/bin/kill", ["-KILL", Integer.to_string(os)])
+
+            if @scope == :strong do
+              cmd =
+                "$p = Get-Process -Id #{os} -ErrorAction Stop; if ($p.ProcessName -notlike 'subd-*') { exit 1 }; $p.Kill()"
+
+              {_, 0} =
+                System.cmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd])
+            else
+              assert Path.basename(File.read_link!("/proc/#{os}/exe")) =~ "subd-"
+              {_, 0} = System.cmd("/bin/kill", ["-KILL", Integer.to_string(os)])
+            end
         end
 
         assert %{status: :unknown} = Task.await(task, 10000)

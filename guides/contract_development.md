@@ -6,7 +6,7 @@ Define observable results and failure cases first. Keep ExUnit cases async and i
 
 Run `./examples/run_all.sh` first for the [four end-to-end Markdown examples](../examples/README.md). Use the following consumer for the wider contract and fault matrix.
 
-Use Linux with OTP 29, matching Elixir 1.20, Hex, Python 3.13 with venv, Cargo and the pinned Rust toolchain. Clone snakepit and sub alongside snakebridge. From the Bridge root run
+Use Linux with OTP 29, matching Elixir 1.20, Hex, uv with Python 3.13, Cargo and the pinned Rust toolchain. Clone snakepit and sub alongside snakebridge. From the Bridge root run
 
 ```sh
 elixir scripts/check_boundaries.exs
@@ -20,4 +20,32 @@ cd integration/contracts
 
 Preparation installs both local SDKs and the fixture in .venv, observes reviewed inputs, generates Elixir and Rust, builds the locked consumer executable and stages executable hashes. Review generate.exs and fixtures before running trusted code. The Sub compiler builds into the consumer's _build/native and stages the selected guardian. Keep the running BEAM and its binding owner alive for the entire linked session.
 
-The [example](direct.md) and live.exs exercise actual persistent clients. Check the neutral consumer separately in snakepit/integration/contracts. The production probe uses Linux /proc and a fixed idle observation window. It reports nearest-rank percentiles in microseconds and process CPU in clock ticks. A percentile with fewer than one observation in its upper tail is reported as null. Keep raw trials with the corresponding artifact identities. Native Windows, independent custody, authenticated network profiles and packaged releases need separate qualification.
+The [example](direct.md) and live.exs exercise actual persistent clients. Check the neutral consumer separately in snakepit/integration/contracts. The production probe uses Linux /proc and a fixed idle observation window. It reports nearest-rank percentiles in microseconds and process CPU in clock ticks. A percentile with fewer than one observation in its upper tail is reported as null. Keep raw trials with the corresponding artifact identities. On Windows use process handles, working set bytes and CPU in 100 ns ticks. The reported guest PID comes from the real pressure operation. The contention snapshot collects OS counters before the barrier so observation does not consume the call budget.
+
+## Native Windows
+
+Run inside the [signed session](../examples/README.md). Use the pinned MSVC toolchain. For the optional doctor check, use a Visual Studio Developer PowerShell session with the x64 linker on PATH. From the Bridge root, create the project venv once with `uv venv --python 3.13 .venv`. Check each command succeeds before continuing.
+
+```powershell
+uv pip install --no-deps --reinstall --python .venv/Scripts/python.exe ../snakepit/python ./python ./integration/contracts/fixtures/python
+uv pip check --python .venv/Scripts/python.exe
+.venv/Scripts/python.exe -I -m unittest discover -s ../snakepit/python/tests -v
+.venv/Scripts/python.exe -I -m unittest discover -s core/snakebridge_runtime/test/python -v
+.venv/Scripts/python.exe -I -m unittest discover -s tools/snakebridge_observer/test/python -v
+cargo build --locked --manifest-path native/Cargo.toml -p snakebridge-rust-observer
+Set-Location integration/contracts
+mix.bat deps.get --check-locked
+mix.bat run generate.exs
+cargo build --locked --release --manifest-path guest/Cargo.toml
+mix.bat run --no-start prepare.exs
+mix.bat test --seed 41 --warnings-as-errors
+$env:MIX_ENV = "prod"
+mix.bat compile --warnings-as-errors
+$paths = @(Get-ChildItem "_build/prod/lib/*/ebin" -Directory | Where-Object { $_.Parent.Name -ne "boundary" } | ForEach-Object { "-pa"; $_.FullName })
+elixir.bat @paths live.exs
+elixir.bat @paths measure.exs
+```
+
+For Full, compile `integration/runtime` in production and run `full.exs` from contracts with its generated `snakebridge_contracts/ebin` plus the runtime project's production ebin directories. See [the Linux equivalent](../scripts/check_full.sh).
+
+For Independent use the [same examples](../examples/README.md#independent-custody) on each target. Record the authenticated execution host, exact deployment, controller loss, original attachment epoch and physical cleanup separately. Keep all private credentials outside the checkout.

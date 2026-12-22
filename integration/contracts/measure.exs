@@ -2,6 +2,7 @@ Code.require_file("fixtures/live.exs", __DIR__)
 
 defmodule Measure do
   alias Snakepit.Core.Value.Bytes
+  @scope Snakepit.Sub.Binding.containment()
   def log(row), do: IO.puts(JSON.encode!(row))
 
   def host(label) do
@@ -17,16 +18,14 @@ defmodule Measure do
     })
   end
 
-  def facts({pid, _}) do
+  def facts({pid, ctx}, lang) do
     {:monitors, [{:process, session}]} = Process.info(pid, :monitors)
     {:links, links} = Process.info(session, :links)
     [port] = Enum.filter(links, &is_port/1)
     {:os_pid, guardian} = Port.info(port, :os_pid)
 
-    [guest] =
-      for path <- Path.wildcard("/proc/#{guardian}/task/*/children"),
-          child <- String.split(File.read!(path)),
-          do: String.to_integer(child)
+    api = if lang == "rust", do: RustExample, else: PyExample
+    %{value: guest} = api.pressure(ctx, [0], %{})
 
     {pid, session, port, guardian, guest}
   end
@@ -38,25 +37,74 @@ defmodule Measure do
     end
   end
 
-  def os(pid) do
-    fields = File.read!("/proc/#{pid}/status") |> String.split("\n")
+  if @scope == :strong do
+    defp windows_values(command) do
+      {result, 0} =
+        System.cmd("powershell.exe", [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "$ErrorActionPreference='Stop'; " <> command
+        ])
 
-    for name <- ["Threads", "VmRSS"], into: %{fds: length(Path.wildcard("/proc/#{pid}/fd/*"))} do
-      line = Enum.find(fields, &String.starts_with?(&1, name <> ":"))
-      {name, line |> String.split() |> Enum.at(1) |> String.to_integer()}
+      String.split(result) |> Enum.map(&String.to_integer/1)
     end
-  end
 
-  def cpu(ids) do
-    Enum.map(ids, fn pid ->
-      [_, fields] = String.split(File.read!("/proc/#{pid}/stat"), ") ", parts: 2)
+    def parent(pid) do
+      [id] =
+        windows_values(
+          "(Get-CimInstance Win32_Process -Filter 'ProcessId=#{pid}').ParentProcessId"
+        )
 
-      fields
-      |> String.split()
-      |> Enum.slice(11, 2)
-      |> Enum.map(&String.to_integer/1)
-      |> Enum.sum()
-    end)
+      id
+    end
+
+    def os(pid) do
+      [threads, bytes, handles] =
+        windows_values(
+          "$p=Get-Process -Id #{pid}; $p.Threads.Count; $p.WorkingSet64; $p.HandleCount"
+        )
+
+      %{threads: threads, working_set: bytes, handles: handles}
+    end
+
+    def cpu(ids) do
+      windows_values(
+        "foreach ($i in @(#{Enum.join(ids, ",")})) { (Get-Process -Id $i).TotalProcessorTime.Ticks }"
+      )
+    end
+  else
+    def parent(pid) do
+      [_, id | _] =
+        File.read!("/proc/#{pid}/stat")
+        |> String.split(") ", parts: 2)
+        |> List.last()
+        |> String.split()
+
+      String.to_integer(id)
+    end
+
+    def os(pid) do
+      fields = File.read!("/proc/#{pid}/status") |> String.split("\n")
+
+      for name <- ["Threads", "VmRSS"],
+          into: %{fds: length(Path.wildcard("/proc/#{pid}/fd/*"))} do
+        line = Enum.find(fields, &String.starts_with?(&1, name <> ":"))
+        {name, line |> String.split() |> Enum.at(1) |> String.to_integer()}
+      end
+    end
+
+    def cpu(ids) do
+      Enum.map(ids, fn pid ->
+        [_, fields] = String.split(File.read!("/proc/#{pid}/stat"), ") ", parts: 2)
+
+        fields
+        |> String.split()
+        |> Enum.slice(11, 2)
+        |> Enum.map(&String.to_integer/1)
+        |> Enum.sum()
+      end)
+    end
   end
 
   def port_bytes(port) do
@@ -66,7 +114,7 @@ defmodule Measure do
   def inventory(lang, n) do
     boot = MapSet.new(Process.list())
     {us, clients} = :timer.tc(fn -> for i <- 1..n, do: Live.start(lang, "client-#{i}") end)
-    hosts = Enum.map(clients, &facts/1)
+    hosts = Enum.map(clients, &facts(&1, lang))
     live = MapSet.new(for {pid, sub, _, _, _} <- hosts, p <- [pid, sub], do: p)
     true = MapSet.difference(MapSet.new(Process.list()), boot) == live
     ids = Enum.flat_map(hosts, fn {_, _, _, g, c} -> [g, c] end)
@@ -84,6 +132,7 @@ defmodule Measure do
     log(%{language: lang, idle_cpu_ticks: Enum.zip_with(cpu(ids), initial, &-/2)})
 
     for {{pid, session, port, g, c}, bytes} <- Enum.zip(hosts, before) do
+      ^g = parent(c)
       ^bytes = port_bytes(port)
       %{timer: nil, active: nil, reading: reading} = :sys.get_state(pid)
       true = MapSet.size(reading) == 0
@@ -114,7 +163,7 @@ defmodule Measure do
     end
 
     for {pid, _} <- clients do
-      {:ok, %{cleanup: {:confirmed, :group}}} = SnakeBridge.Direct.stop(pid)
+      {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
     end
 
     host("stopped-#{lang}-#{n}")
@@ -264,9 +313,13 @@ defmodule Measure do
 
     for trial <- 1..3 do
       {pid, ctx} = Live.start(lang, "contention")
+      {_, session, _, g, c} = facts({pid, ctx}, lang)
       ref = Process.monitor(pid)
       {:ok, l} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
       {:ok, port} = :inet.port(l)
+
+      guest = os(c)
+      guardian = os(g)
 
       task =
         Task.async(fn ->
@@ -277,7 +330,6 @@ defmodule Measure do
       :gen_tcp.close(l)
       {:ok, "!"} = :gen_tcp.recv(peer, 1, 5000)
 
-      {_, session, _, g, c} = facts({pid, ctx})
       %{table: table} = :sys.get_state(pid)
 
       log(%{
@@ -285,8 +337,8 @@ defmodule Measure do
         active: true,
         endpoint: info(pid),
         session: info(session),
-        guest: os(c),
-        guardian: os(g),
+        guest_before: guest,
+        guardian_before: guardian,
         gate_words: :ets.info(table, :memory),
         slots: :ets.info(table, :size)
       })

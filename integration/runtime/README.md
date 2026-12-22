@@ -1,5 +1,7 @@
 # Public runtime integration fixture
 
+For development with persistent guests use [the source consumer](../../guides/contract_development.md). The Full comparison runs the same generated operations through Direct with pooling disabled.
+
 This is a non-product Mix consumer of the source Pit and Bridge compositions.
 It uses the same generated binding for direct endpoints, two pools, resource
 operations and externally managed network workers. It is part of qualification,

@@ -1,7 +1,9 @@
+Code.require_file("paths.exs", __DIR__)
+
 defmodule Examples do
   @languages ~w(python rust)
   @samples ~w(basic concurrent)
-  @target Path.join(__DIR__, "_build/native")
+  @target MarkdownPaths.target()
   @env [
     {"CARGO_TARGET_DIR", @target},
     {"UV_PROJECT_ENVIRONMENT", Path.join(__DIR__, ".venv")},
@@ -11,22 +13,30 @@ defmodule Examples do
 
   def main(["check"]), do: preflight(@languages)
   def main([]), do: run(@languages, @samples)
+  def main(["independent", config]), do: run(@languages, @samples, Path.expand(config))
 
   def main([lang, sample]) when lang in @languages and sample in @samples,
     do: run([lang], [sample])
 
-  def main(_), do: fail("Usage: elixir examples/run.exs [check | python|rust basic|concurrent]")
+  def main(_),
+    do:
+      fail(
+        "Usage: elixir examples/run.exs [check | python|rust basic|concurrent | independent CONFIG]"
+      )
 
   defp preflight(languages) do
-    unless :os.type() == {:unix, :linux} and System.otp_release() == "29" and
+    unless (:os.type() == {:unix, :linux} or MarkdownPaths.windows?()) and
+             System.otp_release() == "29" and
              Version.match?(System.version(), "~> 1.20.0"),
-           do: fail("Use Linux with Elixir 1.20 on OTP 29")
+           do: fail("Use Linux or Windows with Elixir 1.20 on OTP 29")
 
     for path <- ~w(../../snakepit/core/snakepit_direct/mix.exs ../../sub/native/Cargo.lock),
         not File.regular?(path),
         do: fail("Missing #{path}. Check out snakepit and sub beside snakebridge")
 
-    for tool <- ~w(mix rustup cargo rustc cc) ++ if("python" in languages, do: ["uv"], else: []) do
+    tools = ~w(mix rustup cargo rustc) ++ if(MarkdownPaths.windows?(), do: [], else: ["cc"])
+
+    for tool <- tools ++ if("python" in languages, do: ["uv"], else: []) do
       System.find_executable(tool) || fail("Missing #{tool} on PATH. See examples/README.md")
     end
 
@@ -36,7 +46,7 @@ defmodule Examples do
     IO.puts("Preflight passed for #{Enum.join(languages, ", ")}")
   end
 
-  defp run(languages, samples) do
+  defp run(languages, samples, config \\ nil) do
     preflight(languages)
     command("mix", ~w(deps.get --check-locked))
     if "python" in languages, do: command("uv", ~w(sync --locked --python 3.13))
@@ -55,11 +65,18 @@ defmodule Examples do
     end
 
     cases = for lang <- languages, sample <- samples, do: [lang, sample]
-    command("mix", ~w(run render.exs) ++ List.flatten(cases), env: "prod")
+
+    command("mix", ~w(run render.exs) ++ List.flatten(cases),
+      env: if(config, do: "independent", else: "prod"),
+      config: config
+    )
   end
 
   defp command(tool, args, opts \\ []) do
-    env = [{"MIX_ENV", Keyword.get(opts, :env, "dev")} | @env]
+    env = [
+      {"MARKDOWN_CUSTODY", opts[:config]},
+      {"MIX_ENV", Keyword.get(opts, :env, "dev")} | @env
+    ]
 
     sink = if opts[:quiet], do: "", else: IO.stream(:stdio, :line)
 

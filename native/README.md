@@ -1,10 +1,11 @@
 # Bridge Rust workspace
 
+Build the development observer with the pinned Rust toolchain and `cargo build --locked -p snakebridge-rust-observer` here. The [Markdown crate](../examples/rust) shows the separate guest build.
+
 The observer runs only at build time. The guest crate provides a transport-free
 dispatch table. Include each generated file in its own module and register its
 `EXPORTS` table once. A consumer owns its own Cargo workspace, Cargo.lock, feature and
-target pins. The first actual build must resolve and commit the workspace lock.
-No vendored dependency or toolchain version is claimed by this skeleton.
+target pins. Commit the resolved lock with the workspace and verify builds using `--locked`.
 
 Use registry dependencies by default. A manual vendor/<crate>/UPSTREAM.toml
 records source URL, package version, exact revision, checksum, license,

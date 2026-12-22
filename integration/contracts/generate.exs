@@ -1,3 +1,5 @@
+Code.require_file("paths.exs", __DIR__)
+
 File.mkdir_p!("generated/lib")
 
 rows = [
@@ -11,12 +13,12 @@ rows = [
   ~w(compress zlib compress bytes bytes)
 ]
 
-evidence = SnakeBridge.Observer.Linked.python(Path.expand("../../.venv/bin/python"), rows)
+evidence = SnakeBridge.Observer.Linked.python(Path.expand(ContractPaths.python()), rows)
 {source, exports} = SnakeBridge.Compiler.Linked.compile("PyExample", "python", rows, evidence)
 
 SnakeBridge.Observer.Linked.publish("generated/lib/python.ex", source)
 SnakeBridge.Observer.Linked.publish("generated/python.json", exports)
-observer = Path.expand("../../native/target/debug/snakebridge-rust-observer")
+observer = Path.expand(ContractPaths.observer())
 
 numbers =
   SnakeBridge.Observer.Linked.rust(

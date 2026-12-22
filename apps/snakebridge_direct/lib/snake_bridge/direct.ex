@@ -1,5 +1,5 @@
 defmodule SnakeBridge.Direct do
-  @moduledoc "Start and stop one independent linked guest per client."
+  @moduledoc "Start and stop one linked or Independent guest per client."
   alias Snakepit.Core.{Definition, Catalog, Error}
 
   def child_spec(opts),
@@ -12,14 +12,19 @@ defmodule SnakeBridge.Direct do
   def start_link(opts) do
     with true <-
            Keyword.keyword?(opts) and
-             Enum.sort(Keyword.keys(opts)) in [[:profile], [:id, :profile]],
+             Enum.sort(Keyword.keys(opts)) in [
+               [:profile],
+               [:id, :profile],
+               [:custody, :profile],
+               [:custody, :id, :profile]
+             ],
          opts <-
            Keyword.put_new_lazy(opts, :id, fn ->
              Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
            end),
          id when is_binary(id) and byte_size(id) in 1..128 <- opts[:id],
          true <- String.valid?(id),
-         {:ok, entries, exe, argv, deployment} <- SnakeBridge.Launch.resolve(opts[:profile]) do
+         {:ok, entries, exe, env, argv, deployment} <- resolve(opts[:profile], opts[:custody]) do
       digest = opts[:profile].digest
 
       defs =
@@ -33,20 +38,30 @@ defmodule SnakeBridge.Direct do
         end)
 
       with {:ok, catalog} <- Catalog.new(digest, opts[:id], defs) do
-        Snakepit.Direct.start_link(%{
-          id: opts[:id],
-          exe: exe,
-          argv: argv,
-          catalog: catalog,
-          digest: deployment,
-          release: digest
-        })
+        Snakepit.Direct.start_link(
+          %{
+            id: opts[:id],
+            exe: exe,
+            env: env,
+            argv: argv,
+            catalog: catalog,
+            digest: deployment,
+            release: digest
+          },
+          Keyword.get(opts, :custody, :linked)
+        )
       end
     else
       _ -> {:error, Error.new(:invalid_deployment)}
     end
   end
 
+  defp resolve(profile, %{client: %{route: route}}) when is_map(route),
+    do: SnakeBridge.Launch.remote(profile)
+
+  defp resolve(profile, _), do: SnakeBridge.Launch.resolve(profile)
+
+  defdelegate reclaim(custody), to: Snakepit.Direct
   defdelegate await_ready(pid, timeout), to: Snakepit.Direct
 
   def context(pid, opts \\ []) do

@@ -1,0 +1,50 @@
+defmodule MarkdownCustody do
+  def resolve(%{"route" => "local"} = s, p) do
+    {:ok, c} = SubInd.Client.new(route: :local)
+
+    {p,
+     %{
+       client: c,
+       namespace: Base.decode16!(Path.basename(s["namespace"]), case: :lower),
+       containment: Snakepit.Sub.Binding.containment(),
+       record: s["records"]
+     }}
+  end
+
+  def resolve(%{"route" => "agent", "host" => host} = s, p) do
+    route = %{
+      address: s["address"],
+      port: s["port"],
+      certfile: s["certfile"],
+      keyfile: s["keyfile"],
+      cacertfile: s["cacertfile"],
+      profiles: s["profiles"]
+    }
+
+    {:ok, c} = SubInd.Client.new(route: {:agent, host}, routes: %{host => route})
+    guest = Map.fetch!(s["guests"], p.language)
+
+    profile = %{
+      language: p.language,
+      digest: p.digest,
+      exports: p.exports,
+      artifact: guest["artifact"],
+      agent_exports: guest["exports"]
+    }
+
+    scope =
+      case s["containment"] do
+        "strong" -> :strong
+        "group" -> :group
+      end
+
+    {profile,
+     %{
+       client: c,
+       namespace: Base.decode16!(s["namespace"], case: :lower),
+       containment: scope,
+       profile: p.language,
+       record: s["records"]
+     }}
+  end
+end

@@ -1,20 +1,42 @@
+Code.require_file("paths.exs", __DIR__)
+
+if Application.get_env(:markdown_examples, :custody),
+  do: Code.require_file("custody.exs", __DIR__)
+
 defmodule Render do
+  @compile {:no_warn_undefined, MarkdownCustody}
   alias SnakeBridge.Direct
 
   def run(lang, sample) do
     {api, exe} =
       case lang do
-        "python" -> {PythonMarkdown, ".venv/bin/python"}
-        "rust" -> {RustMarkdown, "_build/native/release/markdown-guest"}
+        "python" -> {PythonMarkdown, MarkdownPaths.python()}
+        "rust" -> {RustMarkdown, MarkdownPaths.binary("release/markdown-guest")}
       end
 
     profile = %{
       language: lang,
-      executable: Path.expand(exe),
-      artifact: Base.encode16(:crypto.hash(:sha256, File.read!(exe)), case: :lower),
       exports: Path.expand("generated/#{lang}.json"),
       digest: api.digest()
     }
+
+    settings = Application.get_env(:markdown_examples, :custody)
+
+    profile =
+      case settings do
+        %{"route" => "agent", "host" => host} ->
+          IO.puts("Independent on #{host}")
+          MarkdownCustody.resolve(settings, profile)
+
+        _ ->
+          local =
+            Map.merge(profile, %{
+              executable: Path.expand(exe),
+              artifact: SnakeBridge.Launch.artifact!(lang, exe)
+            })
+
+          if settings, do: MarkdownCustody.resolve(settings, local), else: {local, :linked}
+      end
 
     IO.puts("\n#{lang} / #{sample}")
 
@@ -54,14 +76,25 @@ defmodule Render do
   defp with_clients(_, 0, run, contexts), do: run.(contexts)
 
   defp with_clients(profile, count, run, contexts) do
-    {:ok, pid} = Direct.start_link(id: "#{profile.language}-#{count}", profile: profile)
+    {deployment, custody} = profile
+    id = "#{deployment.language}-#{count}"
+    linked = custody == :linked
+
+    opts =
+      if linked,
+        do: [],
+        else: [custody: %{custody | record: Path.join(custody.record, id <> ".json")}]
+
+    {:ok, pid} = Direct.start_link([id: id, profile: deployment] ++ opts)
+
+    :ok = Direct.await_ready(pid, 10_000)
 
     try do
-      :ok = Direct.await_ready(pid, 10_000)
       {:ok, ctx} = Direct.context(pid)
       with_clients(profile, count - 1, run, [ctx | contexts])
     after
-      {:ok, %{cleanup: {:confirmed, :group}}} = Direct.stop(pid)
+      scope = if linked, do: Snakepit.Sub.Binding.containment(), else: custody.containment
+      {:ok, %{cleanup: {:confirmed, ^scope}}} = Direct.stop(pid)
     end
   end
 end

@@ -52,6 +52,23 @@ defmodule SnakeBridge.Env do
   end
   def existing(_, _), do: {:error, :invalid_interpreter}
 
+  if match?({:win32, _}, :os.type()) do
+    # Pass the same venv identity as the Windows launcher directly to the interpreter.
+    def guest(launcher) do
+      config = Path.expand("../../pyvenv.cfg", launcher)
+
+      with {:ok, text} <- File.read(config),
+           [_, home] <- Regex.run(~r/^home = ([^\r\n]+)/m, text),
+           :absolute <- Path.type(home) do
+        existing(Path.join(home, "python.exe"), environment: [{"__PYVENV_LAUNCHER__", launcher}])
+      else
+        _ -> {:error, :invalid_environment_spec}
+      end
+    end
+  else
+    def guest(exe), do: existing(exe, [])
+  end
+
   @doc "Validate an explicitly constructed local resolution without discovering an interpreter."
   def valid_resolution?(%Resolution{executable: executable, environment: environment, evidence: %Evidence{}}) do
     is_binary(executable) and Path.type(executable) == :absolute and is_list(environment) and

@@ -1,5 +1,6 @@
 {:ok, _} = Application.ensure_all_started(:snakebridge)
 Code.require_file("fixtures/live.exs", __DIR__)
+scope = Snakepit.Sub.Binding.containment()
 
 for lang <- ["python", "rust"] do
   profile = Live.profile(lang)
@@ -35,6 +36,6 @@ for lang <- ["python", "rust"] do
   extra = MapSet.difference(MapSet.new(Process.list()), before)
   true = extra == MapSet.new([pid, session])
   true = length(Port.list()) == ports + 1
-  {:ok, %{cleanup: {:confirmed, :group}}} = SnakeBridge.stop(pid)
+  {:ok, %{cleanup: {:confirmed, ^scope}}} = SnakeBridge.stop(pid)
   IO.inspect({lang, :pool_disabled, :passed})
 end

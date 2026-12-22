@@ -8,7 +8,7 @@ defmodule SnakeBridge do
   """
   alias SnakeBridge.{Context, Runtime}
 
-  @doc "Start a single linked client when pooling is explicitly disabled."
+  @doc "Start a single Direct client when pooling is explicitly disabled."
   def start_link(opts) when is_list(opts) do
     case Keyword.pop(opts, :pool) do
       {false, direct} -> SnakeBridge.Direct.start_link(direct)

@@ -1,9 +1,11 @@
+Code.require_file("paths.exs", __DIR__)
+
 alias SnakeBridge.Compiler.Linked, as: Compiler
 alias SnakeBridge.Observer.Linked, as: Observer
 
 if "python" in System.argv() do
   rows = [~w(render markdown markdown string string)]
-  evidence = Observer.python(Path.expand(".venv/bin/python"), rows)
+  evidence = Observer.python(Path.expand(MarkdownPaths.python()), rows)
   {source, exports} = Compiler.compile("PythonMarkdown", "python", rows, evidence)
   Observer.publish("generated/python.ex", source)
   Observer.publish("generated/python.json", exports)
@@ -12,7 +14,7 @@ end
 if "rust" in System.argv() do
   functions =
     Observer.rust(
-      Path.expand("_build/native/debug/snakebridge-rust-observer"),
+      MarkdownPaths.binary("debug/snakebridge-rust-observer"),
       "rust/src/lib.rs",
       "markdown_api",
       ["render"]

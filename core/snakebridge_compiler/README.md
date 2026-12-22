@@ -1,5 +1,7 @@
 # SnakeBridge compiler
 
+Development builds emit the same operation identities across placements. Pair each generated client with the reviewed deployment inputs for its execution target. See [generation](../../examples/generate.exs).
+
 This project turns recorded observations and an explicit selection into ordinary
 Elixir source. It has no dependencies, application callback, runtime process,
 filesystem operation, module-loading operation or Python execution path.

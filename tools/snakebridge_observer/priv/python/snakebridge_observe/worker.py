@@ -34,7 +34,15 @@ def _content_digest(path, budget):
         return "unknown"
     descriptor = None
     try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        if os.name == "nt":
+            entry = os.lstat(path)
+            if not stat.S_ISREG(entry.st_mode):
+                return "unknown"
+            descriptor = os.open(path, os.O_RDONLY | os.O_BINARY)
+            if not os.path.samestat(entry, os.fstat(descriptor)):
+                return "unknown"
+        else:
+            descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         before = os.fstat(descriptor)
         if not stat.S_ISREG(before.st_mode) or before.st_size > min(16_777_216, budget[0]):
             return "unknown"

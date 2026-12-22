@@ -1,3 +1,5 @@
 # SnakeBridge Full
 
-Depend on this root for the Snakepit composition. Use SnakeBridge.start_link(pool: false, profile: profile) for the [single linked client](../../guides/direct.md). Full delegates that path to Direct. No pool starts at application boot.
+Development composition for applications that explicitly add services. For the generated stdio path, `pool: false` forwards the same deployment and custody options to Direct.
+
+See [Direct profiles](../../guides/direct.md). No pool starts at application boot.

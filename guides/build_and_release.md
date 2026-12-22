@@ -24,9 +24,9 @@ launch a Python worker.
 ## Consumer qualification
 
 Use SnakeBridge's `scripts/check_consumer.sh` for the mixed sibling graph.
-Prepare both Markdown targets using `elixir examples/run.exs`. Supply the
-[local custody configuration](../examples/README.md) with an exclusive private
-namespace. Run `python3 scripts/check_hex_consumer.py LOCAL_CONFIG` from this
+Prepare both Markdown targets using `elixir examples/run.exs`. Use the
+Sub test fixture from the signed or local native suite to provision an isolated
+private namespace for each installation. Run `python3 scripts/check_hex_consumer.py PATH_TO_STARTUP_FIXTURE_IND` from this
 checkout with the sibling repositories present. Use Python 3.11 or later,
 a populated Hex and Cargo cache and the signed development session on Windows.
 The command projects tracked sources and locked native workspaces, builds

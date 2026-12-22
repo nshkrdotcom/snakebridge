@@ -142,9 +142,19 @@ defmodule Render do
       :ok = Direct.await_ready(pid, 10_000)
       {:ok, ctx} = Direct.context(pid)
       with_clients(profile, count - 1, run, [ctx | contexts])
-    after
-      scope = if linked, do: SubCore.Channel.containment(), else: custody.containment
-      {:ok, %{cleanup: {:confirmed, ^scope}}} = Direct.stop(pid)
+    catch
+      kind, reason ->
+        cleanup = Direct.stop(pid)
+
+        unless match?({:ok, %{cleanup: {:confirmed, _}}}, cleanup),
+          do: IO.warn("cleanup after failure for #{id}: #{inspect(cleanup)}")
+
+        :erlang.raise(kind, reason, __STACKTRACE__)
+    else
+      value ->
+        scope = if linked, do: SubCore.Channel.containment(), else: custody.containment
+        {:ok, %{cleanup: {:confirmed, ^scope}}} = Direct.stop(pid)
+        value
     end
   end
 end

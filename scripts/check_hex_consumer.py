@@ -6,6 +6,7 @@ from threading import Thread
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -77,7 +78,7 @@ def verify(host, archives, expected):
         print(archive.name, digest(fetched), flush=True)
 
 
-def qualify(host, archives, providers, config):
+def qualify(host, archives, providers, fixture):
     host.mkdir()
     roots = ["snakebridge_runtime"] if not providers else ["snakebridge"]
     roots.extend(sorted(name for name in providers if name.startswith("snakepit")))
@@ -101,6 +102,14 @@ end
     if "sub_ind" in providers:
         shutil.copyfile(examples / "custody.exs", host / "lib/custody.ex")
         shutil.copytree(examples / "config", host / "config")
+        # A namespace is bound to its exact signed guardian. A second
+        # installation must never adopt or reset another product's state.
+        records = host / "records"
+        namespace = records / secrets.token_hex(16)
+        for directory in (records, namespace):
+            run(host, fixture, "private-dir", directory)
+        config = host / "local.json"
+        config.write_text(json.dumps(dict(route="local", records=str(records), namespace=str(namespace))))
         os.environ["MARKDOWN_CUSTODY"] = str(config)
     for language in ("python", "rust"):
         releases = examples / "generated/releases"
@@ -143,9 +152,7 @@ end
 
 
 def main():
-    config = Path(sys.argv[1]).resolve(strict=True)
-    if json.loads(config.read_text())["route"] != "local":
-        raise ValueError("expected a local Independent configuration")
+    fixture = Path(sys.argv[1]).resolve(strict=True)
     cache = Path(os.environ.get("HEX_HOME", Path.home() / ".hex")) / "packages/hexpm"
     for key in list(os.environ):
         if key.startswith(("HEX_", "MIX_")) or key in ("ERL_LIBS", "MARKDOWN_CUSTODY"):
@@ -169,7 +176,7 @@ def main():
                 for mode, providers in [("runtime", set()), ("prod", direct),
                                         ("independent", independent), ("both", direct | independent)]:
                     os.environ["MIX_ENV"] = mode if providers else "prod"
-                    qualify(root / mode, archives, providers, config)
+                    qualify(root / mode, archives, providers, fixture)
             finally:
                 server.shutdown()
 

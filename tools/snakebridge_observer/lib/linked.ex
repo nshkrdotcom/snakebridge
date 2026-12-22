@@ -15,6 +15,13 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   def publish(path, bytes) do
+    case File.read(path) do
+      {:ok, ^bytes} -> :ok
+      _ -> replace(path, bytes)
+    end
+  end
+
+  defp replace(path, bytes) do
     File.mkdir_p!(Path.dirname(path))
     stage = path <> ".tmp-" <> Base.encode16(:crypto.strong_rand_bytes(12))
 

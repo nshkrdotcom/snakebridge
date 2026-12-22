@@ -13,7 +13,7 @@ for lang <- System.argv() do
     lang,
     Path.expand(exe),
     digest,
-    "generated/#{lang}.ex",
+    "generated/lib/#{lang}.ex",
     "generated/#{lang}.json",
     driver
   )

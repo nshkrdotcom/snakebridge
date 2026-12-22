@@ -12,6 +12,7 @@ defmodule Reference.GenerationTest do
     end
   end
 
+  @tag :slow
   test "B1 preferred is small, full accounts for nested exports and docs survive compilation", %{tmp_dir: dir} do
     preferred = Path.join(dir, "preferred")
     full = Path.join(dir, "full")
@@ -21,12 +22,11 @@ defmodule Reference.GenerationTest do
                                   {Preview.Rust, {:increment, 2}, {:nested_invert, 2}}] do
       for path <- [preferred, full] do
         file = Path.join([path, "lib", Macro.underscore(mod) <> ".ex"])
-        [{^mod, beam}] = Code.compile_file(file)
+        run!("elixirc", ["-o", path, file], path)
+        {:module, ^mod} = :code.load_abs(String.to_charlist(Path.join(path, Atom.to_string(mod))))
         assert {:ok, catalog} = SnakeBridge.Authority.catalog("consumer", "release", [mod])
         assert Snakepit.Core.Catalog.bindings(catalog) == mod.__snakebridge_bindings__()
         beam_file = Path.join(path, Atom.to_string(mod) <> ".beam")
-        assert byte_size(beam)>0
-        File.write!(beam_file, beam)
         assert {:docs_v1, _, _, _, %{"en" => _}, _, entries} = Code.fetch_docs(beam_file)
         visible = for {{:function, name, arity}, _, _, %{"en" => doc}, _} <- entries,
                       byte_size(doc) > 0, do: {name, arity}

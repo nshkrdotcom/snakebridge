@@ -55,11 +55,12 @@ defmodule WireTrial do
         kinds = Enum.frequencies_by(frames, &elem(&1, 0))
         # An event receipt can ride only an immediately following request
         # in the same epoch, never a control or another receipt.
+        # Trace timestamps are nanoseconds even when the VM native unit differs.
         merges =
           Enum.count(Enum.chunk_every(frames, 2, 1, :discard), fn
             [{:event_ack, e, a, _}, {kind, e, b, _}]
             when kind in [:credit, :ack, :write, :op_status] ->
-              System.convert_time_unit(b - a, :native, :microsecond) <= 1000
+              b - a in 0..1_000_000
 
             _ ->
               false

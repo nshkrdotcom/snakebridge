@@ -8,34 +8,32 @@ SnakeBridge owns Python and Rust semantics. The pure Surface planner turns inven
 
 `SnakeBridge.Python` is the pure Python operation/value lowering inside the runtime project. The public runtime adds request identity, preserves context trace, validates references, and calls an injected executor. This effect boundary belongs to runtime because it is what a generated or dynamic caller uses. Splitting another Bridge Core project solely to give the lowering modules their own `mix.exs` would not create a smaller independent consumer closure. It would add a contract owner and coordination surface without eliminating a dependency.
 
-The composition project supplies the default executor and guest launch profile. The independent Env component owns environment resolution, explicit preparation plans and compatibility policy; Observer depends only on Env and the pure Compiler. It owns `SnakeBridge.Build` and the observer subprocess assets. No component installs Python or starts a worker on application load.
+The host supplies the executor explicitly. The facade verifies the prepared guest launch profile. The independent Env component owns environment resolution, explicit preparation plans and compatibility policy; Observer depends only on Env and the pure Compiler. It owns `SnakeBridge.Build` and the observer subprocess assets. No component installs Python or starts a worker on application load.
 
 ## Why no Bridge supervisor or scope manager
 
 Runtime calls execute in the caller's process. The scope's local PID monitor and final dispatch authority belong to the endpoint. The Python object table lives in the guest. A Bridge registry or manager would duplicate one of those owners and create a recovery protocol between them.
 
-A host application supervises `Snakepit.Runtime`; that composition owns endpoints and optional pools. Bridge supplies the Python profile used by an owned endpoint or external service manager. No Bridge application callback secretly starts a second Snakepit runtime.
+For a pinned client the host starts the selected provider through SnakeBridge.Direct. A supplied pool context can use the same prepared operations and ready members. Named management is optional. Bridge never starts a second scheduler, catalog service or lifecycle manager.
 
-## Source/deployment relationship
+## What reaches a client
 
-| Consumer | Native closure | State/process requirement |
-|---|---|---|
-| Offline plan/emission | Compiler only | None |
-| Environment resolution/preparation planning | Env only | Explicit effect boundary |
-| Explicit acquisition/build | Observer + Env + Compiler | Bounded Python observer only if acquiring |
-| Dynamic/generated caller with another executor | Runtime + Pit Core + consumer executor | Whatever that executor explicitly owns |
-| Initial Python host | Bridge composition + Pit composition | One host runtime; explicit endpoints/pools |
-| External Python service | Bridge Python assets + grpcio/protobuf | One Python process/session authority; no BEAM required beside it |
-| Initial Hex consumer | All four canonical roots | Full product code/assets installed; workers still explicitly supervised |
+| Selection | First-party applications |
+|---|---|
+| Generated library with injected executor | snakebridge_runtime and snakepit_core |
+| Pinned facade before custody | Above plus snakebridge and snakepit |
+| VM-bound guest | Facade plus snakepit_sub, sub and sub_core |
+| Independent guest | Facade plus snakepit_sub_ind, sub_ind and sub_core |
+| Both providers | Nine applications with one shared sub_core |
+| Scheduling | Add snakepit_pool explicitly |
+| Offline observation and emission | snakebridge_observer, snakebridge_env and snakebridge_compiler outside the deployed closure |
 
-The published compiler-only closure remains larger than its source closure because the initial release intentionally has two artifacts. This cost is stated openly. A future compiler-only or caller-only product can be projected from an existing tested source closure; it does not need an architectural extraction first.
+The host provisions the selected guest, workload and approved target separately. The [signed package check](build_and_release.md#consumer-qualification) verifies runtime closures without path dependencies. The [live consumer](contract_development.md) covers pinned and pooled execution. A local gRPC dependency supplies no Python or Rust guest service by itself.
 
-## Cross-repository contracts
+## From selection to settlement
 
-The compiler emits semantic Runtime calls and separate authority metadata without importing Runtime. A single binding plan owns generated paths, names, arities and expected exports. The Python operation descriptor belongs to Bridge and carries ABI 2 plus the immutable generation identity for generated calls. Structural semantics are fixed; compatibility policy is resolved by the host rather than baking an observed interpreter into a wrapper. Runtime lowers it to a Core Operation with namespace `snakebridge.python/2`; Python positional/keyword/receiver semantics stay in its payload.
+The compiler checks generated names, arities and binding identity for a reviewed operation. The native and Python lowerings retain their own type and failure semantics. The linked client verifies the selected target, submits through the supplied executor and projects a single checked outcome into a tagged result. The corresponding outcome function exposes the complete settlement. Choose one entry point per attempt. Repeating a call to recover metadata could repeat a foreign effect.
 
-Core owns target, trace, budget, scope, handle, value and outcome meaning. The gRPC component owns transport envelopes and schema. Bridge's Python bindings implement that schema; generated or authored language bindings are projections, not competing schema owners. Resource references are checked at the caller, endpoint and guest against the authority each side can establish.
-
-Sources: `0220_mix_composition_and_rebuild_spec.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/03-compiler-generation.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/04-runtime-lifecycle.md`; `snake20261127.zip::snakepit_bridge_slop_report/0006_why_decompose.md`.
+Snakepit owns the trace, budget, resource authority, frame encoding and settlement. Bridge owns exported operations and language conversions. A binding or deployment mismatch must prevent invocation. Publication requires authority over the actual scope and incarnation. Restarting the controller never recreates a live resource.
 
 See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.

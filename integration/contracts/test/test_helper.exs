@@ -1,2 +1,2 @@
 ExUnit.start()
-Code.require_file("../fixtures/routes.exs", __DIR__)
+Code.require_file("../fixtures/live.exs", __DIR__)

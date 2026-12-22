@@ -1,3 +1,3 @@
-ExUnit.start(exclude: [:grpc, :remote, :systemd])
+ExUnit.start()
 
 SnakeBridge.RuntimeFixture.Bindings.compile()

@@ -1,0 +1,21 @@
+{:ok, _} = Application.ensure_all_started(:snakebridge_contracts)
+Code.require_file("fixtures/live.exs", __DIR__)
+
+for lang <- ["rust", "python"], n <- [1, 2, 8] do
+  clients = for i <- 1..n, do: Live.start(lang, "client-#{i}")
+
+  tasks =
+    for {_, ctx} <- clients,
+        do:
+          Task.async(fn ->
+            Live.check(lang, ctx)
+            Live.resources(lang, ctx)
+          end)
+
+  Task.await_many(tasks, 30000)
+
+  for {pid, _} <- clients,
+      do: {:ok, %{cleanup: {:confirmed, :group}}} = SnakeBridge.Direct.stop(pid)
+
+  IO.inspect({lang, n, :passed})
+end

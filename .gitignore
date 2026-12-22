@@ -15,5 +15,12 @@ verification-runs/
 
 /integration/contracts/generated/
 /integration/contracts/stage/
-/native/rust/target/
+/native/target/
 /integration/contracts/fixtures/hex_facade/target/
+
+/python/build/
+*.egg-info/
+/integration/contracts/guest/target/
+/integration/contracts/tmp/
+/integration/contracts/fixtures/python/build/
+/integration/contracts/guest/src/main.rs

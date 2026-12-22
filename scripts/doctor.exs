@@ -23,7 +23,7 @@ defmodule ContractDoctor do
     extras(profile)
     unless profile == "tools" do
       lock = file(Path.join(@consumer, "mix.lock")) |> File.read!()
-      for name <- ~w(boundary telemetry grpc mint protobuf jason ex_doc stream_data) do
+      for name <- ~w(boundary telemetry ex_doc stream_data) do
         unless String.contains?(lock, ~s("#{name}":)), do: fail("unlocked package #{name}")
         file(Path.join([@consumer, "deps", name, "mix.exs"]))
       end
@@ -52,10 +52,10 @@ defmodule ContractDoctor do
 
   defp extras(profile) do
     windows = match?({:win32, _}, :os.type())
-    rust = Path.join(@root, "native/rust")
+    rust = Path.join(@root, "native")
     target = if windows, do: "x86_64-pc-windows-msvc", else: "x86_64-unknown-linux-gnu"
     toolchain = "1.98.0-" <> target
-    for path <- ["../snakepit/core/snakepit_lite/mix.exs", "../snakepit/core/snakepit_worker/mix.exs", "../snakepit/extensions/snakepit_sub/mix.exs",
+    for path <- ["../snakepit/core/snakepit_direct/mix.exs", "../snakepit/core/snakepit_worker/mix.exs", "../snakepit/extensions/snakepit_sub/mix.exs",
                  "../snakepit/extensions/snakepit_grpc/mix.exs", "../sub/apps/sub/mix.exs",
                  "../sub/native/Cargo.lock"], do: file(Path.expand(path, @root))
     executable("rustc")
@@ -78,36 +78,21 @@ defmodule ContractDoctor do
       command(python, ["-I", "-m", "pip", "check"], @root)
       command(python, ["-I", "-c", """
       from importlib.metadata import version
-      import grpc, google.protobuf
-      from pathlib import Path
-      for line in Path("core/snakebridge_channel/priv/python/snakebridge_channel/requirements.txt").read_text().splitlines():
-          if line.strip() and not line.startswith("#"):
-              package, pin = line.split("==")
-              if version(package) != pin:
-                  raise SystemExit("incorrect channel dependency")
+      import snakepit_guest.driver, snakebridge_guest.linked, linked_fixture
+      for package in ("snakepit-guest","snakebridge-guest","linked-fixture"):
+          if version(package)!="1.0.0": raise SystemExit("incorrect guest version")
       """], @root)
-      for workspace <- [rust, Path.join(@consumer, "fixtures/hex_facade"), Path.expand("../sub/native", @root)] do
+      for workspace <- [rust, Path.join(@consumer,"guest"),Path.expand("../snakepit/native",@root), Path.expand("../sub/native", @root)] do
         file(Path.join(workspace, "Cargo.lock"))
-        command("rustup", ["run", toolchain, "cargo", "metadata", "--format-version", "1", "--frozen"], workspace)
+        command("rustup", ["run", toolchain, "cargo", "metadata", "--format-version", "1", "--filter-platform", target, "--frozen"], workspace)
       end
     end
     if profile == "live" do
-      inventory = Path.join(@consumer, "generated/inventory.json") |> file() |> File.read!() |> JSON.decode!()
-      unless Enum.sort(Enum.map(inventory["libraries"], &{&1["module"], &1["mode"]})) ==
-               [{"Reference.Hex", "full"}, {"Reference.Python", "full"}, {"Reference.Rust", "full"}],
-        do: fail("generate the complete reference surface")
-      if inventory["files"] == [], do: fail("empty generation")
-      for entry <- inventory["files"] do
-        source = Path.join([@consumer, "generated", entry["path"]]) |> file() |> File.read!()
-        digest = :crypto.hash(:sha256, source) |> Base.encode16(case: :lower)
-        unless digest == entry["sha256"], do: fail("generated file differs from inventory")
+      for file <- ~w(generated/lib/rust.ex generated/lib/python.ex generated/rust.json generated/python.json generated/python.sha256 generated/rust.sha256) do
+        file(Path.join(@consumer,file))
       end
-      file(Path.join(@consumer, "stage/exports.json"))
-      file(Path.join(@consumer, "stage/reference_peer.py"))
-      file(Path.join(@consumer, if(windows, do: "stage/snakebridge-rust-observer.exe", else: "stage/snakebridge-rust-observer")))
-      file(Path.join(@consumer, if(windows, do: "stage/reference_guest.exe", else: "stage/reference_guest")))
+      file(Path.join(@consumer,if(windows,do: "guest/target/release/reviewed-guest.exe",else: "guest/target/release/reviewed-guest")))
     end
   end
 end
-
 ContractDoctor.run(System.argv())

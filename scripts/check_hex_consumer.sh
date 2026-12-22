@@ -61,7 +61,7 @@ for cached in sorted(cache.glob("snake*.tar")):
     if actual_hash != expected_hash:
         raise SystemExit(f"Hex consumed different {package} package bytes")
     evidence[package] = {"sha256": actual_hash}
-for app in ("snakepit", "snakepit_lite", "snakebridge", "snakebridge_lite"):
+for app in ("snakepit", "snakepit_direct", "snakebridge", "snakebridge_direct"):
     if not any(name.startswith(app + "-") for name in evidence):
         raise SystemExit(f"Missing archive for {app}")
 (run / "package_hashes.json").write_text(json.dumps(evidence, indent=2) + "\n")

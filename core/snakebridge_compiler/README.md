@@ -64,8 +64,4 @@ collisions, invalid parameter order, literal source emission and export checks.
 The composition integration fixture separately compiles a generated file and
 checks actual `Code.fetch_docs/1` output and generated runtime calls.
 
-Native compilation and tests were not run in the authoring environment because
-Erlang/Elixir/Mix are unavailable. Python tests do not qualify this project.
-
-Historical rationale:
-`snake20261127.zip::snakepit_bridge_slop_report/snakebridge/03-compiler-generation.md`.
+See the [generated consumer](../../guides/contract_development.md) for the linked unary compiler and live qualification commands.

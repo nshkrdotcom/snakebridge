@@ -3,12 +3,23 @@ defmodule SnakeBridge do
   Full composition with an injectable operation executor. Start Snakepit.Runtime for registered clients.
   This application starts no pool, Python interpreter or registry at boot.
 
-  This root selects the Full Snakepit executor. The independent starter root is SnakeBridge.Lite.
+  This root selects the Full Snakepit executor. The independent starter root is SnakeBridge.Direct.
   Both roots can use an explicit invoke-only executor without registry lookup.
   """
   alias SnakeBridge.{Context, Runtime}
 
+  @doc "Start a single linked client when pooling is explicitly disabled."
+  def start_link(opts) when is_list(opts) do
+    case Keyword.pop(opts, :pool) do
+      {false, direct} -> SnakeBridge.Direct.start_link(direct)
+      _ -> {:error, Snakepit.Core.Error.new(:unsupported_profile)}
+    end
+  end
+  defdelegate await_ready(pid, timeout), to: SnakeBridge.Direct
+  defdelegate stop(pid), to: SnakeBridge.Direct
+
   def context(target, opts \\ [])
+  def context(pid, opts) when is_pid(pid), do: SnakeBridge.Direct.context(pid, opts)
   def context(%Snakepit.Core.Target{} = target, opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
       {node, controls} = Keyword.pop(opts, :node, target.node)
@@ -23,21 +34,6 @@ defmodule SnakeBridge do
     Runtime.invoke(context, %{abi: 2, kind: :call, module: module, path: path(member)}, args, kwargs)
   end
 
-  @doc "Submit a copied-value Python call to a local durable worker."
-  def submit(store, key, release_id, module, member, args, kwargs, budget_ms, parent \\ nil) do
-    descriptor = %{kind: :call, module: module, path: path(member)}
-    with {:ok, operation} <- SnakeBridge.Python.lower(descriptor, args, kwargs) do
-      payload = Map.put(operation.payload, "result_policy", %{"mode" => "strict_copy"})
-      params = [store, key, release_id, %{operation | payload: payload}, budget_ms]
-      case parent do
-        nil -> apply(Snakepit, :submit, params)
-        %Snakepit.Core.Trace{} ->
-          span = Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
-          apply(Snakepit, :submit, params ++ [Snakepit.Core.Trace.child(parent, span)])
-        _ -> {:error, :invalid_trace}
-      end
-    end
-  end
 
   def construct(context, module, member, args \\ [], kwargs \\ %{}) do
     Runtime.invoke(context, %{abi: 2, kind: :construct, module: module, path: path(member)}, args, kwargs)

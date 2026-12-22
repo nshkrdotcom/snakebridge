@@ -3,7 +3,7 @@ defmodule Reference.GenerationTest do
   @moduletag :consumer
   @moduletag :tmp_dir
   @root Path.expand("../fixtures", __DIR__)
-  @sdk Path.expand("../../../native/rust/crates/guest/src/lib.rs", __DIR__)
+  @sdk Path.expand("../../../native/crates/guest/src/lib.rs", __DIR__)
 
   defp specs do
     for {language, name} <- [python: "Preview.Python", rust: "Preview.Rust"] do
@@ -25,7 +25,8 @@ defmodule Reference.GenerationTest do
         assert {:ok, catalog} = SnakeBridge.Authority.catalog("consumer", "release", [mod])
         assert Snakepit.Core.Catalog.bindings(catalog) == mod.__snakebridge_bindings__()
         beam_file = Path.join(path, Atom.to_string(mod) <> ".beam")
-        File.write!(beam_file, beam)
+        assert byte_size(beam)>0
+        run!("elixirc",["-o",path,file],path)
         assert {:docs_v1, _, _, _, %{"en" => _}, _, entries} = Code.fetch_docs(beam_file)
         visible = for {{:function, name, arity}, _, _, %{"en" => doc}, _} <- entries,
                       byte_size(doc) > 0, do: {name, arity}
@@ -41,6 +42,16 @@ defmodule Reference.GenerationTest do
   end
 
   test "B1 order-independent sources and no partial publication on collision", %{tmp_dir: dir} do
+    alias SnakeBridge.Compiler.Linked
+    rows=[~w(sqrt math sqrt i64 float),~w(factorial math factorial i64 i64)]
+    evidence=Map.new(rows,&{hd(&1),String.duplicate("a",64)})
+    {source,exports}=Linked.compile("Reviewed","python",rows,evidence)
+    assert {^source,^exports}=Linked.compile("Reviewed","python",Enum.reverse(rows),evidence)
+    {other,table}=Linked.compile("Reviewed","python",rows,%{evidence|"sqrt"=>String.duplicate("b",64)})
+    refute other==source
+    assert Enum.map(JSON.decode!(table),& &1["ref"])==Enum.map(JSON.decode!(exports),& &1["ref"])
+    assert_raise MatchError,fn -> Linked.compile("Reviewed","python",rows++rows,evidence) end
+    assert_raise MatchError,fn -> Linked.compile("Reviewed","python",[~w(sqrt math sqrt ptr float)],evidence) end
     [python, rust] = specs()
     reverse = update_in(python.observation["symbols"], &Enum.reverse/1)
     assert {:ok, first} = SnakeBridge.Build.libraries(specs(), Path.join(dir, "a"))
@@ -55,7 +66,7 @@ defmodule Reference.GenerationTest do
     [python, _] = specs()
     sig = %{"parameters" => [%{"name" => "value", "kind" => "positional_only"}],
             "provenance" => %{"source" => "recorded"}}
-    fixed = put_in(python.observation["symbols"][Access.at(0)]["signatures"], [sig])
+    fixed = put_in(python,[:observation,"symbols",Access.at(0),"signatures"], [sig])
     alias SnakeBridge.Compiler.Surface
     assert {:ok, plan} = Surface.plan([python])
     [review] = Surface.review(plan).libraries
@@ -132,7 +143,7 @@ defmodule Reference.GenerationTest do
     unsupported = put_in(rust.observation["functions"]["reference_guest::borrow"], %{"args" => ["&str"], "result" => "bool"})
     assert {:ok, [build]} = SnakeBridge.Compiler.Surface.generate([unsupported], :full)
     assert Enum.any?(build.report.entries, &(&1.route == "reference_guest::borrow" and &1.status == "unsupported"))
-    changed = put_in(python.observation["symbols"][Access.at(0)]["doc"], "New description")
+    changed = put_in(python,[:observation,"symbols",Access.at(0),"doc"], "New description")
     assert {:ok, [first]} = SnakeBridge.Compiler.Surface.generate([python])
     assert {:ok, [second]} = SnakeBridge.Compiler.Surface.generate([changed])
     assert first.interfaces == second.interfaces

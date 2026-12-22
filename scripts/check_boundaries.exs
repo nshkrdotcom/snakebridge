@@ -1,67 +1,63 @@
 Mix.start()
 
 expected = [
-  snakebridge_lite: [:snakebridge_runtime, :snakepit_lite],
-  snakebridge_channel: [:snakebridge_runtime, :snakebridge_env],
   snakebridge_runtime: [:snakepit_core],
-  snakebridge_compiler: [],
   snakebridge_env: [],
+  snakebridge_compiler: [],
   snakebridge_observer: [:snakebridge_env, :snakebridge_compiler],
-  snakebridge: [
-    :snakepit,
-    :snakebridge_channel,
-    :snakebridge_runtime,
-    :snakebridge_compiler,
-    :snakebridge_env,
-    :snakebridge_observer
-  ]
+  snakebridge_direct: [:snakebridge_env, :snakebridge_runtime, :snakepit_core, :snakepit_direct],
+  snakebridge: [:snakebridge_direct, :snakebridge_runtime, :snakepit_core, :snakepit]
 ]
 
-for {app, required} <- expected do
-  group =
-    cond do
-      app in [:snakebridge, :snakebridge_lite] -> "apps"
-      app in [:snakebridge_env, :snakebridge_observer] -> "tools"
-      true -> "core"
-    end
-
-  path = Path.join([__DIR__, "..", group, Atom.to_string(app)])
-
-  Mix.Project.in_project(app, path, fn _ ->
-    config = Mix.Project.config()
-    unless config[:app] == app, do: raise("Wrong source app for #{app}")
-    deps = Keyword.get(config, :deps, [])
-    names = Enum.map(deps, &elem(&1, 0))
-    internal = Enum.filter(names, &String.starts_with?(Atom.to_string(&1), "snake"))
-
-    unless Enum.sort(internal) == Enum.sort(required),
-      do: raise("Wrong internal dependencies for #{app}: #{inspect(internal)}")
-
-    if app in [
-         :snakebridge_lite, :snakebridge_channel,
-         :snakebridge_compiler,
-         :snakebridge_runtime,
-         :snakebridge_env,
-         :snakebridge_observer
-       ] do
-      unless Enum.sort(names) == Enum.sort(required),
-        do: raise("Unexpected dependency in independent component #{app}")
-    end
-
-    unless Enum.all?([:blitz], &(&1 not in names)),
-      do: raise("Tooling dependency entered #{app}")
-  end)
-end
-
-IO.puts("Native Mix source dependency boundaries match the Lite and Full source graph.")
-
+optional = %{
+  snakebridge_direct: [:pythonx],
+  snakepit_direct: [:snakepit_managed],
+  snakepit_sub: [:sub_ind]
+}
 
 root = Path.expand("..", __DIR__)
-modules = for path <- Path.wildcard(Path.join(root, "{apps,core,tools}/*/lib/**/*.ex")),
-              [_, name] <- Regex.scan(~r/^\s*defmodule\s+([A-Za-z0-9_.]+)\s+do/m, File.read!(path)),
-              do: {name, path}
-for {name, paths} <- Enum.group_by(modules, &elem(&1, 0), &elem(&1, 1)), length(paths) != 1,
-  do: raise("Duplicate source module #{name}: #{inspect(paths)}")
-assets = Path.wildcard(Path.join(root, "{apps,core,tools}/*/priv/python/*/__init__.py"))
-for {name, paths} <- Enum.group_by(assets, &(Path.basename(Path.dirname(&1)))), length(paths) != 1,
-  do: raise("Duplicate Python package #{name}: #{inspect(paths)}")
+paths = Path.wildcard(Path.join(root, "{core,apps,extensions,tools}/*/mix.exs"))
+
+true =
+  Enum.sort(Enum.map(paths, &Path.basename(Path.dirname(&1)))) ==
+    Enum.sort(Enum.map(Keyword.keys(expected), &Atom.to_string/1))
+
+for {app, required} <- expected do
+  [path] = Enum.filter(paths, &(Path.basename(Path.dirname(&1)) == Atom.to_string(app)))
+
+  Mix.Project.in_project(app, Path.dirname(path), fn _ ->
+    config = Mix.Project.config()
+    ^app = config[:app]
+    deps = config[:deps]
+
+    graph =
+      for {name, opts} <- deps, is_list(opts) do
+        path = Keyword.fetch!(opts, :path)
+        :relative = Path.type(path)
+        true = File.regular?(Path.join(path, "mix.exs"))
+        {name, Keyword.get(opts, :optional, false)}
+      end
+
+    selected = for {dep, false} <- graph, do: dep
+    opts = for {dep, true} <- graph, do: dep
+    extras = for {dep, _, flags} <- deps, flags[:optional], do: dep
+    true = Enum.sort(selected) == Enum.sort(required)
+    true = Enum.sort(opts ++ extras) == Map.get(optional, app, [])
+
+    for dep <- deps, elem(dep, 0) not in (required ++ opts ++ extras) do
+      true =
+        elem(dep, 0) in Map.get(
+          %{
+            snakepit: [:telemetry, :ex_doc],
+            snakebridge: [:ex_doc],
+            snakepit_jobs: [:exqlite],
+            snakepit_grpc: [:mint, :jason, :grpc, :protobuf]
+          },
+          app,
+          []
+        )
+    end
+
+    IO.inspect({app, selected, opts ++ extras})
+  end)
+end

@@ -40,20 +40,36 @@ defmodule SnakeBridge.CompilerContractTest do
     source = Path.join(directory, "documented_fixture.ex")
     File.write!(source, artifact.source)
 
-    assert {:ok, [SnakeFixture.DocumentedFixture], _warnings} =
-             Kernel.ParallelCompiler.compile_to_path([source], directory)
+    {_, 0} = System.cmd("elixirc", ["-o", directory, source], stderr_to_stdout: true)
 
-    assert {:docs_v1, _, _, _, _, _, entries} = Code.fetch_docs(Path.join(directory, "Elixir.SnakeFixture.DocumentedFixture.beam"))
+    {:module, SnakeFixture.DocumentedFixture} =
+      :code.load_abs(
+        Path.join(directory, "Elixir.SnakeFixture.DocumentedFixture")
+        |> String.to_charlist()
+      )
+
+    assert {:docs_v1, _, _, _, _, _, entries} =
+             Code.fetch_docs(Path.join(directory, "Elixir.SnakeFixture.DocumentedFixture.beam"))
 
     assert Enum.any?(entries, fn
-             {{:function, :sqrt, 3}, _, _, %{"en" => text}, _} -> String.contains?(text, documentation)
-             _ -> false
+             {{:function, :sqrt, 3}, _, _, %{"en" => text}, _} ->
+               String.contains?(text, documentation)
+
+             _ ->
+               false
            end)
 
     actual =
       apply(SnakeFixture.DocumentedFixture, :__info__, [:functions])
       |> Enum.reject(fn {name, _} ->
-        name in [:__snakebridge_definitions__, :__snakebridge_bindings__, :__snakebridge_interfaces__, :__snakebridge_exports__, :__snakebridge_abi__, :__snakebridge_generation__]
+        name in [
+          :__snakebridge_definitions__,
+          :__snakebridge_bindings__,
+          :__snakebridge_interfaces__,
+          :__snakebridge_exports__,
+          :__snakebridge_abi__,
+          :__snakebridge_generation__
+        ]
       end)
       |> Enum.map(fn {name, arity} -> {Atom.to_string(name), arity} end)
 

@@ -1,17 +1,6 @@
 # Calling Python through explicit targets
 
-Generated calls default to `:contract_bound` with an approved export table and a host policy. Examples using raw `SnakeBridge.call/5` or reflective methods assume a separate `:trusted_dynamic` connection with no table. [Choose the profile at launch](lite.md).
-
-## Four worker compositions
-
-| Choice | Host starts | Caller chooses | Scope lifetime |
-|---|---|---|---|
-| Direct owned worker | One owned endpoint/custodian pair | A worker target | Endpoint, guest incarnation and owner |
-| Several direct endpoints | Several independent endpoint children | A worker target per operation | Same; no pool required |
-| Optional pools | Endpoints plus separately configured pool services | A pool target | Endpoint-owned; affinity derived from scope |
-| Attached network guest | Endpoint plus authenticated gRPC binding | The same worker or pool target | Leased guest session and endpoint owner; no OS kill authority |
-
-The same generated binding and `SnakeBridge.call/5` work with all four. Selecting a pool does not change Python arguments or signatures. Selecting a remote Python address does not require a remote Elixir node.
+Use [Direct](direct.md) for generated, approved local calls. The examples below describe the broader context API. Network services, pools and dynamic calls need their own configured authority and are outside the linked consumer.
 
 ## Context controls
 

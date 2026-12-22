@@ -55,7 +55,7 @@ Every keyword name remains Python data, including `"timeout"`.
 
 ## Python guest
 
-`priv/python/snakebridge_guest` owns actual Python dispatch and strong resource
+`python/src/snakebridge_guest` owns actual Python dispatch and strong resource
 references. It supports synchronous module/constructor/member calls,
 attributes, explicit scopes and pull iterators. It validates nested references
 before constructing hashed containers or performing imports and descriptor
@@ -63,35 +63,8 @@ lookup. New resource handles are staged and committed together after complete
 reply validation. Capacity exhaustion rejects new handles without evicting
 existing live objects. Cursor exhaustion closes and removes the cursor.
 
-The gRPC channel calls `Guest.execute(request, finalize=encoder)`. `finalize`
-must encode and bound the whole frame without sending it. Resource publication
-occurs only after that check. Actual sending follows; a send failure cannot
-prove the caller did not receive the response.
-
-`Guest.close_all()` ends an authenticated session only after execution is
-quiescent. Finalizer errors retain unfinished obligations and must quarantine
-the session. The guest's lock enforces serial execution even when more than one
-external client could reach a worker. There is no claim to interrupt arbitrary
-Python or native code.
-
-Callbacks, push streams, durable jobs, replay and session resumption are not
-advertised. Their absence is explicit capability data, not a success stub.
+The [linked profile](../../guides/direct.md) has a narrower reviewed unary surface. The Pit driver validates the session and encodes the response before the Bridge handler commits staged mutations. The endpoint fences the lane until the owner acknowledges a new resource. Loss retires the domain without replay.
 
 ## Verification
 
-```sh
-mix test
-python3 -m unittest discover -s test/python -v
-```
-
-The Python suite exercises real object storage, stale handles, rollback,
-preflight before `__hash__`, exact scope cleanup, cursors, trace identity and
-value bounds. Native tests are present but unrun in the authoring environment
-because Mix is unavailable. This does not establish gRPC qualification.
-
-The explicit source dependency mode defaults to `source`. The publication
-wrapper uses `SNAKEBRIDGE_DEPENDENCY_MODE=published` to depend on application
-`:snakepit` itself. It never embeds a second copy of the core in Bridge.
-
-Historical rationale:
-`snake20261127.zip::snakepit_bridge_slop_report/snakebridge/04-runtime-lifecycle.md`.
+Run `mix test` here and `scripts/check_python.sh` from the prepared repository root. See the [live consumer](../../guides/contract_development.md) for end-to-end coverage.

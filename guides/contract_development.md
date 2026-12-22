@@ -18,7 +18,7 @@ cd integration/contracts
 ./run-prod.sh measure.exs >_build/results.jsonl
 ```
 
-Preparation installs both local SDKs and the fixture in .venv, observes reviewed inputs, generates Elixir and Rust, builds the locked consumer executable and stages executable hashes. Review generate.exs and fixtures before running trusted code. The Sub compiler builds into the consumer's _build/native and stages the selected guardian. Keep the running BEAM and its binding owner alive for the entire linked session.
+Preparation installs both local SDKs and the fixture in .venv, observes reviewed inputs, generates Elixir and Rust, builds the locked consumer executable and publishes a content-addressed target with a manifest pin. Review generate.exs and fixtures before running trusted code. The Sub compiler shares the selected Cargo target directory and stages the selected guardian. Keep the running BEAM and its binding owner alive for the entire linked session.
 
 The [example](direct.md) and live.exs exercise actual persistent clients. Check the neutral consumer separately in snakepit/integration/contracts. The production probe uses Linux /proc and a fixed idle observation window. It reports nearest-rank percentiles in microseconds and process CPU in clock ticks. A percentile with fewer than one observation in its upper tail is reported as null. Keep raw trials with the corresponding artifact identities. On Windows use process handles, working set bytes and CPU in 100 ns ticks. The reported guest PID comes from the real pressure operation. The contention snapshot collects OS counters before the barrier so observation does not consume the call budget.
 

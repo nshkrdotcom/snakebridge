@@ -14,6 +14,65 @@ defmodule SnakeBridge.Observer.Linked do
     JSON.decode!(data)
   end
 
+  @doc "Seal the complete reviewed target after native compilation. Only the pin is mutable."
+  def seal(language, launcher, executable_sha, wrapper, exports, driver) do
+    files = %{
+      "wrapper.ex" => File.read!(wrapper),
+      "exports.json" => File.read!(exports),
+      "driver" => File.read!(driver)
+    }
+
+    hashes = Map.new(files, fn {name, data} -> {name, digest(data)} end)
+
+    environment =
+      if language == "python" do
+        script = """
+        import json, pathlib, snakebridge_guest, snakepit_guest, sys
+        roots = [pathlib.Path(p.__file__).parent for p in (snakebridge_guest, snakepit_guest)]
+        print(json.dumps([str(p) for r in roots for p in sorted(r.rglob("*.py"))] +
+                         [str(pathlib.Path(sys.prefix) / "pyvenv.cfg")]))
+        """
+
+        {result, 0} = System.cmd(launcher, ["-I", "-c", script])
+        Map.new(JSON.decode!(result), fn path -> {path, digest(File.read!(path))} end)
+      else
+        %{}
+      end
+
+    manifest =
+      JSON.encode!(%{
+        "language" => language,
+        "files" => hashes,
+        "environment" => environment,
+        "launcher" => launcher,
+        "executable_sha256" => executable_sha,
+        "target" => to_string(:erlang.system_info(:system_architecture))
+      })
+
+    pin = digest(manifest)
+    root = Path.join(Path.dirname(exports), "releases")
+    File.mkdir_p!(root)
+    dest = Path.join(root, pin)
+    artifacts = Map.put(files, "manifest.json", manifest)
+
+    case SnakeBridge.Build.publish(dest, fn stage ->
+           for {name, data} <- artifacts,
+               do: File.write!(Path.join(stage, name), data, [:exclusive])
+
+           {:ok, pin}
+         end) do
+      {:ok, ^pin} ->
+        :ok
+
+      {:error, :destination_exists} ->
+        for {name, data} <- artifacts, do: ^data = File.read!(Path.join(dest, name))
+    end
+
+    publish(Path.join(root, language <> ".pin"), pin)
+  end
+
+  defp digest(data), do: Base.encode16(:crypto.hash(:sha256, data), case: :lower)
+
   def publish(path, bytes) do
     case File.read(path) do
       {:ok, ^bytes} -> :ok

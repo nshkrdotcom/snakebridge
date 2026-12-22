@@ -30,14 +30,14 @@ fn scalar(ty: &Type) -> Result<String, String> {
                     }
                 }
             }
-            for name in ["String", "bool", "i64"] {
+            for name in ["String", "bool", "i64", "f64"] {
                 if path.path.is_ident(name) {
                     return Ok(name.into());
                 }
             }
         }
     }
-    Err("expected owned String, bool or i64".into())
+    Err("unsupported owned Rust type".into())
 }
 
 fn describe(f: &syn::ItemFn) -> Result<Value, String> {

@@ -108,7 +108,7 @@ defmodule SnakeBridge.Compiler do
     generation = generation_id(plan)
     files = bindings |> Enum.group_by(& &1.module) |> Enum.sort_by(&elem(&1, 0))
     {:ok, Enum.map(files, fn {module, selected} ->
-      exports = Enum.map(selected, &{&1.name, &1.arity})
+      exports = exports(selected)
       pairs = interfaces(%{plan | bindings: selected})
       index = OperationIR.binding_index(selected)
       authority = authority_source(selected)
@@ -128,7 +128,7 @@ defmodule SnakeBridge.Compiler do
 
   @doc "Compare supplied compiler/runtime observations; never load a BEAM or read a file."
   def verify_exports(%Plan{bindings: bindings}, actual) when is_map(actual) do
-    expected = bindings |> Enum.group_by(& &1.module, &{&1.name, &1.arity})
+    expected = bindings |> Enum.group_by(& &1.module) |> Map.new(fn {m, rows} -> {m, Enum.sort(exports(rows))} end)
     actual = Map.new(actual, fn {module, exports} -> {module, Enum.sort(exports)} end)
     if expected == actual, do: :ok, else: {:error, {:export_mismatch, %{expected: expected, actual: actual}}}
   end
@@ -161,8 +161,13 @@ defmodule SnakeBridge.Compiler do
     if module?(module) and name?(name) and available_shape(symbol) == :ok do
       ir = OperationIR.python(symbol, origin)
       receiver? = ir.lowering.receiver
-      arity = if receiver?, do: 4, else: 3
-      {:ok, %{module: module, name: name, arity: arity, fixed: nil,
+      fixed = fixed_args(symbol)
+      arity = cond do
+        fixed -> length(fixed) + 1
+        receiver? -> 4
+        true -> 3
+      end
+      {:ok, %{module: module, name: name, arity: arity, fixed: fixed,
               receiver?: receiver?, symbol: symbol, ir: ir}}
     else
       {:error, :invalid_selection}
@@ -193,9 +198,28 @@ defmodule SnakeBridge.Compiler do
   def module?(value), do: is_binary(value) and byte_size(value) <= 512 and length(String.split(value, ".")) <= 32 and Regex.match?(~r/\A[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*\z/, value)
   def name?(value), do: is_binary(value) and byte_size(value) <= 128 and value not in @reserved and Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, value)
 
+  def outcome_name(name) do
+    stem = String.trim_trailing(String.trim_trailing(name, "!"), "?")
+    stem <> "_outcome" <> String.replace_prefix(name, stem, "")
+  end
+
+  def exports(rows) do
+    for row <- rows, name <- [row.name, outcome_name(row.name)], do: {name, row.arity}
+  end
+
+  def validate_selection(rows) do
+    pairs = Enum.map(rows, &reference(OperationIR.identity(&1.ir)))
+    names = exports(rows)
+    cond do
+      Enum.uniq(names) != names -> {:error, {:duplicate_export, names}}
+      Enum.uniq(pairs) != pairs -> {:error, :ambiguous_dispatch_pair}
+      true -> :ok
+    end
+  end
+
   defp no_collisions(bindings) do
     pairs = Enum.map(bindings, &Map.take(OperationIR.identity(&1.ir), [:operation_id, :interface_id]))
-    exports = Enum.map(bindings, &{&1.module, &1.name, &1.arity})
+    exports = for b <- bindings, {name, arity} <- exports([b]), do: {b.module, name, arity}
     modules = bindings |> Enum.map(& &1.module) |> Enum.uniq()
     paths = Enum.map(modules, &output_path/1)
     cond do
@@ -239,6 +263,20 @@ defmodule SnakeBridge.Compiler do
       module: ir.lowering.module, path: ir.lowering.path})
   end
 
+  def wrapper(name, params, types, result, doc, body) do
+    raw = outcome_name(name)
+    signature = "SnakeBridge.Context.t()" <> types
+    """
+      @doc #{inspect(doc, printable_limit: :infinity)}
+      @spec #{name}(#{signature}) :: SnakeBridge.Result.t(#{result})
+      def #{name}(#{params}), do: SnakeBridge.Result.project(#{raw}(#{params}))
+
+      @doc "Attempt the operation once and return its full settlement."
+      @spec #{raw}(#{signature}) :: Snakepit.Core.Outcome.t()
+      def #{raw}(#{params}), do: #{body}
+    """
+  end
+
   defp definition(%{fixed: names} = binding) when is_list(names) do
     params = Enum.join(["ctx" | names], ", ")
     args = Enum.join(names, ", ")
@@ -246,27 +284,16 @@ defmodule SnakeBridge.Compiler do
     {mode, ref} = call_site(binding.ir)
     [sig] = binding.symbol.signatures
     signature = Enum.map_join(sig.parameters, ", ", & &1.name)
-    doc = "#{Enum.join(binding.symbol.identity, ".")}(#{signature}). Returns a Snakepit outcome.\n\n" <> (binding.symbol.doc || "")
-    "  @doc #{inspect(doc, printable_limit: :infinity)}\n" <>
-      "  @spec #{binding.name}(SnakeBridge.Context.t()#{types}) :: Snakepit.Core.Outcome.t()\n" <>
-      "  def #{binding.name}(#{params}) do\n" <>
-      "    SnakeBridge.Runtime.#{mode}(ctx, #{ref}, [#{args}], %{})\n  end\n"
+    doc = "#{Enum.join(binding.symbol.identity, ".")}(#{signature}).\n\n" <> (binding.symbol.doc || "")
+    wrapper(binding.name, params, types, "Snakepit.Core.Value.t()", doc,
+      "SnakeBridge.Runtime.#{mode}(ctx, #{ref}, [#{args}], %{})")
   end
 
   defp definition(binding) do
-    arguments = if binding.receiver?, do: "context, receiver, args, kwargs", else: "context, args, kwargs"
     {mode, ref} = call_site(binding.ir)
     origin = Enum.join(binding.symbol.identity, ".")
-    description = "Calls #{origin}. Pass positional arguments and ordered keyword pairs. " <>
-      "Omit absent defaults. Explicit nil means Python None. Returns a Snakepit outcome." <>
-      if(binding.receiver?, do: " Requires a live receiver in its owning scope.", else: "") <>
-      "\n\n" <> (binding.symbol.doc || "")
-    receiver = if binding.receiver?, do: "Snakepit.Core.Handle.t(), ", else: ""
-    doc = inspect(description, limit: :infinity, printable_limit: :infinity)
-    "  @doc #{doc}\n" <>
-      "  @spec #{binding.name}(SnakeBridge.Context.t(), #{receiver}list(), map() | list()) :: Snakepit.Core.Outcome.t()\n" <>
-      "  def #{binding.name}(#{arguments}) do\n" <>
-      "    SnakeBridge.Runtime.#{mode}(context, #{ref}, args, kwargs)\n" <>
-      "  end\n"
+    doc = "Calls #{origin}. Omit absent defaults. Explicit nil means Python None.\n\n" <> (binding.symbol.doc || "")
+    wrapper(binding.name, "context, args, kwargs", ", list(), map() | list()", "Snakepit.Core.Value.t()", doc,
+      "SnakeBridge.Runtime.#{mode}(context, #{ref}, args, kwargs)")
   end
 end

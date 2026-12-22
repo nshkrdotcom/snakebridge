@@ -4,49 +4,42 @@ defmodule Live do
   alias Snakepit.Core.Value.Bytes
 
   def profile(lang) do
-    {exe, digest} =
-      case lang do
-        "python" -> {ContractPaths.python(), PyExample.digest()}
-        "rust" -> {ContractPaths.guest(), RustExample.digest()}
-      end
-
-    %{
-      language: lang,
-      artifact: File.read!("generated/" <> lang <> ".sha256"),
-      executable: Path.expand(exe),
-      exports: Path.expand("generated/" <> lang <> ".json"),
-      digest: digest
-    }
+    digest = if lang == "python", do: PyExample.digest(), else: RustExample.digest()
+    SnakeBridge.Launch.profile!("generated/releases", lang, digest)
   end
 
   def start(lang, id) do
     profile = profile(lang)
-    {:ok, pid} = SnakeBridge.Direct.start_link(id: id, profile: profile)
+    {:ok, pid} = SnakeBridge.Direct.start_link(custody: %{provider: Snakepit.Sub.Binding}, id: id, profile: profile)
     :ok = SnakeBridge.Direct.await_ready(pid, 10000)
     {:ok, ctx} = SnakeBridge.Direct.context(pid)
     {pid, ctx}
   end
 
   def check("rust", ctx) do
-    %{value: 81} = RustExample.square(ctx, [9], %{})
-    %{value: "00ff"} = RustExample.encode(ctx, [%Bytes{data: <<0, 255>>}], %{})
-    %{value: [1, 2, 3]} = RustExample.order(ctx, [[3, 1, 2]], %{})
+    {:ok, 81} = RustExample.square(ctx, 9)
+    %{value: "00ff"} = RustExample.encode_outcome(ctx, %Bytes{data: <<0, 255>>})
+    %{value: [1, 2, 3]} = RustExample.order_outcome(ctx, [3, 1, 2])
 
     %{status: :completed, error: %{code: "foreign_error"}} =
-      RustExample.square(ctx, [1_099_511_627_776], %{})
+      RustExample.square_outcome(ctx, 1_099_511_627_776)
 
     data = :binary.copy(<<0>>, 1_048_576)
-    %{value: %Bytes{data: result}} = RustExample.invert(ctx, [%Bytes{data: data}], %{})
+    %{value: %Bytes{data: result}} = RustExample.invert_outcome(ctx, %Bytes{data: data})
     true = result == :binary.copy(<<255>>, 1_048_576)
   end
 
   def check("python", ctx) do
-    %{value: 3.0} = PyExample.sqrt(ctx, [9], %{})
-    %{value: 120} = PyExample.factorial(ctx, [5], %{})
-    %{value: [1, 2, 3]} = PyExample.sort(ctx, [[3, 1, 2]], %{})
-    %{status: :completed, error: %{code: "foreign_error"}} = PyExample.sqrt(ctx, [-1], %{})
+    {:ok, 3.0} = PyExample.sqrt(ctx, 9)
+    trace = %Snakepit.Core.Trace{trace_id: String.duplicate("1", 32), span_id: String.duplicate("2", 16),
+      metadata: %{"label" => "text", "n" => 1, "flag" => true}}
+    {:ok, 120} = PyExample.factorial(%{ctx | trace: trace}, 5)
+    invalid = %{trace | metadata: %{"binary" => %Bytes{data: "tail"}}}
+    {:error, %SnakeBridge.Error{status: :rejected}} = PyExample.factorial(%{ctx | trace: invalid}, 5)
+    %{value: [1, 2, 3]} = PyExample.sort_outcome(ctx, [3, 1, 2])
+    {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} = PyExample.sqrt(ctx, -1)
     data = :binary.copy(:crypto.strong_rand_bytes(1024), 1024)
-    %{value: %Bytes{data: result}} = PyExample.compress(ctx, [%Bytes{data: data}], %{})
+    %{value: %Bytes{data: result}} = PyExample.compress_outcome(ctx, %Bytes{data: data})
     ^data = :zlib.uncompress(result)
   end
 
@@ -56,14 +49,14 @@ defmodule Live do
     scoped = %{ctx | scope: scope, result_policy: :ref}
 
     %{status: :completed, value: %Snakepit.Core.Handle{} = h} =
-      api.retain(scoped, [%Bytes{data: "abc"}], %{})
+      api.retain_outcome(scoped, %Bytes{data: "abc"})
 
-    %{status: :rejected} = Task.async(fn -> api.size(scoped, [h], %{}) end) |> Task.await()
-    %{status: :rejected} = api.size(scoped, [%{h | domain_epoch: "other"}], %{})
-    %{value: 3} = api.size(scoped, [h], %{})
+    %{status: :rejected} = Task.async(fn -> api.size_outcome(scoped, h) end) |> Task.await()
+    %{status: :rejected} = api.size_outcome(scoped, %{h | domain_epoch: "other"})
+    %{value: 3} = api.size_outcome(scoped, h)
     %{status: :completed, error: nil} = SnakeBridge.Runtime.release(scoped, h)
-    %{status: :rejected} = api.size(scoped, [h], %{})
+    %{status: :rejected} = api.size_outcome(scoped, h)
     %{status: :completed, error: nil} = SnakeBridge.Runtime.close_scope(scoped)
-    %{status: :rejected} = api.retain(scoped, [%Bytes{data: "abc"}], %{})
+    %{status: :rejected} = api.retain_outcome(scoped, %Bytes{data: "abc"})
   end
 end

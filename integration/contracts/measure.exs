@@ -2,7 +2,7 @@ Code.require_file("fixtures/live.exs", __DIR__)
 
 defmodule Measure do
   alias Snakepit.Core.Value.Bytes
-  @scope Snakepit.Sub.Binding.containment()
+  @scope SubCore.Channel.containment()
   def log(row), do: IO.puts(JSON.encode!(row))
 
   def host(label) do
@@ -25,7 +25,7 @@ defmodule Measure do
     {:os_pid, guardian} = Port.info(port, :os_pid)
 
     api = if lang == "rust", do: RustExample, else: PyExample
-    %{value: guest} = api.pressure(ctx, [0], %{})
+    %{value: guest} = api.pressure_outcome(ctx, 0)
 
     {pid, session, port, guardian, guest}
   end
@@ -169,20 +169,20 @@ defmodule Measure do
     host("stopped-#{lang}-#{n}")
   end
 
-  def scalar("python", ctx), do: %{value: 3.0} = PyExample.sqrt(ctx, [9], %{})
-  def scalar("rust", ctx), do: %{value: 81} = RustExample.square(ctx, [9], %{})
+  def scalar("python", ctx), do: {:ok, 3.0} = PyExample.sqrt(ctx, 9)
+  def scalar("rust", ctx), do: {:ok, 81} = RustExample.square(ctx, 9)
 
   def trials(lang, {pid, ctx}, {pid, session, port, g, c}) do
     ids = [System.pid(), g, c]
     api = if lang == "python", do: PyExample, else: RustExample
     items = Enum.to_list(128..1//-1)
     sorted = Enum.reverse(items)
-    list = if lang == "python", do: &PyExample.sort/3, else: &RustExample.order/3
+    list = if lang == "python", do: &PyExample.sort_outcome/2, else: &RustExample.order_outcome/2
 
     failure =
       if lang == "python",
-        do: fn -> PyExample.sqrt(ctx, [-1], %{}) end,
-        else: fn -> RustExample.square(ctx, [1_099_511_627_776], %{}) end
+        do: fn -> PyExample.sqrt_outcome(ctx, -1) end,
+        else: fn -> RustExample.square_outcome(ctx, 1_099_511_627_776) end
 
     bytes =
       for size <- [1024, 65536, 1_048_576] do
@@ -192,10 +192,10 @@ defmodule Measure do
         expected =
           if lang == "python", do: :zlib.compress(data), else: :binary.copy(<<238>>, size)
 
-        op = if lang == "python", do: &PyExample.compress/3, else: &RustExample.invert/3
+        op = if lang == "python", do: &PyExample.compress_outcome/2, else: &RustExample.invert_outcome/2
 
         {"bytes-#{size}", size, if(size == 1_048_576, do: 10, else: 50),
-         fn -> %{value: %Bytes{data: ^expected}} = op.(ctx, [arg], %{}) end}
+         fn -> %{value: %Bytes{data: ^expected}} = op.(ctx, arg) end}
       end
 
     name = if lang == "python", do: "sqrt", else: "square"
@@ -225,9 +225,9 @@ defmodule Measure do
     cases = [
       {"worker", 8, 200, worker},
       {"runtime", 8, 200,
-       fn -> %{value: ^expected_scalar} = SnakeBridge.Runtime.unary(ctx, ref, [9], %{}, :copy) end},
+       fn -> %{value: ^expected_scalar} = SnakeBridge.Runtime.unary(ctx, ref, 9, :copy) end},
       {"scalar", 8, 200, fn -> scalar(lang, ctx) end},
-      {"collection", 1024, 50, fn -> %{value: ^sorted} = list.(ctx, [items], %{}) end},
+      {"collection", 1024, 50, fn -> %{value: ^sorted} = list.(ctx, items) end},
       {"error", 0, 50, fn -> %{error: %{code: "foreign_error"}} = failure.() end},
       {"scope-cycle", 3, 15, fn -> Live.resources(lang, ctx) end} | bytes
     ]
@@ -243,7 +243,7 @@ defmodule Measure do
                 {Snakepit.Sub.Binding, :bind, 1},
                 {Snakepit.Core.PG2, :encode, 1},
                 {Snakepit.Core.PG2, :decode, 2},
-                {Snakepit.Sub.Binding, :submit, 4}
+                {SubCore.Channel, :submit, 4}
               ],
               do: :trace.function(t, mfa, true, [:local])
 
@@ -305,7 +305,7 @@ defmodule Measure do
       if trace, do: :trace.session_destroy(trace)
     end
 
-    %{status: :completed} = api.pressure(ctx, [0], %{})
+    %{status: :completed} = api.pressure_outcome(ctx, 0)
   end
 
   def contention(lang) do
@@ -323,7 +323,7 @@ defmodule Measure do
 
       task =
         Task.async(fn ->
-          :timer.tc(fn -> api.barrier(%{ctx | budget_ms: 500}, [port], %{}) end)
+          :timer.tc(fn -> api.barrier_outcome(%{ctx | budget_ms: 500}, port) end)
         end)
 
       {:ok, peer} = :gen_tcp.accept(l, 5000)
@@ -346,7 +346,7 @@ defmodule Measure do
       samples =
         for _ <- 1..128 do
           {us, %{status: :rejected, error: %{code: :busy}}} =
-            :timer.tc(fn -> api.pressure(ctx, [0], %{}) end)
+            :timer.tc(fn -> api.pressure_outcome(ctx, 0) end)
 
           us
         end

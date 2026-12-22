@@ -28,13 +28,11 @@ defmodule SnakeBridge.Runtime do
   alias Snakepit.Core.Value.Extension
 
   @doc "Submit one reviewed unary operation through the prepared executor."
-  def unary(%Context{} = ctx, ref, [arg], kwargs, mode) when kwargs in [[], %{}] do
+  def unary(%Context{} = ctx, ref, arg, mode) do
     if mode == :retain and (ctx.result_policy != :ref or is_nil(ctx.scope)),
       do: rejection(ctx, Error.new(:scope_required)),
       else: submit(ctx, {:ok, %Invocation{ref: ref, input: arg}})
   end
-
-  def unary(ctx, _, _, _, _), do: rejection(ctx, Error.new(:invalid_arguments))
 
   @doc "Generated positional interface. No native route or implementation supplied by the caller."
   def generated(%Context{result_policy: mode} = ctx, ref, input)

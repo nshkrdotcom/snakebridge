@@ -5,15 +5,10 @@ expected = [
   snakebridge_env: [],
   snakebridge_compiler: [],
   snakebridge_observer: [:snakebridge_env, :snakebridge_compiler],
-  snakebridge_direct: [:snakebridge_env, :snakebridge_runtime, :snakepit_core, :snakepit_direct],
-  snakebridge: [:snakebridge_direct, :snakebridge_runtime, :snakepit_core, :snakepit]
+  snakebridge: [:snakebridge_runtime, :snakepit_core, :snakepit]
 ]
 
-optional = %{
-  snakebridge_direct: [:pythonx],
-  snakepit_direct: [:snakepit_managed],
-  snakepit_sub: [:sub_ind]
-}
+optional = %{}
 
 root = Path.expand("..", __DIR__)
 paths = Path.wildcard(Path.join(root, "{core,apps,extensions,tools}/*/mix.exs"))

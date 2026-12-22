@@ -1,5 +1,30 @@
 defmodule SnakeBridge.Launch do
   @moduledoc "Validate a prepared deployment before acquisition. No installation or generation."
+  @doc "Read a prepared target by its trusted manifest pin. Mutable inputs are reverified on launch."
+  def profile!(root, lang, digest) do
+    pin = File.read!(Path.join(root, lang <> ".pin"))
+    true = Regex.match?(~r/\A[0-9a-f]{64}\z/, pin)
+    dir = Path.expand(pin, root)
+    data = File.read!(Path.join(dir, "manifest.json"))
+    ^pin = hash(data)
+    manifest = JSON.decode!(data)
+    ^lang = manifest["language"]
+    true = manifest["target"] == to_string(:erlang.system_info(:system_architecture))
+    ^digest = manifest["files"]["exports.json"]
+
+    for {name, expected} <- manifest["files"],
+        do: ^expected = hash(File.read!(Path.join(dir, name)))
+
+    %{
+      language: lang,
+      digest: digest,
+      artifact: manifest["executable_sha256"],
+      executable: manifest["launcher"],
+      exports: Path.join(dir, "exports.json"),
+      environment: manifest["environment"]
+    }
+  end
+
   def artifact!(lang, path) do
     {:ok, _, _, digest} = local(lang, Path.expand(path))
     digest
@@ -17,17 +42,39 @@ defmodule SnakeBridge.Launch do
 
   defp program("rust", exe), do: {:ok, exe, %{}}
 
-  defp program("python", exe) do
-    with {:ok, resolution} <- SnakeBridge.Env.guest(exe) do
-      {:ok, resolution.executable, Map.new(resolution.environment)}
+  if match?({:win32, _}, :os.type()) do
+    # Pass the same venv identity as the Windows launcher directly to the interpreter.
+    defp program("python", launcher) do
+      config = Path.expand("../../pyvenv.cfg", launcher)
+
+      with {:ok, text} <- File.read(config),
+           [_, home] <- Regex.run(~r/^home = ([^\r\n]+)/m, text),
+           :absolute <- Path.type(home) do
+        {:ok, Path.join(home, "python.exe"), %{"__PYVENV_LAUNCHER__" => launcher}}
+      else
+        _ -> {:error, :invalid_environment_spec}
+      end
     end
+  else
+    defp program("python", exe), do: {:ok, exe, %{}}
   end
 
   defp program(_, _), do: :invalid
 
-  def resolve(%{language: lang, executable: exe, artifact: expected, exports: file} = p)
-      when map_size(p) == 5 and is_binary(exe) do
-    with {:ok, program, env, ^expected} <- local(lang, exe) do
+  def resolve(
+        %{language: lang, executable: exe, artifact: expected, exports: file, environment: files} =
+          p
+      )
+      when map_size(p) == 6 and is_binary(exe) do
+    with true <-
+           is_map(files) and
+             Enum.all?(files, fn {path, sha} ->
+               case File.read(path) do
+                 {:ok, bytes} -> hash(bytes) == sha
+                 _ -> false
+               end
+             end),
+         {:ok, program, env, ^expected} <- local(lang, exe) do
       prepare(p, program, env, file)
     else
       _ -> :invalid

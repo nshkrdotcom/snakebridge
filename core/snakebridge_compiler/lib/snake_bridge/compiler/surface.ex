@@ -172,7 +172,7 @@ defmodule SnakeBridge.Compiler.Surface do
     ops = for %{status: "selected", operation: op} <- report.entries, do: op
     expected = ops |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id}) |> Enum.uniq() |> Enum.sort()
     with {:ok, build} <- frontend.emit(report.module, rows, report.evidence_id) do
-      declared = Enum.map(ops, &{&1.namespace, &1.name, &1.arity}) |> Enum.sort()
+      declared = Enum.sort(for op <- ops, {name, arity} <- Compiler.exports([op]), do: {op.namespace, name, arity})
       emitted = for artifact <- build.elixir, {name, arity} <- artifact.exports,
         do: {artifact.module, name, arity}
       expected_bindings = Map.new(ops, fn op ->

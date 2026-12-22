@@ -26,7 +26,7 @@ defmodule Reference.GenerationTest do
         assert Snakepit.Core.Catalog.bindings(catalog) == mod.__snakebridge_bindings__()
         beam_file = Path.join(path, Atom.to_string(mod) <> ".beam")
         assert byte_size(beam)>0
-        run!("elixirc",["-o",path,file],path)
+        File.write!(beam_file, beam)
         assert {:docs_v1, _, _, _, %{"en" => _}, _, entries} = Code.fetch_docs(beam_file)
         visible = for {{:function, name, arity}, _, _, %{"en" => doc}, _} <- entries,
                       byte_size(doc) > 0, do: {name, arity}
@@ -52,6 +52,17 @@ defmodule Reference.GenerationTest do
     assert Enum.map(JSON.decode!(table),& &1["ref"])==Enum.map(JSON.decode!(exports),& &1["ref"])
     assert_raise MatchError,fn -> Linked.compile("Reviewed","python",rows++rows,evidence) end
     assert_raise MatchError,fn -> Linked.compile("Reviewed","python",[~w(sqrt math sqrt ptr float)],evidence) end
+    assert_raise MatchError, ~r/ambiguous_dispatch_pair/, fn ->
+      Linked.compile("Reviewed", "python", [hd(rows), ~w(alias_sqrt math sqrt i64 float)],
+        Map.put(evidence, "alias_sqrt", evidence["sqrt"]))
+    end
+    function = %{"args" => ["i64"], "hidden" => false, "deprecated" => false, "source_sha256" => evidence["sqrt"]}
+    [plain, fallible] = for output <- ["i64", "Result<i64,String>"] do
+      {_, data, _} = Linked.rust("Reviewed", %{"lib::test" => Map.put(function, "result", output)}, %{})
+      hd(JSON.decode!(data))
+    end
+    refute plain["binding_id"] == fallible["binding_id"]
+    refute plain["ref"]["interface_id"] == fallible["ref"]["interface_id"]
     [python, rust] = specs()
     reverse = update_in(python.observation["symbols"], &Enum.reverse/1)
     assert {:ok, first} = SnakeBridge.Build.libraries(specs(), Path.join(dir, "a"))
@@ -179,6 +190,7 @@ defmodule Reference.GenerationTest do
     refute old["interface_id"] == new["interface_id"]
   end
 
+  @tag :slow
   @tag timeout: 120_000
   test "B1 compile and exercise the actual Rust output with its public SDK", %{tmp_dir: dir} do
     path = Path.join(dir, "release")

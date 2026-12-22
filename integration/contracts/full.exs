@@ -1,13 +1,14 @@
 {:ok, _} = Application.ensure_all_started(:snakebridge)
+{:ok, _} = Application.ensure_all_started(:snakepit_sub)
 Code.require_file("fixtures/live.exs", __DIR__)
-scope = Snakepit.Sub.Binding.containment()
+scope = SubCore.Channel.containment()
 
 for lang <- ["python", "rust"] do
   profile = Live.profile(lang)
   {:error, _} = SnakeBridge.start_link(profile: profile, pool: true)
   before = MapSet.new(Process.list())
   ports = length(Port.list())
-  {:ok, pid} = SnakeBridge.start_link(pool: false, profile: profile)
+  {:ok, pid} = SnakeBridge.start_link(custody: %{provider: Snakepit.Sub.Binding}, pool: false, profile: profile)
   :ok = SnakeBridge.await_ready(pid, 10000)
   {:ok, ctx} = SnakeBridge.context(pid)
   Live.check(lang, ctx)
@@ -15,8 +16,8 @@ for lang <- ["python", "rust"] do
 
   call =
     if lang == "python",
-      do: fn -> %{value: 3.0} = PyExample.sqrt(ctx, [9], %{}) end,
-      else: fn -> %{value: 81} = RustExample.square(ctx, [9], %{}) end
+      do: fn -> {:ok, 3.0} = PyExample.sqrt(ctx, 9) end,
+      else: fn -> {:ok, 81} = RustExample.square(ctx, 9) end
 
   for trial <- 1..3 do
     {us, _} = :timer.tc(fn -> for _ <- 1..200, do: call.() end)
@@ -36,6 +37,18 @@ for lang <- ["python", "rust"] do
   extra = MapSet.difference(MapSet.new(Process.list()), before)
   true = extra == MapSet.new([pid, session])
   true = length(Port.list()) == ports + 1
+  {:ok, member} = SnakeBridge.Direct.member(pid)
+  {:ok, pool} = Snakepit.Pool.start_link(members: [member])
+  try do
+    {:ok, target, executor, options} = Snakepit.Pool.context(pool)
+    {:ok, pooled} = SnakeBridge.context(target, executor: executor, executor_options: options)
+    Live.check(lang, pooled)
+    Live.resources(lang, pooled)
+    %{active: 0, queued: 0} = Snakepit.Pool.status(pool)
+  after
+    GenServer.stop(pool)
+  end
+  IO.inspect({lang, :pool_enabled, :passed})
   {:ok, %{cleanup: {:confirmed, ^scope}}} = SnakeBridge.stop(pid)
   IO.inspect({lang, :pool_disabled, :passed})
 end

@@ -7,7 +7,7 @@ if [[ "$#" == 1 && "$1" == --offline ]]; then
   mix test --warnings-as-errors
 elif [[ "$#" == 0 ]]; then
   cd integration/contracts
-  CARGO_TARGET_DIR="$PWD/_build/native" mix test --warnings-as-errors --seed 41
+  mix test --warnings-as-errors --seed 41 --include slow
   ./run-prod.sh live.exs
 else
   echo 'Usage: scripts/check_runtime.sh [--offline]' >&2

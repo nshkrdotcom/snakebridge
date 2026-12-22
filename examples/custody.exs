@@ -4,9 +4,10 @@ defmodule MarkdownCustody do
 
     {p,
      %{
+       provider: Snakepit.Sub.Independent,
        client: c,
        namespace: Base.decode16!(Path.basename(s["namespace"]), case: :lower),
-       containment: Snakepit.Sub.Binding.containment(),
+       containment: SubCore.Channel.containment(),
        record: s["records"]
      }}
   end
@@ -40,6 +41,7 @@ defmodule MarkdownCustody do
 
     {profile,
      %{
+       provider: Snakepit.Sub.Independent,
        client: c,
        namespace: Base.decode16!(s["namespace"], case: :lower),
        containment: scope,

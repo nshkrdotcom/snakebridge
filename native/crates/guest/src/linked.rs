@@ -5,6 +5,31 @@ pub trait CopyValue: Sized {
     fn read(v: &Value, b: &[u8]) -> Result<Self>;
     fn write(self) -> Output;
 }
+impl CopyValue for bool {
+    fn read(v: &Value, _: &[u8]) -> Result<Self> {
+        if v["type"] != "boolean" {
+            return Err("type");
+        }
+        v["value"].as_bool().ok_or("boolean")
+    }
+    fn write(self) -> Output {
+        Ok((json!({"type":"boolean","value":self}), vec![]))
+    }
+}
+impl CopyValue for f64 {
+    fn read(v: &Value, _: &[u8]) -> Result<Self> {
+        if v["type"] != "float" {
+            return Err("type");
+        }
+        v["value"].as_f64().filter(|v| v.is_finite()).ok_or("float")
+    }
+    fn write(self) -> Output {
+        if !self.is_finite() {
+            return Err("foreign_error");
+        }
+        Ok((json!({"type":"float","value":self}), vec![]))
+    }
+}
 impl CopyValue for i64 {
     fn read(v: &Value, _: &[u8]) -> Result<Self> {
         if v["type"] != "integer" {

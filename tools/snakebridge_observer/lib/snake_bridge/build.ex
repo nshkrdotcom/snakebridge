@@ -7,8 +7,7 @@ defmodule SnakeBridge.Build do
   manifest is committed last by same-directory rename. Readers must verify and
   pin that directory before adding it to ordinary `elixirc_paths`. There is no
   mutable current pointer, automatic compiler hook, stale-file deletion or
-  cross-VM lock whose owner could disappear. A failed writer leaves an unusable
-  partial directory; another writer must use a new destination.
+  cross-VM lock whose owner could disappear. The destination appears only after the complete private tree is ready.
   """
   alias SnakeBridge.Compiler
   @doc "Resolve an application-selected adapter before entering the compiler."
@@ -26,6 +25,10 @@ defmodule SnakeBridge.Build do
   @manifest "generation.etf"
 
   def generate(observation_path, selection_path, destination, opts \\ []) do
+    publish(destination, fn stage -> generate_at(observation_path, selection_path, stage, opts) end)
+  end
+
+  defp generate_at(observation_path, selection_path, destination, opts) do
     with :ok <- publication_options(opts),
          {:ok, observations} <- read_data(observation_path),
          {:ok, selections} <- read_data(selection_path),
@@ -36,7 +39,6 @@ defmodule SnakeBridge.Build do
          {:ok, selected} <- selections(selections),
          {:ok, plan} <- Compiler.plan(symbols, selected, identity_options(opts, observations, selections)),
          {:ok, artifacts} <- Compiler.emit(plan),
-         :ok <- create_destination(destination),
          :ok <- write_artifacts(destination, artifacts) do
       manifest = %{
         "schema" => "snakebridge.generation/2",
@@ -162,8 +164,11 @@ defmodule SnakeBridge.Build do
 
   @doc "Stage one immutable multilingual build with documented clients and guest modules."
   def libraries(libraries, destination, mode \\ :preferred, expected \\ nil) do
-    with {:ok, builds} <- Compiler.Surface.generate(libraries, mode, expected),
-         :ok <- create_destination(destination) do
+    publish(destination, fn stage -> libraries_at(libraries, stage, mode, expected) end)
+  end
+
+  defp libraries_at(libraries, destination, mode, expected) do
+    with {:ok, builds} <- Compiler.Surface.generate(libraries, mode, expected) do
       files = for build <- builds, {folder, artifacts} <- [{"lib", build.elixir}, {"native", build.guest}],
                   artifact <- artifacts do
         %{path: Path.join(folder, artifact.path), source: artifact.source}
@@ -176,6 +181,21 @@ defmodule SnakeBridge.Build do
            :ok <- File.rename(pending, Path.join(destination, "inventory.json")) do
         {:ok, report}
       end
+    end
+  end
+
+  def publish(destination, build) do
+    stage = destination <> ".stage-" <> Base.encode16(:crypto.strong_rand_bytes(12))
+    with false <- File.exists?(destination), :ok <- create_destination(stage) do
+      try do
+        with {:ok, _} = result <- build.(stage),
+             :ok <- File.rename(stage, destination), do: result
+      after
+        File.rm_rf(stage)
+      end
+    else
+      true -> {:error, :destination_exists}
+      error -> error
     end
   end
 

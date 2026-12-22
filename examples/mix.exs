@@ -12,8 +12,10 @@ defmodule MarkdownExamples.MixProject do
       deps: [
         {:snakebridge_observer,
          path: "../tools/snakebridge_observer", only: :dev, runtime: false},
-        {:snakebridge_direct, path: "../apps/snakebridge_direct", only: [:prod, :independent]},
-        {:snakepit_managed, path: "../../snakepit/core/snakepit_managed", only: :independent},
+        {:snakebridge, path: "../apps/snakebridge"},
+        {:sub_core, path: "../../sub/core/sub_core", only: [:prod, :independent]},
+        {:snakepit_sub, path: "../../snakepit/extensions/snakepit_sub", only: :prod},
+        {:snakepit_sub_ind, path: "../../snakepit/extensions/snakepit_sub_ind", only: :independent},
         {:sub_ind, path: "../../sub/apps/sub_ind", only: :independent}
       ]
     ]

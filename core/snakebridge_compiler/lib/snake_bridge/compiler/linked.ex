@@ -1,61 +1,98 @@
 defmodule SnakeBridge.Compiler.Linked do
   @moduledoc "Deterministic compiler for reviewed unary exports."
-  def compile(module, language, rows, evidence) do
-    true = Regex.match?(~r/^[A-Z][A-Za-z0-9]*$/, module)
-    true = language in ["python", "rust"]
-    true = length(rows) in 1..4096 and Enum.uniq_by(rows, &hd/1) == rows
+  alias SnakeBridge.Compiler
+  alias SnakeBridge.Compiler.OperationIR
 
-    entries =
+  @types %{
+    "boolean" => "boolean()",
+    "i64" => "integer()",
+    "float" => "float()",
+    "bytes" => "Snakepit.Core.Value.Bytes.t()",
+    "string" => "String.t()",
+    "list" => "[integer()]",
+    "handle" => "Snakepit.Core.Handle.t()"
+  }
+
+  def compile(module, language, rows, evidence),
+    do: selected(module, language, rows, evidence, %{})
+
+  defp selected(module, language, rows, evidence, native) do
+    true =
+      Compiler.module?(module) and
+        hd(String.split(module, ".")) not in ["Elixir", "Snakepit", "SnakeBridge"]
+
+    true = language in ["python", "rust"] and length(rows) in 1..4096
+
+    plan =
       for [name, library, symbol, input, output] <- Enum.sort(rows) do
-        true = Enum.all?([name, library, symbol], &Regex.match?(~r/^[a-z][a-z0-9_]*$/, &1))
-        true = Enum.all?([input, output], &(&1 in ~w(i64 bytes list float string handle)))
+        true =
+          Compiler.name?(name) and
+            Enum.all?([library, symbol], &Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, &1))
 
-        entry = %{
-          "name" => name,
-          "source_sha256" => Map.fetch!(evidence, name),
-          "library" => library,
-          "symbol" => symbol,
-          "input" => input,
-          "output" => output,
-          "language" => language
+        true = Map.has_key?(@types, input) and Map.has_key?(@types, output)
+        raw = native[library <> "::" <> symbol]
+
+        errors =
+          cond do
+            language == "python" -> :python_exception
+            raw["result"] == "Result<i64,String>" -> :foreign_error
+            true -> :infallible
+          end
+
+        ir = %OperationIR{
+          language: if(language == "rust", do: :rust, else: :python),
+          origin: %{status: :declared, family: library},
+          item: symbol,
+          projection: "unary",
+          kind: :call,
+          abi: "owned/1",
+          semantic: %{input: input, output: output, errors: errors},
+          lowering: %{
+            library: library,
+            symbol: symbol,
+            args: raw["args"],
+            result: raw["result"],
+            errors: errors
+          }
         }
 
-        identity =
-          SnakeBridge.Compiler.Identity.operation(%{
-            language: language,
-            origin: %{status: :declared, family: library},
-            item: symbol,
-            projection: "unary",
-            kind: :call,
-            semantic: %{input: input, output: output},
-            lowering: %{library: library, symbol: symbol},
-            abi: "owned/1",
-            equivalence: nil
-          })
-
-        Map.merge(entry, %{
-          "binding_id" => identity.binding_id,
-          "ref" => %{
-            "operation_id" => identity.operation_id,
-            "interface_id" => identity.interface_id
-          }
-        })
+        %{name: name, arity: 2, ir: ir, source: Map.fetch!(evidence, name)}
       end
 
-    true = length(entries) == length(rows)
+    true = length(plan) == length(rows)
+    :ok = Compiler.validate_selection(plan)
+
+    entries =
+      for %{name: name, ir: ir, source: digest} <- plan do
+        identity = OperationIR.identity(ir)
+
+        %{
+          "name" => name,
+          "source_sha256" => digest,
+          "library" => ir.origin.family,
+          "symbol" => ir.item,
+          "input" => ir.semantic.input,
+          "output" => ir.semantic.output,
+          "language" => language,
+          "binding_id" => identity.binding_id,
+          "ref" => Compiler.reference(identity)
+        }
+      end
+
     exports = JSON.encode!(entries)
 
     functions =
       for e <- entries do
-        "@doc " <>
-          inspect(
-            "Call #{e["library"]}.#{e["symbol"]} with one #{e["input"]} argument. Returns a Core outcome."
-          ) <>
-          "\ndef " <>
-          e["name"] <>
-          "(ctx,args,kwargs), do: SnakeBridge.Runtime.unary(ctx," <>
-          inspect(e["ref"]) <>
-          ",args,kwargs," <> if(e["output"] == "handle", do: ":retain)", else: ":copy)")
+        mode = if e["output"] == "handle", do: :retain, else: :copy
+
+        Compiler.wrapper(
+          e["name"],
+          "ctx, arg",
+          ", " <> Map.fetch!(@types, e["input"]),
+          Map.fetch!(@types, e["output"]),
+          "Call #{e["library"]}.#{e["symbol"]}.",
+          "SnakeBridge.Runtime.unary(ctx, #{inspect(e["ref"])}, arg, #{inspect(mode)})"
+        )
       end
 
     source =
@@ -70,6 +107,8 @@ defmodule SnakeBridge.Compiler.Linked do
   def rust(module, functions, policies) do
     types = %{
       "i64" => "i64",
+      "bool" => "boolean",
+      "f64" => "float",
       "String" => "string",
       "Vec<u8>" => "bytes",
       "Vec<i64>" => "list",
@@ -102,13 +141,14 @@ defmodule SnakeBridge.Compiler.Linked do
     true = length(rows) == map_size(functions)
 
     {source, exports} =
-      compile(
+      selected(
         module,
         "rust",
         rows,
         Map.new(functions, fn {path, f} ->
           {List.last(String.split(path, "::")), f["source_sha256"]}
-        end)
+        end),
+        functions
       )
 
     arms =

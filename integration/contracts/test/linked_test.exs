@@ -1,6 +1,7 @@
 defmodule LinkedTest do
   use ExUnit.Case, async: true
-  @scope Snakepit.Sub.Binding.containment()
+  @moduletag :slow
+  @scope SubCore.Channel.containment()
 
   for {lang, api} <- [{"python", PyExample}, {"rust", RustExample}] do
     @lang lang
@@ -10,18 +11,18 @@ defmodule LinkedTest do
 
       for bad <- [%{p | digest: "changed"}, %{p | artifact: "changed"}, Map.put(p, :argv, [])] do
         assert {:error, %{code: :invalid_deployment}} =
-                 SnakeBridge.Direct.start_link(profile: bad)
+                 SnakeBridge.Direct.start_link(custody: %{provider: Snakepit.Sub.Binding}, profile: bad)
       end
 
-      {:ok, pid} = SnakeBridge.Direct.start_link(profile: p)
+      {:ok, pid} = SnakeBridge.Direct.start_link(custody: %{provider: Snakepit.Sub.Binding}, profile: p)
       :ok = SnakeBridge.Direct.await_ready(pid, 10000)
       {:ok, ctx} = SnakeBridge.Direct.context(pid)
       Live.check(@lang, ctx)
       Live.resources(@lang, ctx)
-      %{value: guest} = @api.pressure(ctx, [0], %{})
-      assert %{value: ^guest} = @api.pressure(ctx, [2_097_152], %{})
+      %{value: guest} = @api.pressure_outcome(ctx, 0)
+      assert %{value: ^guest} = @api.pressure_outcome(ctx, 2_097_152)
       assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
-      assert %{status: :rejected} = @api.pressure(ctx, [0], %{})
+      assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
     end
 
     test "#{lang} one claimed lane rejects contenders and preserves stop capacity" do
@@ -29,7 +30,7 @@ defmodule LinkedTest do
       {task, peer} = block(@api, ctx)
 
       for _ <- 1..128,
-          do: assert(%{status: :rejected, error: %{code: :busy}} = @api.pressure(ctx, [0], %{}))
+          do: assert(%{status: :rejected, error: %{code: :busy}} = @api.pressure_outcome(ctx, 0))
 
       assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
       assert %{status: :unknown} = Task.await(task)
@@ -43,8 +44,8 @@ defmodule LinkedTest do
       :ok = :gen_tcp.send(peer, "x")
       assert {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
       assert %{status: :unknown} = Task.await(task)
-      assert %{status: :rejected} = @api.pressure(ctx, [0], %{})
-      assert %{status: :completed} = @api.pressure(sibling, [0], %{})
+      assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
+      assert %{status: :completed} = @api.pressure_outcome(sibling, 0)
       assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(other)
     end
 
@@ -55,15 +56,16 @@ defmodule LinkedTest do
       assert %{status: :unknown} = Task.await(task)
       assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10000
       assert {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
-      assert %{status: :rejected} = @api.pressure(ctx, [0], %{})
+      assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
     end
 
     test "#{lang} caller death cannot release a claimed lane" do
       {pid, ctx} = Live.start(@lang, "caller")
       {task, peer} = block(@api, ctx)
+      ref = Process.monitor(pid)
       Task.shutdown(task, :brutal_kill)
-      assert %{status: :rejected, error: %{code: :busy}} = @api.pressure(ctx, [0], %{})
-      assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10000
+      assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
       assert {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
     end
 
@@ -74,7 +76,8 @@ defmodule LinkedTest do
         Process.unlink(pid)
         ref = Process.monitor(pid)
         {task, peer} = block(@api, ctx)
-        {:monitors, [{:process, session}]} = Process.info(pid, :monitors)
+        {:monitors, monitors} = Process.info(pid, :monitors)
+        [{:process, session}] = List.delete(monitors, {:process, task.pid})
 
         case @fault do
           :endpoint ->
@@ -103,7 +106,7 @@ defmodule LinkedTest do
         assert %{status: :unknown} = Task.await(task, 10000)
         assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10000
         :gen_tcp.close(peer)
-        assert %{status: :rejected} = @api.pressure(ctx, [0], %{})
+        assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
       end
     end
   end
@@ -111,7 +114,7 @@ defmodule LinkedTest do
   defp block(api, ctx) do
     {:ok, l} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
     {:ok, port} = :inet.port(l)
-    task = Task.async(fn -> api.barrier(ctx, [port], %{}) end)
+    task = Task.async(fn -> api.barrier_outcome(ctx, port) end)
     {:ok, peer} = :gen_tcp.accept(l, 5000)
     :gen_tcp.close(l)
     assert {:ok, "!"} = :gen_tcp.recv(peer, 1, 5000)

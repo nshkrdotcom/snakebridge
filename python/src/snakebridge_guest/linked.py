@@ -102,7 +102,7 @@ class Handler:
                 dict(
                     code="foreign_error",
                     message="Python call failed",
-                    details=dict(type="null"),
+                    details=dict(type="map", value=[]),
                 ),
                 None,
             )
@@ -154,4 +154,4 @@ class Handler:
 
 
 if __name__ == "__main__":
-    serve(Handler(sys.argv[1], sys.argv[2]))
+    serve(lambda: Handler(sys.argv[1], sys.argv[2]))

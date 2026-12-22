@@ -17,6 +17,7 @@ defmodule SnakeBridge.Linked do
     do: is_integer(v) and v in -9_223_372_036_854_775_808..9_223_372_036_854_775_807
 
   defp valid("handle", %Snakepit.Core.Handle{kind: "buffer"}), do: true
+  defp valid("boolean", v), do: is_boolean(v)
   defp valid("float", v), do: is_float(v)
   defp valid("bytes", %Bytes{}), do: true
   defp valid("string", v), do: is_binary(v)

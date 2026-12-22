@@ -31,7 +31,7 @@ defmodule Examples do
              Version.match?(System.version(), "~> 1.20.0"),
            do: fail("Use Linux or Windows with Elixir 1.20 on OTP 29")
 
-    for path <- ~w(../../snakepit/core/snakepit_direct/mix.exs ../../sub/native/Cargo.lock),
+    for path <- ~w(../../snakepit/core/snakepit/mix.exs ../../sub/native/Cargo.lock),
         not File.regular?(path),
         do: fail("Missing #{path}. Check out snakepit and sub beside snakebridge")
 
@@ -72,6 +72,7 @@ defmodule Examples do
       command("cargo", ~w(build --locked --release --manifest-path rust/Cargo.toml))
     end
 
+    command("mix", ~w(run --no-start prepare.exs) ++ languages)
     cases = for lang <- languages, sample <- samples, do: [lang, sample]
 
     command("mix", ~w(run render.exs) ++ List.flatten(cases),

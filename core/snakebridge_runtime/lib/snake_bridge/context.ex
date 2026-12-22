@@ -62,7 +62,7 @@ defmodule SnakeBridge.Context do
 
   defp build(target, opts) do
     executor = Keyword.get(opts, :executor)
-    budget = Keyword.get(opts, :budget_ms, 30_000)
+    budget = Keyword.get(opts, :budget_ms, Snakepit.Core.Request.default_budget_ms())
     scope = Keyword.get(opts, :scope)
     trace = Keyword.get(opts, :trace)
 

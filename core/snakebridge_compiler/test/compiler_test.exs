@@ -40,7 +40,7 @@ defmodule SnakeBridge.CompilerTest do
     assert {:ok, plan} = Compiler.plan(symbols, selections)
     assert {:ok, ^plan} = Compiler.plan(Enum.reverse(symbols), Enum.reverse(selections))
     assert {:ok, [artifact]} = Compiler.emit(plan)
-    assert artifact.exports == [{"echo", 3}, {"repeat", 3}]
+    assert artifact.exports == [{"echo", 3}, {"echo_outcome", 3}, {"repeat", 3}, {"repeat_outcome", 3}]
     assert {:ok, _ast} = Code.string_to_quoted(artifact.source)
     assert :ok = Compiler.verify_exports(plan, %{"Example.Bindings" => artifact.exports})
     assert {:error, {:export_mismatch, _}} =
@@ -79,7 +79,7 @@ defmodule SnakeBridge.CompilerTest do
     assert {:error, :contract_receiver_profile_deferred} = Compiler.plan([a, b], selections)
     assert {:ok, plan} = Compiler.plan([a], [hd(selections)])
     assert {:ok, [artifact]} = Compiler.emit(plan)
-    assert artifact.exports == [{"static", 3}]
+    assert artifact.exports == [{"static", 3}, {"static_outcome", 3}]
     assert {:ok, _ast} = Code.string_to_quoted(artifact.source)
   end
 

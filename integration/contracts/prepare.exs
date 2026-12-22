@@ -5,6 +5,7 @@ for {lang, exe} <- [
       {"rust", ContractPaths.guest()}
     ] do
   digest = SnakeBridge.Launch.artifact!(lang, exe)
-  File.write!("generated/#{lang}.sha256", digest)
+  SnakeBridge.Observer.Linked.seal(lang, Path.expand(exe), digest, "generated/lib/#{lang}.ex",
+    "generated/#{lang}.json", if(lang == "rust", do: "guest/src/main.rs", else: "../../python/src/snakebridge_guest/linked.py"))
   IO.puts("#{lang} executable SHA-256 #{digest}")
 end

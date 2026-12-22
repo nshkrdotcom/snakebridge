@@ -34,7 +34,7 @@ defmodule SnakeBridge.Compiler.PublicAPI do
     end
   end
 
-  defp shape(%{ir: %{language: :python}} = p, "args_kwargs"), do: {:ok, p}
+  defp shape(%{ir: %{language: :python}} = p, "args_kwargs"), do: {:ok, %{p | fixed: nil, arity: 3}}
   defp shape(%{ir: %{language: :python}, symbol: symbol} = p, "positional") do
     case Compiler.fixed_args(symbol) do
       nil -> {:error, :unsupported_convention}
@@ -49,7 +49,7 @@ defmodule SnakeBridge.Compiler.PublicAPI do
     %{"route" => row.route, "module" => module, "name" => p.name, "arity" => p.arity,
       "arguments" => if(Map.get(p, :fixed) == nil and p.ir.language == :python,
                          do: "args_kwargs", else: "positional"),
-      "returns" => "outcome", "errors" => "structured"}
+      "returns" => "tagged_result", "outcome" => Compiler.outcome_name(p.name), "errors" => "structured"}
   end
 
   def digest(surface), do: Identity.digest({"snakebridge.public/1", surface})

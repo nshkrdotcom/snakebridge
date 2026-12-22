@@ -3,8 +3,7 @@ defmodule SnakeBridge do
   Full composition with an injectable operation executor. Start Snakepit.Runtime for registered clients.
   This application starts no pool, Python interpreter or registry at boot.
 
-  This root selects the Full Snakepit executor. The independent starter root is SnakeBridge.Direct.
-  Both roots can use an explicit invoke-only executor without registry lookup.
+  Supply the selected executor explicitly. A pinned client needs no registry.
   """
   alias SnakeBridge.{Context, Runtime}
 
@@ -23,7 +22,7 @@ defmodule SnakeBridge do
   def context(%Snakepit.Core.Target{} = target, opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
       {node, controls} = Keyword.pop(opts, :node, target.node)
-      Context.new(%{target | node: node}, Keyword.put_new(controls, :executor, Snakepit.Executor))
+      Context.new(%{target | node: node}, controls)
     else
       {:error, Snakepit.Core.Error.new(:invalid_context)}
     end

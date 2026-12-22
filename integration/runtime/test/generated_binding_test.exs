@@ -30,7 +30,7 @@ defmodule SnakeBridge.GeneratedBindingTest do
     for selection <- [{:backend, "direct"}, {:worker, "one"}, {:pool, "cpu"}, {"custom", "remote-service"}] do
       target = %Target{authority_id: "app", selector: selection}
       assert {:ok, context} = Context.new(target, executor: EchoExecutor, budget_ms: 2000, trace: trace)
-      outcome = apply(module, :echo, [context, [nil], %{"timeout" => 4}])
+      outcome = apply(module, :echo_outcome, [context, [nil], %{"timeout" => 4}])
       assert %Outcome{status: :completed, trace: %Trace{trace_id: "causality-test", parent_span_id: "binding-call"}, value: %{"payload" => payload}} = outcome
       {kind, id} = selection
       assert outcome.value["selector"] == [to_string(kind), id]

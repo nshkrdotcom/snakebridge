@@ -6,8 +6,7 @@
 | tools/snakebridge_env | Explicit interpreter resolution and environment evidence |
 | core/snakebridge_compiler | Pure deterministic generation |
 | tools/snakebridge_observer | Trusted inspection and publishing generated files |
-| apps/snakebridge_direct | Linked deployment preparation and client API over Snakepit Direct |
-| apps/snakebridge | Full composition with Snakepit and Direct |
+| apps/snakebridge | Pinned deployment and explicitly supplied execution contexts |
 
 Use one checkout per dependency. The root coordinates development. Keep Observer and Compiler outside the deployed guest and generated application. See [Direct](direct.md) and the [source checks](contract_development.md).
 

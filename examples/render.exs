@@ -20,13 +20,13 @@ defmodule Render do
   end
 
   defp run(lang, sample, settings) do
-    {name, api, exe} =
+    {name, api} =
       case lang do
         "python" ->
-          {"Python Markdown", PythonMarkdown, MarkdownPaths.python()}
+          {"Python Markdown", PythonMarkdown}
 
         "rust" ->
-          {"Rust pulldown-cmark", RustMarkdown, MarkdownPaths.binary("release/markdown-guest")}
+          {"Rust pulldown-cmark", RustMarkdown}
       end
 
     profile = %{
@@ -41,11 +41,7 @@ defmodule Render do
           MarkdownCustody.resolve(settings, profile)
 
         _ ->
-          local =
-            Map.merge(profile, %{
-              executable: Path.expand(exe),
-              artifact: SnakeBridge.Launch.artifact!(lang, exe)
-            })
+          local = SnakeBridge.Launch.profile!("generated/releases", lang, api.digest())
 
           if settings, do: MarkdownCustody.resolve(settings, local), else: {local, :linked}
       end
@@ -84,7 +80,7 @@ defmodule Render do
 
   defp render(api, ctx, markdown, expected) do
     start = System.monotonic_time(:microsecond)
-    %{status: :completed, error: nil, value: html} = api.render(ctx, [markdown], %{})
+    {:ok, html} = api.render(ctx, markdown)
     finish = System.monotonic_time(:microsecond)
     # pulldown-cmark terminates block elements with a newline.
     ^html = if api == RustMarkdown, do: expected <> "\n", else: expected
@@ -130,18 +126,17 @@ defmodule Render do
 
     opts =
       if linked,
-        do: [],
+        do: [custody: %{provider: Snakepit.Sub.Binding}],
         else: [custody: %{custody | record: Path.join(custody.record, id <> ".json")}]
 
     {:ok, pid} = Direct.start_link([id: id, profile: deployment] ++ opts)
 
-    :ok = Direct.await_ready(pid, 10_000)
-
     try do
+      :ok = Direct.await_ready(pid, 10_000)
       {:ok, ctx} = Direct.context(pid)
       with_clients(profile, count - 1, run, [ctx | contexts])
     after
-      scope = if linked, do: Snakepit.Sub.Binding.containment(), else: custody.containment
+      scope = if linked, do: SubCore.Channel.containment(), else: custody.containment
       {:ok, %{cleanup: {:confirmed, ^scope}}} = Direct.stop(pid)
     end
   end

@@ -1,0 +1,169 @@
+"""Build and consume signed local source candidates. Never contacts a publisher."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+bridge = Path(__file__).resolve().parents[1]
+pit, sub = (bridge.parent / name for name in ("snakepit", "sub"))
+examples = bridge / "examples"
+windows = os.name == "nt"
+mix, elixir = (shutil.which(name + (".bat" if windows else "")) for name in ("mix", "elixir"))
+projects = [sub / "core/sub_core", sub / "apps/sub", sub / "apps/sub_ind",
+            pit / "core/snakepit_core", pit / "core/snakepit", pit / "core/snakepit_pool",
+            pit / "core/snakepit_runtime", pit / "extensions/snakepit_sub",
+            pit / "extensions/snakepit_sub_ind", bridge / "core/snakebridge_runtime",
+            bridge / "apps/snakebridge"]
+base = {"snakepit_core", "snakebridge_runtime"}
+pinned = base | {"snakepit", "snakebridge", "sub_core"}
+direct = {"snakepit_sub", "sub"}
+independent = {"snakepit_sub_ind", "sub_ind"}
+external = {"boundary", "telemetry"}
+
+
+def run(cwd, *cmd):
+    subprocess.run(cmd, cwd=cwd, check=True)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def build(root, public, cache):
+    archives = public / "tarballs"
+    archives.mkdir(parents=True)
+    for path in projects:
+        dest = root / path.name
+        files = subprocess.check_output(["git", "ls-files", "-z", "--", "lib", "priv", "build"], cwd=path)
+        for name in filter(None, files.decode().split("\0")):
+            (dest / name).parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(path / name, dest / name)
+        license_dir = path if (path / "LICENSE").exists() else path.parents[1]
+        shutil.copyfile(license_dir / "LICENSE", dest / "LICENSE")
+        if path.parent == sub / "apps":
+            run(root, sys.executable, sub / "scripts/source_bundle.py", path.name, dest)
+    run(root, elixir, bridge / "scripts/candidates.exs", root, *projects)
+    for path in projects:
+        stage = root / path.name
+        run(stage, mix, "hex.build")
+        archive, = stage.glob("*.tar")
+        shutil.move(archive, archives / archive.name)
+    for name in ("boundary-0.12.1.tar", "telemetry-1.4.3.tar"):
+        pinned = (sub / "apps/sub/mix.lock").read_text()
+        if digest(cache / name) not in pinned:
+            raise ValueError("external archive does not match the Sub lock")
+        shutil.copyfile(cache / name, archives / name)
+    run(root, mix, "hex.registry", "build", public, "--name", "hexpm", "--private-key", root / "key.pem")
+    return archives
+
+
+def verify(host, archives, expected):
+    run(host, mix, "deps.get")
+    installed = {p.name for p in (host / "deps").iterdir()}
+    if installed != expected:
+        raise ValueError(("dependency mismatch", installed ^ expected))
+    for name in installed:
+        archive, = archives.glob(name + "-*.tar")
+        fetched = host.parent / "hex/packages/hexpm" / archive.name
+        if digest(archive) != digest(fetched):
+            raise ValueError(f"unexpected archive for {name}")
+        print(archive.name, digest(fetched), flush=True)
+
+
+def qualify(host, archives, providers, config):
+    host.mkdir()
+    roots = ["snakebridge_runtime"] if not providers else ["snakebridge"]
+    roots.extend(sorted(name for name in providers if name.startswith("snakepit")))
+    deps = ", ".join('{:' + app + ', ">= 0.0.0"}' for app in roots)
+    (host / "mix.exs").write_text(f"""
+defmodule Detached.MixProject do
+  use Mix.Project
+  def project, do: [app: :markdown_examples, version: "1.0.0", deps: [{deps}]]
+end
+""")
+    if not providers:
+        shutil.copytree(examples / "generated/lib", host / "lib")
+        verify(host, archives, base)
+        run(host, mix, "compile", "--warnings-as-errors")
+        print("generated runtime passed", sorted(base), flush=True)
+        return
+    expected = pinned | providers
+    verify(host, archives, expected | external)
+    shutil.copytree(examples / "generated/lib", host / "lib")
+    shutil.copyfile(examples / "render.ex", host / "lib/render.ex")
+    if "sub_ind" in providers:
+        shutil.copyfile(examples / "custody.exs", host / "lib/custody.ex")
+        shutil.copytree(examples / "config", host / "config")
+        os.environ["MARKDOWN_CUSTODY"] = str(config)
+    for language in ("python", "rust"):
+        releases = examples / "generated/releases"
+        pin = language + ".pin"
+        target = (releases / pin).read_text()
+        shutil.copytree(releases / target, host / "generated/releases" / target)
+        shutil.copyfile(releases / pin, host / "generated/releases" / pin)
+    run(host, mix, "compile", "--warnings-as-errors")
+    release = host / "release"
+    run(host, mix, "release", "--path", release)
+    libs = release / "lib"
+    apps = {p.name.split("-")[0] for p in libs.iterdir()}
+    if {a for a in apps if a.startswith(("sub", "snake"))} != expected:
+        raise ValueError(("release mismatch", apps))
+    if apps & {"boundary", "grpc", "exqlite", "mint", "mix", "ssl"}:
+        raise ValueError(("unexpected application", apps))
+    helpers = {p.name.split("-")[0] for p in libs.glob("*/priv/native/*") if p.is_file()}
+    wanted = {"subd" if p == "sub" else "subd_ind" for p in providers if p.startswith("sub")}
+    if helpers != wanted:
+        raise ValueError(("helper mismatch", helpers, wanted))
+    for binary in libs.glob("*/priv/native/*"):
+        print(binary.name, digest(binary), flush=True)
+    samples = "python both rust both" if len(providers) == 4 else "python basic rust basic"
+    launcher = release / "bin" / ("markdown_examples.bat" if windows else "markdown_examples")
+    apps = " ".join(sorted(expected))
+    check = ("{:ok,_}=Application.ensure_all_started(:markdown_examples); "
+             f"mods=Enum.flat_map(~w({apps})a, &Application.spec(&1,:modules)); "
+             "true=Enum.uniq(mods)==mods; Render.main(~w(" + samples + "))")
+    run(host, launcher, "eval", check)
+    print(host.name, "passed", sorted(expected), flush=True)
+
+
+def main():
+    config = Path(sys.argv[1]).resolve(strict=True)
+    if json.loads(config.read_text())["route"] != "local":
+        raise ValueError("expected a local Independent configuration")
+    cache = Path(os.environ.get("HEX_HOME", Path.home() / ".hex")) / "packages/hexpm"
+    for key in list(os.environ):
+        if key.startswith(("HEX_", "MIX_")) or key in ("ERL_LIBS", "MARKDOWN_CUSTODY"):
+            del os.environ[key]
+    with tempfile.TemporaryDirectory(prefix="hex-") as directory:
+        root = Path(directory)
+        public = root / "public"
+        os.environ.update(HEX_HOME=str(root / "hex"), MIX_ENV="prod",
+                          NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
+        os.environ.setdefault("CARGO_TARGET_DIR", str(root / "target"))
+        if os.environ.get("SUB_DEV_SIGNING"):
+            os.environ["SUB_DEV_CACHE_ROOT"] = str(Path(os.environ["CARGO_TARGET_DIR"]).parent)
+        archives = build(root, public, cache)
+        handler = partial(SimpleHTTPRequestHandler, directory=str(public))
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}"
+                run(root, mix, "hex.repo", "set", "hexpm", "--url", url,
+                    "--public-key", public / "public_key")
+                for mode, providers in [("runtime", set()), ("prod", direct),
+                                        ("independent", independent), ("both", direct | independent)]:
+                    os.environ["MIX_ENV"] = mode if providers else "prod"
+                    qualify(root / mode, archives, providers, config)
+            finally:
+                server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

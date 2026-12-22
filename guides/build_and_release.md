@@ -24,11 +24,19 @@ launch a Python worker.
 ## Consumer qualification
 
 Use SnakeBridge's `scripts/check_consumer.sh` for the mixed sibling graph.
-Before publishing, resolve the same four roots from a signed isolated registry
-with `scripts/check_hex_consumer.sh URL PUBLIC_KEY ARCHIVE_DIRECTORY`. Require
-one owner per module and asset, matching archive bytes and a detached consumer
-without source paths. Check Direct alone separately for accidental Full edges.
-These are pending gates. No Hex producer or publication is enabled here.
+Prepare both Markdown targets using `elixir examples/run.exs`. Supply the
+[local custody configuration](../examples/README.md) with an exclusive private
+namespace. Run `python3 scripts/check_hex_consumer.py LOCAL_CONFIG` from this
+checkout with the sibling repositories present. Use Python 3.11 or later,
+a populated Hex and Cargo cache and the signed development session on Windows.
+The command projects tracked sources and locked native workspaces, builds
+candidate archives, signs an ephemeral local registry and resolves consumers
+from an empty Hex cache. It checks exact bytes, dependency closure, module
+ownership and release helpers and calls Python and Rust from bundled ERTS.
+The guest targets remain separately provisioned at their prepared paths.
+No package is published. The temporary registry and its key are discarded.
+This gate covers generated clients, pinned Direct, local Independent and both.
+Network and scheduling qualification are separate.
 
 ## Live linked source gate
 

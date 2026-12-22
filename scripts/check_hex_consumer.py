@@ -108,6 +108,18 @@ end
         target = (releases / pin).read_text()
         shutil.copytree(releases / target, host / "generated/releases" / target)
         shutil.copyfile(releases / pin, host / "generated/releases" / pin)
+    samples = "python both rust both" if len(providers) == 4 else "python basic rust basic"
+    apps = " ".join(sorted(expected))
+    (host / "lib/detached.ex").write_text(f"""
+defmodule Detached do
+  def verify do
+    {{:ok, _}} = Application.ensure_all_started(:markdown_examples)
+    modules = Enum.flat_map(~w({apps})a, &Application.spec(&1, :modules))
+    true = Enum.uniq(modules) == modules
+    Render.main(~w({samples}))
+  end
+end
+""")
     run(host, mix, "compile", "--warnings-as-errors")
     release = host / "release"
     run(host, mix, "release", "--path", release)
@@ -123,13 +135,10 @@ end
         raise ValueError(("helper mismatch", helpers, wanted))
     for binary in libs.glob("*/priv/native/*"):
         print(binary.name, digest(binary), flush=True)
-    samples = "python both rust both" if len(providers) == 4 else "python basic rust basic"
     launcher = release / "bin" / ("markdown_examples.bat" if windows else "markdown_examples")
-    apps = " ".join(sorted(expected))
-    check = ("{:ok,_}=Application.ensure_all_started(:markdown_examples); "
-             f"mods=Enum.flat_map(~w({apps})a, &Application.spec(&1,:modules)); "
-             "true=Enum.uniq(mods)==mods; Render.main(~w(" + samples + "))")
-    run(host, launcher, "eval", check)
+    runtime = {k: v for k, v in os.environ.items() if not k.upper().startswith(
+        ("SUB_", "MIX_", "HEX_", "CARGO_", "RUST", "ELIXIR_", "RELEASE_"))}
+    subprocess.run([launcher, "eval", "Detached.verify()"], env=runtime, cwd=host, check=True, timeout=90)
     print(host.name, "passed", sorted(expected), flush=True)
 
 

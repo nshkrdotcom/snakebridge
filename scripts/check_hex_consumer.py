@@ -104,7 +104,7 @@ end
         shutil.copytree(examples / "config", host / "config")
         # A namespace is bound to its exact signed guardian. A second
         # installation must never adopt or reset another product's state.
-        records = host / "records"
+        records = host.parent / (host.name[0] + "-ns")
         namespace = records / secrets.token_hex(16)
         for directory in (records, namespace):
             run(host, fixture, "private-dir", directory)
@@ -151,6 +151,57 @@ end
     print(host.name, "passed", sorted(expected), flush=True)
 
 
+def await_retention(root):
+    # Cleanup proof covers the guest. A retained Independent guardian still
+    # owns its namespace until its terminal retention deadline.
+    if windows:
+        run(root, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", """
+          $ErrorActionPreference = 'Stop'
+          $prefix = (Get-Location).Path + '\\'
+          $deadline = [DateTime]::UtcNow.AddSeconds(70)
+          foreach ($p in Get-Process -Name 'subd_ind-*' -ErrorAction SilentlyContinue) {
+            if ($p.Path -and $p.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+              $ms = [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds
+              if ($ms -lt 0 -or !$p.WaitForExit($ms)) { throw 'guardian retention exceeded' }
+            }
+          }
+          exit 0
+        """)
+    else:
+        import select
+        import time
+        with select.epoll() as events:
+            pending = set()
+            try:
+                for exe in Path("/proc").glob("[0-9]*/exe"):
+                    try:
+                        fd = os.pidfd_open(int(exe.parent.name))
+                    except ProcessLookupError:
+                        continue
+                    try:
+                        program = exe.readlink()
+                        if program.is_relative_to(root) and program.name.startswith("subd_ind-"):
+                            events.register(fd, select.EPOLLIN)
+                            pending.add(fd)
+                    except (PermissionError, FileNotFoundError):
+                        pass
+                    finally:
+                        if fd not in pending:
+                            os.close(fd)
+                deadline = time.monotonic() + 70
+                while pending:
+                    ready = events.poll(max(0, deadline - time.monotonic()))
+                    if not ready:
+                        raise TimeoutError("guardian retention exceeded")
+                    for fd, _ in ready:
+                        events.unregister(fd)
+                        pending.remove(fd)
+                        os.close(fd)
+            finally:
+                for fd in pending:
+                    os.close(fd)
+
+
 def main():
     fixture = Path(sys.argv[1]).resolve(strict=True)
     cache = Path(os.environ.get("HEX_HOME", Path.home() / ".hex")) / "packages/hexpm"
@@ -179,6 +230,7 @@ def main():
                     qualify(root / mode, archives, providers, fixture)
             finally:
                 server.shutdown()
+                await_retention(root)
 
 
 if __name__ == "__main__":

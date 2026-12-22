@@ -3,6 +3,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+import argparse
 import hashlib
 import json
 import os
@@ -203,7 +204,16 @@ def await_retention(root):
 
 
 def main():
-    fixture = Path(sys.argv[1]).resolve(strict=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("fixture", type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--export", type=Path, help="save the public signed registry for another target")
+    group.add_argument("--registry", type=Path, help="consume an existing public snapshot")
+    parser.add_argument("--key-sha256", help="trusted fingerprint of the snapshot public_key file")
+    args = parser.parse_args()
+    if bool(args.registry) != bool(args.key_sha256):
+        parser.error("--registry and --key-sha256 must be supplied together")
+    fixture = args.fixture.resolve(strict=True)
     cache = Path(os.environ.get("HEX_HOME", Path.home() / ".hex")) / "packages/hexpm"
     for key in list(os.environ):
         if key.startswith(("HEX_", "MIX_")) or key in ("ERL_LIBS", "MARKDOWN_CUSTODY"):
@@ -216,7 +226,17 @@ def main():
         os.environ.setdefault("CARGO_TARGET_DIR", str(root / "target"))
         if os.environ.get("SUB_DEV_SIGNING"):
             os.environ["SUB_DEV_CACHE_ROOT"] = str(Path(os.environ["CARGO_TARGET_DIR"]).parent)
-        archives = build(root, public, cache)
+        if args.registry:
+            shutil.copytree(args.registry, public)
+            archives = public / "tarballs"
+            if digest(public / "public_key") != args.key_sha256:
+                raise ValueError("untrusted registry key")
+        else:
+            archives = build(root, public, cache)
+            (root / "key.pem").unlink()
+            if args.export:
+                shutil.copytree(public, args.export)
+        print("registry key sha256", digest(public / "public_key"), flush=True)
         handler = partial(SimpleHTTPRequestHandler, directory=str(public))
         with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
             Thread(target=server.serve_forever, daemon=True).start()

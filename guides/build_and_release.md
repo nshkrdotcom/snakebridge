@@ -34,7 +34,11 @@ candidate archives, signs an ephemeral local registry and resolves consumers
 from an empty Hex cache. It checks exact bytes, dependency closure, module
 ownership and release helpers and calls Python and Rust from bundled ERTS.
 The guest targets remain separately provisioned at their prepared paths.
-No package is published. The temporary registry and its key are discarded.
+No package is published. The signing key is deleted immediately after signing.
+For two targets, add --export DIR on the producer and send only that public snapshot.
+Use --registry DIR --key-sha256 DIGEST on the second target. Verify DIGEST
+against the producer output through a trusted channel. Both hosts install the
+same signed package bytes and compile native binaries for their own OS.
 This gate covers generated clients, pinned Direct, local Independent and both.
 Network and scheduling qualification are separate.
 

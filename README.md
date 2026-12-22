@@ -2,10 +2,10 @@
   <img src="assets/snakebridge.png" alt="SnakeBridge Logo" width="225" height="225">
 </p>
 
-# SnakeBridge
-
 [![Hex.pm](https://img.shields.io/hexpm/v/snakebridge.svg)](https://hex.pm/packages/snakebridge)
 [![Docs](https://img.shields.io/badge/docs-hexdocs-blue.svg)](https://hexdocs.pm/snakebridge)
+
+# SnakeBridge
 
 SnakeBridge generates Elixir functions for selected Python and Rust library operations. You choose the exports and prepare a guest for the target machine. Your application calls the generated functions with a context that identifies a running client.
 

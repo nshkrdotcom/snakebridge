@@ -7,11 +7,26 @@ defmodule Render do
   @compile {:no_warn_undefined, MarkdownCustody}
   alias SnakeBridge.Direct
 
-  def run(lang, sample) do
-    {api, exe} =
+  def main(args) do
+    settings = Application.get_env(:markdown_examples, :custody)
+
+    case settings do
+      nil -> IO.puts("Direct · Linked · local")
+      %{"route" => "local"} -> IO.puts("Direct · Independent · local")
+      %{"route" => "agent", "host" => host} -> IO.puts("Direct · Independent on #{host}")
+    end
+
+    Enum.each(Enum.chunk_every(args, 2), fn [lang, sample] -> run(lang, sample, settings) end)
+  end
+
+  defp run(lang, sample, settings) do
+    {name, api, exe} =
       case lang do
-        "python" -> {PythonMarkdown, MarkdownPaths.python()}
-        "rust" -> {RustMarkdown, MarkdownPaths.binary("release/markdown-guest")}
+        "python" ->
+          {"Python Markdown", PythonMarkdown, MarkdownPaths.python()}
+
+        "rust" ->
+          {"Rust pulldown-cmark", RustMarkdown, MarkdownPaths.binary("release/markdown-guest")}
       end
 
     profile = %{
@@ -20,12 +35,9 @@ defmodule Render do
       digest: api.digest()
     }
 
-    settings = Application.get_env(:markdown_examples, :custody)
-
     profile =
       case settings do
-        %{"route" => "agent", "host" => host} ->
-          IO.puts("Independent on #{host}")
+        %{"route" => "agent"} ->
           MarkdownCustody.resolve(settings, profile)
 
         _ ->
@@ -38,25 +50,32 @@ defmodule Render do
           if settings, do: MarkdownCustody.resolve(settings, local), else: {local, :linked}
       end
 
-    IO.puts("\n#{lang} / #{sample}")
-
     case sample do
       "basic" ->
+        IO.puts("\n#{name} / Basic · 1 guest · 1 call")
+
         with_clients(profile, 1, fn [ctx] ->
-          render(api, ctx, "# Hello, **Elixir**!", "<h1>Hello, <strong>Elixir</strong>!</h1>")
+          {_, _, result} =
+            render(api, ctx, "# Hello, **Elixir**!", "<h1>Hello, <strong>Elixir</strong>!</h1>")
+
+          IO.puts("  #{result}")
         end)
 
       "concurrent" ->
+        IO.puts("\n#{name} / Concurrent · 3 tasks · 1 guest per task · 2 calls per guest")
+
         with_clients(profile, 3, fn clients ->
           tasks =
             for {ctx, title} <- Enum.zip(clients, ["Café", "東京", "Zürich"]) do
               Task.async(fn ->
-                render(api, ctx, "## #{title}", "<h2>#{title}</h2>")
-                render(api, ctx, "Visit *#{title}*.", "<p>Visit <em>#{title}</em>.</p>")
+                {:worker, id} = ctx.target.selector
+                first = render(api, ctx, "## #{title}", "<h2>#{title}</h2>")
+                second = render(api, ctx, "Visit *#{title}*.", "<p>Visit <em>#{title}</em>.</p>")
+                {id, [first, second]}
               end)
             end
 
-          Task.await_many(tasks, 15_000)
+          tasks |> Task.await_many(15_000) |> show_calls()
         end)
     end
 
@@ -64,10 +83,39 @@ defmodule Render do
   end
 
   defp render(api, ctx, markdown, expected) do
+    start = System.monotonic_time(:microsecond)
     %{status: :completed, error: nil, value: html} = api.render(ctx, [markdown], %{})
+    finish = System.monotonic_time(:microsecond)
     # pulldown-cmark terminates block elements with a newline.
     ^html = if api == RustMarkdown, do: expected <> "\n", else: expected
-    IO.puts("  #{inspect(markdown)} → #{String.trim_trailing(html)}")
+    {start, finish, "#{markdown} → #{String.trim_trailing(html)}"}
+  end
+
+  defp show_calls(guests) do
+    calls = for {_, pair} <- guests, call <- pair, do: call
+    zero = Enum.min(for {start, _, _} <- calls, do: start)
+    time = fn t -> String.pad_leading(Integer.to_string(t - zero), 6) end
+
+    IO.puts("  Guest    Call Start → End µs  Markdown → HTML")
+
+    for {id, pair} <- guests, {{start, finish, result}, call} <- Enum.with_index(pair, 1) do
+      IO.puts(
+        "  #{String.pad_trailing(id, 8)}  #{call}  #{time.(start)} → #{time.(finish)}  #{result}"
+      )
+    end
+
+    # Overlap can increase only when a call starts. A returned call is no longer in flight.
+    peak =
+      Enum.max(
+        for {t, _, _} <- calls, do: Enum.count(calls, fn {a, b, _} -> a <= t and t < b end)
+      )
+
+    overlap =
+      if peak > 1,
+        do: "Peak overlap: #{peak} Elixir calls in flight",
+        else: "No call overlap observed"
+
+    IO.puts("  #{overlap} · each guest reused for call 2")
   end
 
   # Acquire every client before dispatch. Each successful start owns one stop,
@@ -100,4 +148,4 @@ defmodule Render do
 end
 
 [_ | _] = cases = System.argv()
-Enum.each(Enum.chunk_every(cases, 2), fn [lang, sample] -> Render.run(lang, sample) end)
+Render.main(cases)

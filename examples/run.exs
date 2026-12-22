@@ -6,12 +6,13 @@ defmodule Examples do
   @target MarkdownPaths.target()
   @env [
     {"CARGO_TARGET_DIR", @target},
+    {"CARGO_TERM_QUIET", "true"},
     {"UV_PROJECT_ENVIRONMENT", Path.join(__DIR__, ".venv")},
     {"RUSTUP_TOOLCHAIN", "1.98.0"},
     {"RUSTUP_AUTO_INSTALL", "0"}
   ]
 
-  def main(["check"]), do: preflight(@languages)
+  def main(["check"]), do: preflight(@languages, true)
   def main([]), do: run(@languages, @samples)
   def main(["independent", config]), do: run(@languages, @samples, Path.expand(config))
 
@@ -24,7 +25,7 @@ defmodule Examples do
         "Usage: elixir examples/run.exs [check | python|rust basic|concurrent | independent CONFIG]"
       )
 
-  defp preflight(languages) do
+  defp preflight(languages, versions) do
     unless (:os.type() == {:unix, :linux} or MarkdownPaths.windows?()) and
              System.otp_release() == "29" and
              Version.match?(System.version(), "~> 1.20.0"),
@@ -40,14 +41,19 @@ defmodule Examples do
       System.find_executable(tool) || fail("Missing #{tool} on PATH. See examples/README.md")
     end
 
-    command("mix", ~w(help hex.info), quiet: true)
-    for tool <- ~w(cargo rustc), do: command("rustup", ["run", "1.98.0", tool, "--version"])
-    if "python" in languages, do: command("uv", ["--version"])
-    IO.puts("Preflight passed for #{Enum.join(languages, ", ")}")
+    command("mix", ~w(help hex.info))
+
+    for tool <- ~w(cargo rustc),
+        do: command("rustup", ["run", "1.98.0", tool, "--version"], stream: versions)
+
+    if "python" in languages, do: command("uv", ["--version"], stream: versions)
+    IO.puts("Preflight passed · #{Enum.map_join(languages, " + ", &String.capitalize/1)}")
   end
 
   defp run(languages, samples, config \\ nil) do
-    preflight(languages)
+    IO.puts("SnakeBridge · Markdown from Elixir")
+    preflight(languages, false)
+    IO.puts("Preparing locked dependencies and generated clients…")
     command("mix", ~w(deps.get --check-locked))
     if "python" in languages, do: command("uv", ~w(sync --locked --python 3.13))
 
@@ -60,6 +66,8 @@ defmodule Examples do
 
     command("mix", ~w(run --no-start generate.exs) ++ languages)
 
+    IO.puts("Preparing the runtime…")
+
     if "rust" in languages do
       command("cargo", ~w(build --locked --release --manifest-path rust/Cargo.toml))
     end
@@ -67,6 +75,7 @@ defmodule Examples do
     cases = for lang <- languages, sample <- samples, do: [lang, sample]
 
     command("mix", ~w(run render.exs) ++ List.flatten(cases),
+      stream: true,
       env: if(config, do: "independent", else: "prod"),
       config: config
     )
@@ -78,11 +87,15 @@ defmodule Examples do
       {"MIX_ENV", Keyword.get(opts, :env, "dev")} | @env
     ]
 
-    sink = if opts[:quiet], do: "", else: IO.stream(:stdio, :line)
+    sink = if opts[:stream], do: IO.stream(:stdio, :line), else: ""
 
     case System.cmd(tool, args, env: env, stderr_to_stdout: true, into: sink) do
-      {_, 0} -> :ok
-      {_, code} -> fail("#{tool} #{Enum.join(args, " ")} exited #{code}. See examples/README.md")
+      {_, 0} ->
+        :ok
+
+      {output, code} ->
+        if is_binary(output), do: IO.write(:stderr, output)
+        fail("#{tool} #{Enum.join(args, " ")} exited #{code}. See examples/README.md")
     end
   end
 

@@ -12,7 +12,7 @@ The shell script starts `elixir examples/run.exs`. Elixir checks the tools, inst
 
 Keep `snakebridge`, `snakepit` and `sub` as sibling source checkouts. Use Elixir 1.20 on OTP 29 with Mix and Hex, a native toolchain (`cc` on Linux or MSVC on Windows), rustup with Rust 1.98.0 and Cargo, and uv for Python. Both languages use Rust to build the Sub guardian. If needed, install Hex with `mix local.hex` and the toolchain with `rustup toolchain install 1.98.0`. uv selects or downloads CPython 3.13 and manages `examples/.venv`.
 
-Run `elixir examples/run.exs check` to check the tools alone. Missing prerequisites, failed builds, unexpected HTML or unconfirmed shutdown make the runner exit nonzero.
+Run `elixir examples/run.exs check` to check the tools and print their versions. Normal runs summarize preparation and show command output on failure. Missing prerequisites, failed builds, unexpected HTML or unconfirmed shutdown make the runner exit nonzero.
 
 On native Windows, use Windows Terminal with the Sub development signing certificate and toolchain described in [Sub](https://github.com/nshkrdotcom/sub). From SnakeBridge run
 
@@ -33,13 +33,18 @@ Each command prepares its own dependencies. No shell activation, environment var
 | `elixir examples/run.exs rust basic` | Rust pulldown-cmark 0.13.6 renders one heading |
 | `elixir examples/run.exs rust concurrent` | Three Rust guests each render two documents |
 
-The basic call prints the returned HTML.
+## Read the output
+
+The four examples run in order. Each **Basic** example starts one guest and makes one call.
 
 ```text
-"# Hello, **Elixir**!" → <h1>Hello, <strong>Elixir</strong>!</h1>
+Python Markdown / Basic · 1 guest · 1 call
+  # Hello, **Elixir**! → <h1>Hello, <strong>Elixir</strong>!</h1>
 ```
 
-The concurrent calls render headings and paragraphs for Café, 東京 and Zürich. Output order can vary. A full run checks 14 results and prints four PASS lines after confirmed Linux process-group or Windows Job cleanup.
+Each **Concurrent** example starts three Elixir tasks, each with its own guest. Rows are grouped by Direct client ID. Call 2 uses the same guest as call 1. Compare the first calls across guests to see how they overlap.
+
+Start and end times are microseconds from the first call, measured around the generated Elixir API. Peak overlap counts calls in flight, including time waiting for replies. It can vary between runs. A full run checks 14 results and prints four PASS lines after confirmed Linux process-group or Windows Job cleanup.
 
 ## Follow a call
 

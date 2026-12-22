@@ -62,4 +62,4 @@ Read the [binding compiler guide](guides/binding_compiler.md), [source compositi
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/nshkrdotcom/snakebridge/blob/main/LICENSE).

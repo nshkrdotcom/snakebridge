@@ -60,7 +60,7 @@ def build(root, public, cache):
         if digest(cache / name) not in pinned:
             raise ValueError("external archive does not match the Sub lock")
         shutil.copyfile(cache / name, archives / name)
-    run(root, mix, "hex.registry", "build", public, "--name", "hexpm", "--private-key", root / "key.pem")
+    run(root, mix, "hex.registry", "build", "public", "--name", "hexpm", "--private-key", root / "key.pem")
     return archives
 
 

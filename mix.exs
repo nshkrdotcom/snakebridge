@@ -40,6 +40,8 @@ defmodule SnakeBridge.Workspace.MixProject do
   end
 
   defp docs(args) do
+    Mix.Task.run("deps.loadpaths")
+
     stages =
       for argv <- [["deps.get"], ["docs", "--warnings-as-errors" | args]] do
         %{

@@ -25,6 +25,7 @@ for {app, {config, application, path}} <- projects do
         :prod in List.wrap(Keyword.get(opts, :only, :prod)) do
       if source = opts[:path] do
         {target, _, expected} = Map.fetch!(projects, name)
+        expected = Path.expand(expected)
         ^expected = Path.expand(source, path)
         {name, "== " <> target[:version], Keyword.drop(opts, [:path])}
       else

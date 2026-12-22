@@ -13,5 +13,5 @@ defmodule SnakeConsumer.MixProject do
 
   def application, do: [extra_applications: [:logger, :crypto]]
 
-  defp deps, do: [{:snakebridge,path: "../../apps/snakebridge"}]
+  defp deps, do: [{:snakebridge, path: "../../apps/snakebridge"}]
 end

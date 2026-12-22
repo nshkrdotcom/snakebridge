@@ -78,7 +78,10 @@ defmodule SnakeBridge.CompilerContractTest do
 
   test "node selection passes through the same generated binding and rejects unsupported owner placement" do
     target = Snakepit.worker("one", authority_id: "fixture")
-    assert {:ok, context} = SnakeBridge.context(target, executor: Snakepit.Executor, node: "another-owner")
+
+    assert {:ok, context} =
+             SnakeBridge.context(target, executor: Snakepit.Executor, node: "another-owner")
+
     assert context.target.node == "another-owner"
     outcome = apply(SnakeFixture.Generated, :echo_outcome, [context, [1], %{}])
 

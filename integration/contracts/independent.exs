@@ -5,6 +5,7 @@ remote = s["route"] == "agent"
 root = if remote, do: s["records"], else: Path.expand("generated")
 for lang <- ["python", "rust"], do: Code.require_file(Path.join(root, "lib/#{lang}.ex"))
 Code.require_file("fixtures/live.exs")
+Code.require_file("fixtures/wire.exs")
 alias SnakeBridge.Direct
 
 defmodule Probe do
@@ -104,6 +105,7 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
         Live.resources(lang, ctx)
         %{value: ^rootpid} = api.pressure_outcome(ctx, 2_097_152)
         Probe.measure(lang, ctx, api)
+        WireTrial.run(lang, pid, ctx)
         {:ok, %{cleanup: {:confirmed, ^scope}}} = Direct.stop(pid)
         IO.inspect({lang, :passed, scope})
     end

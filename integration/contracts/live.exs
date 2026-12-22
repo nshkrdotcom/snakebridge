@@ -1,5 +1,6 @@
 {:ok, _} = Application.ensure_all_started(:snakebridge_contracts)
 Code.require_file("fixtures/live.exs", __DIR__)
+Code.require_file("fixtures/wire.exs", __DIR__)
 scope = SubCore.Channel.containment()
 
 for lang <- ["rust", "python"], n <- [1, 2, 8] do
@@ -14,6 +15,11 @@ for lang <- ["rust", "python"], n <- [1, 2, 8] do
           end)
 
   Task.await_many(tasks, 30000)
+
+  if n == 1 do
+    [{pid, ctx}] = clients
+    WireTrial.run(lang, pid, ctx)
+  end
 
   for {pid, _} <- clients,
       do: {:ok, %{cleanup: {:confirmed, ^scope}}} = SnakeBridge.Direct.stop(pid)

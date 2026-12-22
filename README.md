@@ -1,6 +1,12 @@
 # SnakeBridge
 
-Generate Elixir calls to reviewed Python and Rust exports. Start with the [working Linux consumer](guides/contract_development.md) and [Direct API](guides/direct.md).
+Generate Elixir calls to reviewed Python and Rust exports. Run the [Markdown examples](examples/README.md) on Linux or WSL to exercise both languages through the full linked stack.
+
+```sh
+./examples/run_all.sh
+```
+
+Each language has a basic example and a concurrent example with three independent clients. See the [Direct API](guides/direct.md) and [consumer acceptance guide](guides/contract_development.md) for details.
 
 SnakeBridge owns observation, generation, typed adapters, documentation and guest object tables. Snakepit owns execution, the neutral guest protocol and custody adapters. Each linked client uses a separate persistent external guest on the original local VM.
 

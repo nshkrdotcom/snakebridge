@@ -1,0 +1,14 @@
+[package]
+name = "markdown_api"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "markdown-guest"
+path = "generated/main.rs"
+
+[dependencies]
+pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] }
+snakebridge-guest = { path = "../../native/crates/guest" }
+snakepit-guest = { path = "../../../snakepit/native/crates/guest" }

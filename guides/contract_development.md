@@ -4,6 +4,8 @@ Before work and on resumption, refresh the [whole-system working method](https:/
 
 Define observable results and failure cases first. Keep ExUnit cases async and isolated. Use ephemeral ports and event barriers. An unavailable prerequisite fails the run. Keep credentials out of artifacts. Never replay an uncertain request.
 
+Run `./examples/run_all.sh` first for the [four end-to-end Markdown examples](../examples/README.md). Use the following consumer for the wider contract and fault matrix.
+
 Use Linux with OTP 29, matching Elixir 1.20, Hex, Python 3.13 with venv, Cargo and the pinned Rust toolchain. Clone snakepit and sub alongside snakebridge. From the Bridge root run
 
 ```sh

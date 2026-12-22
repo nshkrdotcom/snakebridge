@@ -14,6 +14,7 @@ defmodule Examples do
 
   def main(["check"]), do: preflight(@languages, true)
   def main([]), do: run(@languages, @samples)
+  def main(["both", config]), do: run(@languages, ["both"], Path.expand(config))
   def main(["independent", config]), do: run(@languages, @samples, Path.expand(config))
 
   def main([lang, sample]) when lang in @languages and sample in @samples,
@@ -22,7 +23,7 @@ defmodule Examples do
   def main(_),
     do:
       fail(
-        "Usage: elixir examples/run.exs [check | python|rust basic|concurrent | independent CONFIG]"
+        "Usage: elixir examples/run.exs [check | python|rust basic|concurrent | independent CONFIG | both CONFIG]"
       )
 
   defp preflight(languages, versions) do
@@ -77,7 +78,12 @@ defmodule Examples do
 
     command("mix", ~w(run render.exs) ++ List.flatten(cases),
       stream: true,
-      env: if(config, do: "independent", else: "prod"),
+      env:
+        cond do
+          samples == ["both"] -> "both"
+          config -> "independent"
+          true -> "prod"
+        end,
       config: config
     )
   end

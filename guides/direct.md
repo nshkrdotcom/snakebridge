@@ -21,21 +21,6 @@ Use a pinned worker with or without pooling. Add snakepit_pool to schedule ready
 
 On Windows use the prepared paths in `integration/contracts/paths.exs` and expect `:strong` Job evidence.
 
-```elixir
-profile = %{
-  language: "python",
-  executable: Path.expand("../../.venv/bin/python"),
-  exports: Path.expand("generated/python.json"),
-  digest: PyExample.digest(),
-  artifact: File.read!("generated/python.sha256")
-}
-{:ok, pid} = SnakeBridge.Direct.start_link(id: "math", profile: profile)
-:ok = SnakeBridge.Direct.await_ready(pid, 10_000)
-{:ok, ctx} = SnakeBridge.Direct.context(pid)
-%{status: :completed, value: 3.0} = PyExample.sqrt(ctx, [9], %{})
-{:ok, %{cleanup: {:confirmed, :group}}} = SnakeBridge.Direct.stop(pid)
-```
-
 On Windows select the project uv environment with its absolute `.venv/Scripts/python.exe` path. Use `SnakeBridge.Launch.artifact!("python", path)` in preparation. Bridge reads the environment's `pyvenv.cfg` and hashes the interpreter in its `home`. The guardian runs that interpreter directly with the child-only `__PYVENV_LAUNCHER__` set to the selected venv path. This is the [Windows Python 3.13 launcher protocol](https://github.com/python/cpython/blob/3.13/PC/venvlauncher.c). It preserves isolated imports without a second resident process. An execution agent needs the same real executable, hash, fixed environment including SystemRoot and absolute venv path in its approved profile. Protect the venv configuration and package tree along with the interpreter.
 
 For Rust select "rust" and RustExample.digest(). RustExample.square(ctx, 9) returns {:ok, 81}. The manifest binds the wrapper, exports, driver, selected executable and Python SDK files to a prepared host. Protect all inputs and dependency trees. Mutable paths require verification on every launch and a trusted writer during execution.

@@ -47,6 +47,18 @@ defmodule Render do
       end
 
     case sample do
+      "both" ->
+        {deployment, %{client: %{route: :local}}} = profile
+
+        with_clients({deployment, :linked}, 1, fn [linked] ->
+          with_clients(profile, 1, fn [independent] ->
+            {:ok, html} = api.render(linked, "# One")
+            {:ok, ^html} = api.render(independent, "# One")
+            true = String.contains?(html, "<h1>One</h1>")
+            IO.puts("#{name} · same VM, both providers checked")
+          end)
+        end)
+
       "basic" ->
         IO.puts("\n#{name} / Basic · 1 guest · 1 call")
 

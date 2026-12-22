@@ -1,6 +1,6 @@
 import Config
 
-if config_env() == :independent do
+if config_env() in [:independent, :both] do
   file = System.fetch_env!("MARKDOWN_CUSTODY")
   settings = JSON.decode!(File.read!(file))
   config :markdown_examples, custody: settings

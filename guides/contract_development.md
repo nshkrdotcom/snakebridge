@@ -49,3 +49,7 @@ elixir.bat @paths measure.exs
 For Full, compile `integration/runtime` in production and run `full.exs` from contracts with its generated `snakebridge_contracts/ebin` plus the runtime project's production ebin directories. See [the Linux equivalent](../scripts/check_full.sh).
 
 For Independent use the [same examples](../examples/README.md#independent-custody) on each target. Record the authenticated execution host, exact deployment, controller loss, original attachment epoch and physical cleanup separately. Keep all private credentials outside the checkout.
+
+## Independent histories
+
+Prepare the contract guest and both Markdown deployments first. Run from examples in the independent environment with a private host configuration in MARKDOWN_CUSTODY. Run `mix run --no-compile ../integration/contracts/independent.exs live` and repeat with `crash` then `recover`. Use separate VMs for these commands. The crash step deliberately halts the controller after observing native and guest renewal. The controller recovers cleanup authority only. Agent qualification also requires a target-approved pair of generated modules and tables under the controller records directory, the matching target executable profiles, and a fresh denied identity for denials.exs. The cut step takes a language and a target-local barrier port. Terminate the agent only after the real effect and restart on the same address before allowing reconciliation. Never reuse a failed namespace for a new test.

@@ -77,3 +77,5 @@ For remote execution, first prepare each target with its native tools and run it
 | `guests` | Object with those same keys, each containing `artifact` (target executable SHA-256) and `exports` (absolute target export path) |
 
 Pin the exact argument lists from [the launch contract](../guides/direct.md#independent-custody). Start the agent on the execution host with the absolute host configuration path. Supply the controller configuration to the same Independent command. The runner prints the selected host and checks returned HTML and cleanup. Never ship the agent's private key to the controller.
+
+Run `elixir examples/run.exs both CONFIG` with a local Independent configuration for a simultaneous VM-bound and Independent deployment. This composition explicitly selects both adapters and uses the same generated function on each. Provision a separate owner-private namespace directory before starting the local route.

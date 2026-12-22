@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/snakebridge.svg" alt="SnakeBridge Logo">
+  <img src="assets/snakebridge.png" alt="SnakeBridge Logo">
 </p>
 
 # SnakeBridge

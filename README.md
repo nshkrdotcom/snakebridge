@@ -1,17 +1,65 @@
+<p align="center">
+  <img src="assets/snakebridge.svg" alt="SnakeBridge Logo">
+</p>
+
 # SnakeBridge
 
-**Under active development.** Use matching source checkouts of SnakeBridge, Snakepit and Sub. These examples target Elixir 1.20 on OTP 29, CPython 3.13 and Rust 1.98.
+[![Hex.pm](https://img.shields.io/hexpm/v/snakebridge.svg)](https://hex.pm/packages/snakebridge)
+[![Docs](https://img.shields.io/badge/docs-hexdocs-blue.svg)](https://hexdocs.pm/snakebridge)
 
-Generate Elixir calls to reviewed Python and Rust exports. Run the [Markdown examples](examples/README.md) on Linux, WSL or native Windows. Start from this directory on Linux or WSL.
+SnakeBridge generates Elixir functions for selected Python and Rust library operations. You choose the exports and prepare a guest for the target machine. Your application calls the generated functions with a context that identifies a running client.
+
+**Development status** — We are testing the architecture against real libraries, concurrent callers and failures on Linux and Windows. The supported surface is deliberately small. The Hex badges refer to earlier releases. Use the source checkouts below for this implementation.
+
+## Run the examples
+
+Keep [Snakepit](https://github.com/nshkrdotcom/snakepit), [Sub](https://github.com/nshkrdotcom/sub) and SnakeBridge in sibling directories named `snakepit`, `sub` and `snakebridge`. Use Elixir 1.20 on OTP 29, Mix and Hex, uv for Python 3.13, Rust 1.98 with Cargo, and a native build toolchain.
+
+From the SnakeBridge root on Linux or WSL, run
 
 ```sh
 ./examples/run_all.sh
 ```
 
-On Windows run `elixir.bat examples/run.exs` in the signed development session described in the examples. Each language has a basic example and a concurrent example with three independent clients. See the [Direct API](guides/direct.md) and [consumer acceptance guide](guides/contract_development.md) for details.
+On native Windows, run `elixir.bat examples/run.exs` in the [signed development session](examples/README.md#prerequisites).
 
-SnakeBridge owns observation, generation, typed adapters, documentation and guest object tables. Snakepit owns execution, the neutral guest protocol and custody adapters. Each linked client uses a separate persistent external guest on the original local VM.
+The Elixir runner prepares locked dependencies, generates both clients and builds the guests. [Python Markdown and Rust pulldown-cmark](examples/README.md) each render one document, then three independently started clients render two documents each. The runner prints the HTML, checks all 14 results and verifies guest cleanup. Run `elixir examples/run.exs python basic` to start with one library.
 
-Use the [source composition guide](guides/composition_and_packaging.md) to choose dependencies. See the [architecture](https://github.com/nshkrdotcom/docs/tree/main/snake-v2-architecture) for the broader design. For local recovery or execution through an authenticated native agent, choose [Independent custody](examples/README.md#independent-custody). The controller retains execution authority in both cases.
+## How a call works
 
-See [LICENSE](LICENSE).
+The [example client](examples/render.exs) uses the generated API like this once it has a ready Python context.
+
+```elixir
+%{status: :completed, error: nil, value: html} =
+  PythonMarkdown.render(ctx, ["# Hello, **Elixir**!"], %{})
+
+# html == "<h1>Hello, <strong>Elixir</strong>!</h1>"
+```
+
+1. **Prepare the library.** The observer inspects trusted inputs. The compiler generates an Elixir module and a table of approved operations. For Rust it also generates typed dispatch code that Cargo links with the crate.
+2. **Start a client.** Bridge checks the deployment and obtains a pinned context from Snakepit. A persistent guest serves repeated calls. The build tools stay out of the call path.
+3. **Invoke an operation.** Bridge handles language-specific values, errors and object lifetimes. Snakepit owns admission, transport and the execution outcome. Sub owns the process and supplies cleanup evidence.
+
+Each client has one serial execution lane. A competing call can return `:busy`. Start separate clients for independent progress. Check the outcome before using a value. A foreign exception can arrive in a completed response. An unknown outcome means an effect may have occurred, so the client never automatically retries it.
+
+## What works today
+
+The [Direct consumer](guides/direct.md) exercises reviewed unary functions, including math, compression, collections, raw bytes and scoped buffers. Its [integration checks](guides/contract_development.md) cover 1, 2 and 8 persistent clients, blocked calls, owner loss, stale handles and shutdown. Full with pooling disabled follows the same execution path.
+
+| Deployment | What changes |
+|---|---|
+| Linked, the default | The guest stays on the original local VM's host. The client depends on that VM for its lifetime. |
+| Local Independent | A private record and renewable custody let a replacement controller reclaim the original process after loss. |
+| Remote Independent | An authenticated native agent runs an approved guest on the target host. The execution authority stays on the controller. |
+
+The same generated API runs across all three. [Independent custody](examples/README.md#independent-custody) has been exercised locally and between Windows and WSL in both directions. Reclaiming a process cannot restore an interrupted result or a previous guest's handles.
+
+## Direction
+
+The goal is to make an integration repeatable across library versions and deployment choices. A reviewed binding plan should drive generated functions, types, documentation, exclusions and deployable artifacts. The next work is to broaden the supported signatures and resource lifetimes, extend execution through Snakepit's managed and distributed profiles, and verify reproducible packaging. Each new profile needs its own failure and performance evidence.
+
+Read the [binding compiler guide](guides/binding_compiler.md), [source composition guide](guides/composition_and_packaging.md) and [shared architecture](https://github.com/nshkrdotcom/docs/tree/main/snake-v2-architecture) for design and contribution details.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

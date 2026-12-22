@@ -1,0 +1,388 @@
+Code.require_file("fixtures/live.exs", __DIR__)
+
+defmodule Measure do
+  alias Snakepit.Core.Value.Bytes
+  @scope Snakepit.Sub.Binding.containment()
+  def log(row), do: IO.puts(JSON.encode!(row))
+
+  def host(label) do
+    :erlang.garbage_collect()
+
+    log(%{
+      stage: label,
+      processes: length(Process.list()),
+      ports: length(Port.list()),
+      memory: :erlang.memory(:total),
+      binaries: :erlang.memory(:binary),
+      apps: Enum.sort(for {a, _, _} <- Application.started_applications(), do: Atom.to_string(a))
+    })
+  end
+
+  def facts({pid, ctx}, lang) do
+    {:monitors, [{:process, session}]} = Process.info(pid, :monitors)
+    {:links, links} = Process.info(session, :links)
+    [port] = Enum.filter(links, &is_port/1)
+    {:os_pid, guardian} = Port.info(port, :os_pid)
+
+    api = if lang == "rust", do: RustExample, else: PyExample
+    %{value: guest} = api.pressure(ctx, [0], %{})
+
+    {pid, session, port, guardian, guest}
+  end
+
+  def info(pid) do
+    for key <- [:message_queue_len, :memory, :reductions, :monitors], into: %{} do
+      {^key, v} = Process.info(pid, key)
+      {key, if(is_list(v), do: length(v), else: v)}
+    end
+  end
+
+  if @scope == :strong do
+    defp windows_values(command) do
+      {result, 0} =
+        System.cmd("powershell.exe", [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "$ErrorActionPreference='Stop'; " <> command
+        ])
+
+      String.split(result) |> Enum.map(&String.to_integer/1)
+    end
+
+    def parent(pid) do
+      [id] =
+        windows_values(
+          "(Get-CimInstance Win32_Process -Filter 'ProcessId=#{pid}').ParentProcessId"
+        )
+
+      id
+    end
+
+    def os(pid) do
+      [threads, bytes, handles] =
+        windows_values(
+          "$p=Get-Process -Id #{pid}; $p.Threads.Count; $p.WorkingSet64; $p.HandleCount"
+        )
+
+      %{threads: threads, working_set: bytes, handles: handles}
+    end
+
+    def cpu(ids) do
+      windows_values(
+        "foreach ($i in @(#{Enum.join(ids, ",")})) { (Get-Process -Id $i).TotalProcessorTime.Ticks }"
+      )
+    end
+  else
+    def parent(pid) do
+      [_, id | _] =
+        File.read!("/proc/#{pid}/stat")
+        |> String.split(") ", parts: 2)
+        |> List.last()
+        |> String.split()
+
+      String.to_integer(id)
+    end
+
+    def os(pid) do
+      fields = File.read!("/proc/#{pid}/status") |> String.split("\n")
+
+      for name <- ["Threads", "VmRSS"],
+          into: %{fds: length(Path.wildcard("/proc/#{pid}/fd/*"))} do
+        line = Enum.find(fields, &String.starts_with?(&1, name <> ":"))
+        {name, line |> String.split() |> Enum.at(1) |> String.to_integer()}
+      end
+    end
+
+    def cpu(ids) do
+      Enum.map(ids, fn pid ->
+        [_, fields] = String.split(File.read!("/proc/#{pid}/stat"), ") ", parts: 2)
+
+        fields
+        |> String.split()
+        |> Enum.slice(11, 2)
+        |> Enum.map(&String.to_integer/1)
+        |> Enum.sum()
+      end)
+    end
+  end
+
+  def port_bytes(port) do
+    for k <- [:input, :output], do: elem(Port.info(port, k), 1)
+  end
+
+  def inventory(lang, n) do
+    boot = MapSet.new(Process.list())
+    {us, clients} = :timer.tc(fn -> for i <- 1..n, do: Live.start(lang, "client-#{i}") end)
+    hosts = Enum.map(clients, &facts(&1, lang))
+    live = MapSet.new(for {pid, sub, _, _, _} <- hosts, p <- [pid, sub], do: p)
+    true = MapSet.difference(MapSet.new(Process.list()), boot) == live
+    ids = Enum.flat_map(hosts, fn {_, _, _, g, c} -> [g, c] end)
+    initial = cpu(ids)
+    log(%{language: lang, count: n, cold_us: us})
+    host("#{lang}-#{n}")
+    before = for {_, _, port, _, _} <- hosts, do: port_bytes(port)
+    true = length(Enum.uniq_by(hosts, &elem(&1, 4))) == n
+    # Fixed observation window, never used to establish readiness.
+    receive do
+    after
+      1000 -> :ok
+    end
+
+    log(%{language: lang, idle_cpu_ticks: Enum.zip_with(cpu(ids), initial, &-/2)})
+
+    for {{pid, session, port, g, c}, bytes} <- Enum.zip(hosts, before) do
+      ^g = parent(c)
+      ^bytes = port_bytes(port)
+      %{timer: nil, active: nil, reading: reading} = :sys.get_state(pid)
+      true = MapSet.size(reading) == 0
+
+      log(%{
+        idle_ms: 1000,
+        port_delta: [0, 0],
+        endpoint: info(pid),
+        session: info(session),
+        guardian: os(g),
+        guest: os(c)
+      })
+    end
+
+    if n == 1, do: trials(lang, hd(clients), hd(hosts))
+
+    if n > 1 do
+      {time, _} =
+        :timer.tc(fn ->
+          tasks =
+            for {_, ctx} <- clients,
+                do: Task.async(fn -> for _ <- 1..100, do: scalar(lang, ctx) end)
+
+          Task.await_many(tasks, 30000)
+        end)
+
+      log(%{language: lang, parallel: n, calls: n * 100, elapsed_us: time})
+    end
+
+    for {pid, _} <- clients do
+      {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
+    end
+
+    host("stopped-#{lang}-#{n}")
+  end
+
+  def scalar("python", ctx), do: %{value: 3.0} = PyExample.sqrt(ctx, [9], %{})
+  def scalar("rust", ctx), do: %{value: 81} = RustExample.square(ctx, [9], %{})
+
+  def trials(lang, {pid, ctx}, {pid, session, port, g, c}) do
+    ids = [System.pid(), g, c]
+    api = if lang == "python", do: PyExample, else: RustExample
+    items = Enum.to_list(128..1//-1)
+    sorted = Enum.reverse(items)
+    list = if lang == "python", do: &PyExample.sort/3, else: &RustExample.order/3
+
+    failure =
+      if lang == "python",
+        do: fn -> PyExample.sqrt(ctx, [-1], %{}) end,
+        else: fn -> RustExample.square(ctx, [1_099_511_627_776], %{}) end
+
+    bytes =
+      for size <- [1024, 65536, 1_048_576] do
+        data = :binary.copy(<<17>>, size)
+        arg = %Bytes{data: data}
+
+        expected =
+          if lang == "python", do: :zlib.compress(data), else: :binary.copy(<<238>>, size)
+
+        op = if lang == "python", do: &PyExample.compress/3, else: &RustExample.invert/3
+
+        {"bytes-#{size}", size, if(size == 1_048_576, do: 10, else: 50),
+         fn -> %{value: %Bytes{data: ^expected}} = op.(ctx, [arg], %{}) end}
+      end
+
+    name = if lang == "python", do: "sqrt", else: "square"
+    expected_scalar = if lang == "python", do: 3.0, else: 81
+
+    ref =
+      File.read!("generated/#{lang}.json")
+      |> JSON.decode!()
+      |> Enum.find(&(&1["name"] == name))
+      |> Map.fetch!("ref")
+
+    worker = fn ->
+      id = fn n -> Base.encode16(:crypto.strong_rand_bytes(n), case: :lower) end
+
+      req = %Snakepit.Core.Request{
+        request_id: id.(16),
+        attempt_id: id.(16),
+        budget_ms: ctx.budget_ms,
+        trace: %Snakepit.Core.Trace{trace_id: id.(16), span_id: id.(8)},
+        operation: %Snakepit.Core.Invocation{ref: ref, input: 9}
+      }
+
+      result = ctx.executor.invoke(ctx.target, req, ctx.executor_options)
+      %{value: ^expected_scalar} = Snakepit.Core.Settlement.resolve(req, {:ok, result})
+    end
+
+    cases = [
+      {"worker", 8, 200, worker},
+      {"runtime", 8, 200,
+       fn -> %{value: ^expected_scalar} = SnakeBridge.Runtime.unary(ctx, ref, [9], %{}, :copy) end},
+      {"scalar", 8, 200, fn -> scalar(lang, ctx) end},
+      {"collection", 1024, 50, fn -> %{value: ^sorted} = list.(ctx, [items], %{}) end},
+      {"error", 0, 50, fn -> %{error: %{code: "foreign_error"}} = failure.() end},
+      {"scope-cycle", 3, 15, fn -> Live.resources(lang, ctx) end} | bytes
+    ]
+
+    for instrumented <- [false, true] do
+      trace =
+        if instrumented do
+          t = :trace.session_create(:measure, self(), [])
+          for p <- [pid, session], do: :trace.process(t, p, true, [:call])
+
+          for mfa <- [
+                {SnakeBridge.Launch, :resolve, 1},
+                {Snakepit.Sub.Binding, :bind, 1},
+                {Snakepit.Core.PG2, :encode, 1},
+                {Snakepit.Core.PG2, :decode, 2},
+                {Snakepit.Sub.Binding, :submit, 4}
+              ],
+              do: :trace.function(t, mfa, true, [:local])
+
+          t
+        end
+
+      for {label, size, count, call} <- cases do
+        for _ <- 1..3, do: call.()
+        flush(%{})
+
+        for trial <- 1..3 do
+          cpu0 = cpu(ids)
+          b = port_bytes(port)
+          {wall, samples} = :timer.tc(fn -> for _ <- 1..count, do: elem(:timer.tc(call), 0) end)
+          deltas = Enum.zip_with(cpu(ids), cpu0, &-/2)
+          times = Enum.sort(samples)
+
+          percentiles =
+            for p <- [50, 95, 99],
+                do: if(count * (100 - p) >= 100, do: Enum.at(times, ceil(count * p / 100) - 1))
+
+          if instrumented do
+            for p <- [pid, session] do
+              marker = :trace.delivered(trace, p)
+
+              receive do
+                {:trace_delivered, ^p, ^marker} -> :ok
+              after
+                5000 -> raise "incomplete trace"
+              end
+            end
+          end
+
+          counts = flush(%{})
+
+          if instrumented do
+            frames = if label == "scope-cycle", do: count * 5, else: count
+            true = counts[:encode] == frames and counts[:decode] == frames
+            true = is_nil(counts[:bind]) and is_nil(counts[:resolve])
+          end
+
+          log(%{
+            language: lang,
+            metric: label,
+            trial: trial,
+            count: count,
+            instrumented: instrumented,
+            wall_us: wall,
+            per_second: round(count * 1_000_000 / wall),
+            useful_input: size * count,
+            cpu_ticks: deltas,
+            percentiles_us: percentiles,
+            port_bytes: Enum.zip_with(port_bytes(port), b, &-/2),
+            counts: counts
+          })
+        end
+      end
+
+      if trace, do: :trace.session_destroy(trace)
+    end
+
+    %{status: :completed} = api.pressure(ctx, [0], %{})
+  end
+
+  def contention(lang) do
+    api = if lang == "python", do: PyExample, else: RustExample
+
+    for trial <- 1..3 do
+      {pid, ctx} = Live.start(lang, "contention")
+      {_, session, _, g, c} = facts({pid, ctx}, lang)
+      ref = Process.monitor(pid)
+      {:ok, l} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
+      {:ok, port} = :inet.port(l)
+
+      guest = os(c)
+      guardian = os(g)
+
+      task =
+        Task.async(fn ->
+          :timer.tc(fn -> api.barrier(%{ctx | budget_ms: 500}, [port], %{}) end)
+        end)
+
+      {:ok, peer} = :gen_tcp.accept(l, 5000)
+      :gen_tcp.close(l)
+      {:ok, "!"} = :gen_tcp.recv(peer, 1, 5000)
+
+      %{table: table} = :sys.get_state(pid)
+
+      log(%{
+        language: lang,
+        active: true,
+        endpoint: info(pid),
+        session: info(session),
+        guest_before: guest,
+        guardian_before: guardian,
+        gate_words: :ets.info(table, :memory),
+        slots: :ets.info(table, :size)
+      })
+
+      samples =
+        for _ <- 1..128 do
+          {us, %{status: :rejected, error: %{code: :busy}}} =
+            :timer.tc(fn -> api.pressure(ctx, [0], %{}) end)
+
+          us
+        end
+        |> Enum.sort()
+
+      {elapsed, %{status: :unknown}} = Task.await(task)
+
+      receive do
+        {:DOWN, ^ref, :process, ^pid, _} -> :ok
+      after
+        10000 -> raise "endpoint still active"
+      end
+
+      {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
+
+      log(%{
+        language: lang,
+        trial: trial,
+        timeout_us: elapsed,
+        busy_count: 128,
+        busy_us: Enum.map([63, 121, 126], &Enum.at(samples, &1))
+      })
+    end
+  end
+
+  defp flush(counts) do
+    receive do
+      {:trace, _, :call, {_, f, _}} -> flush(Map.update(counts, f, 1, &(&1 + 1)))
+    after
+      0 -> counts
+    end
+  end
+end
+
+Measure.host("host")
+{:ok, _} = Application.ensure_all_started(:snakebridge_contracts)
+Measure.host("zero")
+for lang <- ["rust", "python"], n <- [1, 2, 8], do: Measure.inventory(lang, n)
+for lang <- ["rust", "python"], do: Measure.contention(lang)

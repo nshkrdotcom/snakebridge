@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "snakebridge-guest"
+version = "1.0.0"
+description = "SnakeBridge Python semantics"
+requires-python = ">=3.10"
+dependencies = ["snakepit-guest==1.0.0"]
+license = "MIT"
+
+[tool.setuptools.packages.find]
+where = ["src"]

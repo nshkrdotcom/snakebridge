@@ -1,0 +1,17 @@
+[package]
+name = "snakebridge-guest"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+getrandom = "0.4"
+snakepit-wire = {path = "../../../../snakepit/native/crates/wire"}
+serde_json.workspace = true
+
+[features]
+default = ["linked"]
+linked = []

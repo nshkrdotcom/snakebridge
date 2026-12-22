@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/observer", "crates/guest"]
+exclude = ["vendor"]
+
+[workspace.package]
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+syn = { version = "2", features = ["full"] }
+serde_json = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

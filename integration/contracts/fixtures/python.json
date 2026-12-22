@@ -1,0 +1,13 @@
+{"schema":"snakebridge.observation/2","root":"reference_guest","symbols":[
+  {"identity":["reference_guest","describe"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Distinguish an omitted argument from explicit None."},
+  {"identity":["reference_guest","echo"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Return the value unchanged."},
+  {"identity":["reference_guest","Counter"],"kind":"construct","provenance":{"source":"fixture"},"signatures":"unknown"},
+  {"identity":["reference_guest","Counter","add"],"kind":"method","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Add to this counter."},
+  {"identity":["reference_guest","crash"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown"},
+  {"identity":["reference_guest","descendant"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown"},
+  {"identity":["reference_guest","park"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Wait on a test barrier."},
+  {"identity":["reference_guest","encode_int"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Serialize a protobuf Int64Value."},
+  {"identity":["reference_guest","record"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Append a test token."},
+  {"identity":["reference_guest","channel"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown","doc":"Identify the serving request reader."},
+  {"identity":["reference_guest","identity"],"kind":"call","provenance":{"source":"fixture"},"signatures":"unknown"}
+]}

@@ -1,0 +1,11 @@
+[package]
+name = "reviewed-guest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+snakepit-guest = {path = "../../../../snakepit/native/crates/guest"}
+snakebridge-guest = {path = "../../../native/crates/guest"}
+numbers = {path = "../fixtures/numbers"}
+hex_facade = {path = "../fixtures/hex_facade"}

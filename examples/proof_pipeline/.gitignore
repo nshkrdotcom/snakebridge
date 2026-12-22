@@ -1,9 +1,0 @@
-# Standard Elixir ignores
-/_build/
-/deps/
-*.ez
-*.beam
-/cover/
-/doc/
-.fetch
-erl_crash.dump

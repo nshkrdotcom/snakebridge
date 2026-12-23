@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Compiler.Rust do
   @moduledoc "Static copied-value exports. Input paths are selected by the trusted build."
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Artifact, Identity, Observation, OperationIR}
+  alias SnakeBridge.Compiler.{Identity, Observation, OperationIR}
   @variants %{"String" => "Text", "bool" => "Bool", "i64" => "Int"}
   @abi "snakebridge.rust/1"
 
@@ -52,18 +52,16 @@ defmodule SnakeBridge.Compiler.Rust do
     rows = rows |> Enum.sort_by(& &1.name) |> Enum.map(fn projection ->
       projection.ir.lowering
       |> Map.merge(OperationIR.identity(projection.ir))
-      |> Map.merge(Map.take(projection, [:name, :doc]))
+      |> Map.merge(Map.take(projection, [:name, :doc, :arity]))
     end)
     id = Identity.digest({"snakebridge.rust.generation/3", @abi, module, rows, evidence_id})
     interfaces = rows |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id}) |> Enum.uniq() |> Enum.sort()
-    exports = Compiler.exports(Enum.map(rows, &Map.put(&1, :arity, length(&1.args) + 1)))
-    source = "defmodule #{module} do\n  @moduledoc \"Generated Rust exports. Pass a SnakeBridge context as the first argument.\"\n" <>
+    header = "  @moduledoc \"Generated Rust exports. Pass a SnakeBridge context as the first argument.\"\n" <>
       authority <>
       "  def __snakebridge_bindings__, do: #{inspect(index, limit: :infinity)}\n" <>
       "  def __snakebridge_interfaces__, do: #{inspect(interfaces, limit: :infinity)}\n" <>
-      "  def __snakebridge_generation__, do: #{inspect(id)}\n" <>
-      Enum.map_join(rows, "", &wrapper/1) <> "end\n"
-    artifact = %Artifact{module: module, path: Compiler.output_path(module), source: source, exports: exports}
+      "  def __snakebridge_generation__, do: #{inspect(id)}\n"
+    artifact = Compiler.artifact(module, rows, header, &wrapper/1)
     guest = """
     pub const ABI: &str = "#{@abi}";
     use snakebridge_guest::{Value, DispatchOutcome};

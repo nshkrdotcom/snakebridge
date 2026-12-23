@@ -13,6 +13,8 @@ defmodule SnakeBridge.Direct do
     with true <-
            Keyword.keyword?(opts) and
              Enum.sort(Keyword.keys(opts)) in [
+               [:channel, :custody, :profile],
+               [:channel, :custody, :id, :profile],
                [:custody, :profile],
                [:custody, :id, :profile]
              ],
@@ -23,7 +25,7 @@ defmodule SnakeBridge.Direct do
          %{provider: provider} when is_atom(provider) and not is_nil(provider) <- opts[:custody],
          id when is_binary(id) and byte_size(id) in 1..128 <- opts[:id],
          true <- String.valid?(id),
-         {:ok, entries, exe, env, argv, deployment} <- resolve(opts[:profile], opts[:custody]) do
+         {:ok, entries, exe, env, argv, deployment} <- resolve(opts[:profile]) do
       digest = opts[:profile].digest
 
       defs =
@@ -40,6 +42,7 @@ defmodule SnakeBridge.Direct do
         Snakepit.Direct.start_link(
           %{
             id: opts[:id],
+            channel: Keyword.get(opts, :channel, :stdio),
             exe: exe,
             env: env,
             argv: argv,
@@ -55,12 +58,10 @@ defmodule SnakeBridge.Direct do
     end
   end
 
-  defp resolve(profile, %{client: %{route: route}}) when is_map(route),
-    do: SnakeBridge.Launch.remote(profile)
+  defp resolve(%{agent_exports: _} = profile), do: SnakeBridge.Launch.remote(profile)
+  defp resolve(profile), do: SnakeBridge.Launch.resolve(profile)
 
-  defp resolve(profile, _), do: SnakeBridge.Launch.resolve(profile)
-
-  defdelegate member(pid), to: Snakepit.Worker.Stdio
+  defdelegate member(pid), to: Snakepit.Direct
   defdelegate reclaim(custody), to: Snakepit.Direct
   defdelegate await_ready(pid, timeout), to: Snakepit.Direct
 

@@ -2,7 +2,12 @@ defmodule Render do
   @compile {:no_warn_undefined, MarkdownCustody}
   alias SnakeBridge.Direct
 
-  def main(args) do
+  def main(["local" | args]),
+    do: main(args, {:local, MarkdownPaths.binary("release/snakepit-local")})
+
+  def main(["stdio" | args]), do: main(args, :stdio)
+
+  defp main(args, channel) do
     settings = Application.get_env(:markdown_examples, :custody)
 
     case settings do
@@ -11,10 +16,12 @@ defmodule Render do
       %{"route" => "agent", "host" => host} -> IO.puts("Direct · Independent on #{host}")
     end
 
-    Enum.each(Enum.chunk_every(args, 2), fn [lang, sample] -> run(lang, sample, settings) end)
+    Enum.each(Enum.chunk_every(args, 2), fn [lang, sample] ->
+      run(lang, sample, settings, channel)
+    end)
   end
 
-  defp run(lang, sample, settings) do
+  defp run(lang, sample, settings, channel) do
     {name, api} =
       case lang do
         "python" ->
@@ -41,11 +48,13 @@ defmodule Render do
           if settings, do: MarkdownCustody.resolve(settings, local), else: {local, :linked}
       end
 
+    profile = Tuple.append(profile, channel)
+
     case sample do
       "both" ->
-        {deployment, %{client: %{route: :local}}} = profile
+        {deployment, %{client: %{route: :local}}, ^channel} = profile
 
-        with_clients({deployment, :linked}, 1, fn [linked] ->
+        with_clients({deployment, :linked, channel}, 1, fn [linked] ->
           with_clients(profile, 1, fn [independent] ->
             {:ok, html} = api.render(linked, "# One")
             {:ok, ^html} = api.render(independent, "# One")
@@ -127,7 +136,7 @@ defmodule Render do
   defp with_clients(_, 0, run, contexts), do: run.(contexts)
 
   defp with_clients(profile, count, run, contexts) do
-    {deployment, custody} = profile
+    {deployment, custody, channel} = profile
     id = "#{deployment.language}-#{count}"
     linked = custody == :linked
 
@@ -136,7 +145,7 @@ defmodule Render do
         do: [custody: %{provider: Snakepit.Sub.Binding}],
         else: [custody: %{custody | record: Path.join(custody.record, id <> ".json")}]
 
-    {:ok, pid} = Direct.start_link([id: id, profile: deployment] ++ opts)
+    {:ok, pid} = Direct.start_link([id: id, profile: deployment, channel: channel] ++ opts)
 
     try do
       :ok = Direct.await_ready(pid, 10_000)

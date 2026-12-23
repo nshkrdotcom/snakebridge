@@ -108,20 +108,16 @@ defmodule SnakeBridge.Compiler do
     generation = generation_id(plan)
     files = bindings |> Enum.group_by(& &1.module) |> Enum.sort_by(&elem(&1, 0))
     {:ok, Enum.map(files, fn {module, selected} ->
-      exports = exports(selected)
       pairs = interfaces(%{plan | bindings: selected})
       index = OperationIR.binding_index(selected)
       authority = authority_source(selected)
-      definitions = Enum.map_join(selected, "\n", &definition/1)
-      source = "defmodule #{module} do\n  @moduledoc \"Generated Python exports. Pass an explicit context first.\"\n" <>
-        "  def __snakebridge_exports__, do: #{inspect(exports, limit: :infinity)}\n" <>
+      header = "  @moduledoc \"Generated Python exports. Pass an explicit context first.\"\n" <>
         authority <>
         "  def __snakebridge_bindings__, do: #{inspect(index, limit: :infinity)}\n" <>
         "  def __snakebridge_interfaces__, do: #{inspect(pairs, limit: :infinity)}\n" <>
         "  def __snakebridge_abi__, do: 2\n" <>
-        "  def __snakebridge_generation__, do: #{inspect(generation)}\n\n" <>
-        definitions <> "end\n"
-      %Artifact{module: module, path: output_path(module), source: source, exports: exports}
+        "  def __snakebridge_generation__, do: #{inspect(generation)}\n"
+      artifact(module, selected, header, &definition/1)
     end)}
   end
   def emit(_), do: {:error, :invalid_plan}
@@ -195,8 +191,10 @@ defmodule SnakeBridge.Compiler do
     do: {:error, :requires_activity_adapter}
   defp available_shape(_), do: :ok
 
-  def module?(value), do: is_binary(value) and byte_size(value) <= 512 and length(String.split(value, ".")) <= 32 and Regex.match?(~r/\A[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*\z/, value)
-  def name?(value), do: is_binary(value) and byte_size(value) <= 128 and value not in @reserved and Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, value)
+  def module?(value), do: is_binary(value) and byte_size("Elixir." <> value) <= 255 and length(String.split(value, ".")) <= 32 and
+    not Enum.any?(String.split(value, "."), &Regex.match?(~r/\A(con|prn|aux|nul|com[1-9]|lpt[1-9])\z/i, &1)) and Regex.match?(~r/\A[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*\z/, value)
+  def name?(value), do: is_binary(value) and value not in @reserved and
+    Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, value) and byte_size(outcome_name(value)) <= 128
 
   def outcome_name(name) do
     stem = String.trim_trailing(String.trim_trailing(name, "!"), "?")
@@ -208,26 +206,31 @@ defmodule SnakeBridge.Compiler do
   end
 
   def validate_selection(rows) do
+    signatures = for row <- rows, {name,arity} <- exports([row]), do: {row[:module],name,arity}
     pairs = Enum.map(rows, &reference(OperationIR.identity(&1.ir)))
-    names = exports(rows)
     cond do
-      Enum.uniq(names) != names -> {:error, {:duplicate_export, names}}
+      Enum.any?(rows, &(not name?(&1.name) or &1.arity not in 1..255)) -> {:error,:invalid_signature}
+      Enum.uniq(signatures) != signatures -> {:error, {:duplicate_export, signatures}}
       Enum.uniq(pairs) != pairs -> {:error, :ambiguous_dispatch_pair}
       true -> :ok
     end
   end
 
   defp no_collisions(bindings) do
-    pairs = Enum.map(bindings, &Map.take(OperationIR.identity(&1.ir), [:operation_id, :interface_id]))
-    exports = for b <- bindings, {name, arity} <- exports([b]), do: {b.module, name, arity}
     modules = bindings |> Enum.map(& &1.module) |> Enum.uniq()
-    paths = Enum.map(modules, &output_path/1)
-    cond do
-      length(Enum.uniq(exports)) != length(exports) -> {:error, {:duplicate_export, exports}}
-      length(pairs) != length(Enum.uniq(pairs)) -> {:error, :ambiguous_dispatch_pair}
-      length(Enum.uniq(paths)) != length(paths) -> {:error, {:output_path_collision, modules}}
-      true -> :ok
-    end
+    paths = Enum.map(modules, &String.downcase(output_path(&1)))
+    if length(Enum.uniq(paths)) != length(paths),
+      do: {:error, {:output_path_collision, modules}},
+      else: validate_selection(bindings)
+  end
+
+  @doc false
+  def artifact(module, rows, header, renderer) do
+    signatures = exports(rows)
+    source = "defmodule #{module} do\n" <>
+      "  def __snakebridge_exports__, do: #{inspect(signatures, limit: :infinity)}\n" <>
+      header <> "\n" <> Enum.map_join(rows, "\n", renderer) <> "end\n"
+    %Artifact{module: module, path: output_path(module), source: source, exports: signatures}
   end
 
   def output_path(module) do

@@ -14,7 +14,7 @@ rows = [
 ]
 
 evidence = SnakeBridge.Observer.Linked.python(Path.expand(ContractPaths.python()), rows)
-{source, exports} = SnakeBridge.Compiler.Linked.compile("PyExample", "python", rows, evidence)
+{source, exports} = SnakeBridge.Compiler.Static.python("PyExample", rows, evidence)
 
 SnakeBridge.Observer.Linked.publish("generated/lib/python.ex", source)
 SnakeBridge.Observer.Linked.publish("generated/python.json", exports)
@@ -34,7 +34,7 @@ hex =
   ])
 
 {rust, table, main} =
-  SnakeBridge.Compiler.Linked.rust("RustExample", Map.merge(numbers, hex), %{
+  SnakeBridge.Compiler.Static.rust("RustExample", Map.merge(numbers, hex), %{
     "numbers::retain" => :retain,
     "numbers::size" => :borrow
   })

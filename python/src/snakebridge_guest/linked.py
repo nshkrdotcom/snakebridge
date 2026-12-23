@@ -3,32 +3,54 @@
 import hashlib
 import importlib
 import json
+import math
 import sys
 import secrets
 from pathlib import Path
 from snakepit_guest.driver import serve
 
 
-def load(v):
-    t = v["type"]
-    if t == "integer":
-        return int(v["value"])
-    if t == "list":
-        return [load(x) for x in v["value"]]
-    if t in ("string", "float", "bytes", "boolean"):
-        return v["value"]
-    raise ValueError("unsupported input")
+def check(kind, value):
+    if kind == "list":
+        if type(value) is not list:
+            raise ValueError("list")
+        for item in value:
+            check("i64", item)
+    elif kind == "i64":
+        if type(value) is not int or not -(2**63) <= value < 2**63:
+            raise ValueError("integer range")
+    elif kind == "float":
+        if type(value) is not float or not math.isfinite(value):
+            raise ValueError("finite float required")
+    elif type(value) is not {"boolean": bool, "bytes": bytes, "string": str}[kind]:
+        raise ValueError("wrong value type")
+    return value
 
 
-def dump(v):
-    if type(v) is list:
-        return dict(type="list", value=[dump(x) for x in v])
-    if type(v) is int:
+def load(v, kind=None):
+    tag = v["type"]
+    if set(v) != {"type", "value"}:
+        raise ValueError("invalid value")
+    actual = "i64" if tag == "integer" else tag
+    if kind is not None and actual != kind:
+        raise ValueError("unexpected argument")
+    value = v["value"]
+    if tag == "integer":
+        if type(value) is not str or len(value) > 20 or str(int(value)) != value:
+            raise ValueError("invalid integer")
+        value = int(value)
+    elif tag == "list":
+        value = [load(x, "i64") for x in value]
+    return check(actual, value)
+
+
+def dump(v, kind):
+    check(kind, v)
+    if kind == "list":
+        return dict(type="list", value=[dump(x, "i64") for x in v])
+    if kind == "i64":
         return dict(type="integer", value=str(v))
-    return dict(
-        type={str: "string", float: "float", bytes: "bytes", bool: "boolean"}[type(v)],
-        value=v,
-    )
+    return dict(type=kind, value=v)
 
 
 class Handler:
@@ -40,6 +62,8 @@ class Handler:
         self.scope = None
         self.objects = {}
         for row in json.loads(data):
+            if self.exports and row["name"] <= next(reversed(self.exports)):
+                raise ValueError("exports must be strictly ordered")
             module = importlib.import_module(row["library"])
             source = getattr(module, "__file__", None) or sys.executable
             if (
@@ -69,9 +93,11 @@ class Handler:
         if row["input"] == "handle":
             if scope is None or scope != self.scope:
                 raise ValueError("invalid scope")
+            if set(payload) != {"type", "value"} or payload["type"] != "handle":
+                raise ValueError("handle required")
             arg = self.buffer(payload["value"])
         else:
-            arg = load(payload)
+            arg = load(payload, row["input"])
         if row["output"] == "handle" and (
             scope is None or self.scope != scope or len(self.objects) >= 32
         ):
@@ -86,7 +112,11 @@ class Handler:
             if self.scope is None or scope != self.scope:
                 raise ValueError("invalid scope")
             if arg["name"] == "release":
-                handle = arg["payload"]["value"][0]["value"]
+                match arg["payload"]:
+                    case {"type": "list", "value": [{"type": "handle", "value": handle} as item]} as payload if len(item) == len(payload) == 2:
+                        pass
+                    case _:
+                        raise ValueError("release requires one handle")
                 self.buffer(handle)
                 key = handle["id"]
                 return dict(type="null"), None, ("release", key)
@@ -126,7 +156,7 @@ class Handler:
             if h["id"] in self.objects:
                 raise ValueError("duplicate")
             return dict(type="handle", value=h), None, ("put", (h, result))
-        return dump(result), None, None
+        return dump(result, row["output"]), None, None
 
     def commit(self, staged):
         if staged[2] is None:
@@ -145,8 +175,8 @@ class Handler:
             self.close_all()
 
     def abort(self, staged):
-        if staged[2] and staged[2][0] == "put":
-            del staged[2][1][1][:]
+        # Only commit publishes references. The caller owns the staged tuple.
+        del staged
 
     def close_all(self):
         self.objects.clear()

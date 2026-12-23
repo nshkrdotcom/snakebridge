@@ -14,6 +14,11 @@ defmodule Examples do
 
   def main(["check"]), do: preflight(@languages, true)
   def main([]), do: run(@languages, @samples)
+  def main(["local"]), do: run(@languages, @samples, nil, :local)
+
+  def main(["local", "independent", config]),
+    do: run(@languages, @samples, Path.expand(config), :local)
+
   def main(["both", config]), do: run(@languages, ["both"], Path.expand(config))
   def main(["independent", config]), do: run(@languages, @samples, Path.expand(config))
 
@@ -23,7 +28,7 @@ defmodule Examples do
   def main(_),
     do:
       fail(
-        "Usage: elixir examples/run.exs [check | python|rust basic|concurrent | independent CONFIG | both CONFIG]"
+        "Usage: elixir examples/run.exs [check | local [independent CONFIG] | python|rust basic|concurrent | independent CONFIG | both CONFIG]"
       )
 
   defp preflight(languages, versions) do
@@ -51,7 +56,7 @@ defmodule Examples do
     IO.puts("Preflight passed · #{Enum.map_join(languages, " + ", &String.capitalize/1)}")
   end
 
-  defp run(languages, samples, config \\ nil) do
+  defp run(languages, samples, config \\ nil, channel \\ :stdio) do
     IO.puts("SnakeBridge · Markdown from Elixir")
     preflight(languages, false)
     IO.puts("Preparing locked dependencies and generated clients…")
@@ -76,7 +81,14 @@ defmodule Examples do
     command("mix", ~w(run --no-start prepare.exs) ++ languages)
     cases = for lang <- languages, sample <- samples, do: [lang, sample]
 
-    command("mix", ~w(run render.exs) ++ List.flatten(cases),
+    if channel == :local do
+      command(
+        "cargo",
+        ~w(build --locked --release --manifest-path ../../snakepit/native/Cargo.toml -p snakepit-local)
+      )
+    end
+
+    command("mix", ~w(run render.exs) ++ [Atom.to_string(channel)] ++ List.flatten(cases),
       stream: true,
       env:
         cond do

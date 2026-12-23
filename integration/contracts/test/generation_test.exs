@@ -42,23 +42,25 @@ defmodule Reference.GenerationTest do
   end
 
   test "B1 order-independent sources and no partial publication on collision", %{tmp_dir: dir} do
-    alias SnakeBridge.Compiler.Linked
+    alias SnakeBridge.Compiler.Static
     rows=[~w(sqrt math sqrt i64 float),~w(factorial math factorial i64 i64)]
     evidence=Map.new(rows,&{hd(&1),String.duplicate("a",64)})
-    {source,exports}=Linked.compile("Reviewed","python",rows,evidence)
-    assert {^source,^exports}=Linked.compile("Reviewed","python",Enum.reverse(rows),evidence)
-    {other,table}=Linked.compile("Reviewed","python",rows,%{evidence|"sqrt"=>String.duplicate("b",64)})
+    {source,exports}=Static.python("Reviewed",rows,evidence)
+    assert {^source,^exports}=Static.python("Reviewed",Enum.reverse(rows),evidence)
+    {other,table}=Static.python("Reviewed",rows,%{evidence|"sqrt"=>String.duplicate("b",64)})
     refute other==source
     assert Enum.map(JSON.decode!(table),& &1["ref"])==Enum.map(JSON.decode!(exports),& &1["ref"])
-    assert_raise MatchError,fn -> Linked.compile("Reviewed","python",rows++rows,evidence) end
-    assert_raise MatchError,fn -> Linked.compile("Reviewed","python",[~w(sqrt math sqrt ptr float)],evidence) end
-    assert_raise MatchError, ~r/ambiguous_dispatch_pair/, fn ->
-      Linked.compile("Reviewed", "python", [hd(rows), ~w(alias_sqrt math sqrt i64 float)],
+    assert {:error, {:duplicate_export, _}} = Static.python("Reviewed", rows ++ rows, evidence)
+    assert {:error, {:unsupported_type, "sqrt"}} = Static.python("Reviewed", [~w(sqrt math sqrt ptr float)], evidence)
+    assert {:error, :ambiguous_dispatch_pair} =
+      Static.python("Reviewed", [hd(rows), ~w(alias_sqrt math sqrt i64 float)],
         Map.put(evidence, "alias_sqrt", evidence["sqrt"]))
-    end
+    assert {:error, {:duplicate_export, _}} =
+      Static.python("Reviewed", [hd(rows), ~w(sqrt_outcome math factorial i64 i64)],
+        Map.put(evidence, "sqrt_outcome", evidence["sqrt"]))
     function = %{"args" => ["i64"], "hidden" => false, "deprecated" => false, "source_sha256" => evidence["sqrt"]}
     [plain, fallible] = for output <- ["i64", "Result<i64,String>"] do
-      {_, data, _} = Linked.rust("Reviewed", %{"lib::test" => Map.put(function, "result", output)}, %{})
+      {_, data, _} = Static.rust("Reviewed", %{"lib::test" => Map.put(function, "result", output)}, %{})
       hd(JSON.decode!(data))
     end
     refute plain["binding_id"] == fallible["binding_id"]

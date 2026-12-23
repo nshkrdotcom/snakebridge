@@ -179,7 +179,7 @@ defmodule SnakeBridge.Runtime do
       captured = capture(fn -> context.executor.invoke(context.target, request, opts) end)
       Snakepit.Core.Settlement.resolve(request, captured)
     else
-      {:error, error} -> Outcome.rejected(request, error)
+      {:error, error} -> reject(request, error)
     end
   end
 
@@ -203,7 +203,7 @@ defmodule SnakeBridge.Runtime do
 
       Snakepit.Core.Settlement.resolve(request, captured)
     else
-      {:error, error} -> Outcome.rejected(request, error)
+      {:error, error} -> reject(request, error)
     end
   end
 
@@ -296,7 +296,15 @@ defmodule SnakeBridge.Runtime do
 
   defp rejection(context, error, namespace) do
     operation = %Operation{namespace: namespace, name: "invalid", payload: nil}
-    Outcome.rejected(request(context, operation), error)
+    reject(request(context, operation), error)
+  end
+
+  # Never echo an invalid trace into a portable rejection. Request and
+  # attempt identifiers remain those of this undispatched operation.
+  defp reject(request, error) do
+    if Trace.validate(request.trace) == :ok,
+      do: Outcome.rejected(request, error),
+      else: Outcome.rejected(%{request | trace: trace(nil)}, error)
   end
 
   defp request(context, operation) do

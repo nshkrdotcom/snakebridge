@@ -35,7 +35,11 @@ impl CopyValue for i64 {
         if v["type"] != "integer" {
             return Err("type");
         }
-        v["value"].as_str().ok_or("int")?.parse().map_err(|_| "int")
+        let s = v["value"].as_str().ok_or("int")?;
+        s.parse::<i64>()
+            .ok()
+            .filter(|i| i.to_string() == s)
+            .ok_or("int")
     }
     fn write(self) -> Output {
         Ok((json!({"type":"integer","value":self.to_string()}), vec![]))
@@ -54,10 +58,7 @@ impl CopyValue for String {
 }
 impl CopyValue for Vec<u8> {
     fn read(v: &Value, b: &[u8]) -> Result<Self> {
-        if v["type"] != "bytes" || v["value"]["length"] != b.len() {
-            return Err("bytes");
-        }
-        Ok(b.to_vec())
+        Ok(snakepit_wire::unary_bytes(v, b)?.to_vec())
     }
     fn write(self) -> Output {
         Ok((
@@ -108,13 +109,16 @@ pub struct Table {
     staged: Option<Pending>,
 }
 impl Table {
-    pub fn new(exports: &'static [Export]) -> Self {
-        Self {
+    pub fn new(exports: &'static [Export]) -> Result<Self> {
+        if exports.is_empty() || !exports.windows(2).all(|w| w[0].name < w[1].name) {
+            return Err("exports must be strictly ordered");
+        }
+        Ok(Self {
             exports,
             scope: None,
             objects: BTreeMap::new(),
             staged: None,
-        }
+        })
     }
     fn buffer(&self, handle: &Value) -> Result<(&str, &[u8])> {
         let id = handle["id"].as_str().ok_or("handle")?;
@@ -144,7 +148,17 @@ impl Table {
         }
         self.staged = Some(match op["name"].as_str() {
             Some("release") => {
-                let (id, _) = self.buffer(&payload["value"][0]["value"])?;
+                let [item] = payload["value"].as_array().ok_or("release")?.as_slice() else {
+                    return Err("release");
+                };
+                if payload["type"] != "list"
+                    || payload.as_object().map(|o| o.len()) != Some(2)
+                    || item["type"] != "handle"
+                    || item.as_object().map(|o| o.len()) != Some(2)
+                {
+                    return Err("release");
+                }
+                let (id, _) = self.buffer(&item["value"])?;
                 Pending::Remove(id.to_owned())
             }
             Some("close_scope") => Pending::Close,
@@ -178,6 +192,11 @@ impl Handler for Table {
             return Err("scope");
         }
         if e.borrow {
+            if op["payload"]["type"] != "handle"
+                || op["payload"].as_object().map(|o| o.len()) != Some(2)
+            {
+                return Err("handle");
+            }
             let (_, data) = self.buffer(&op["payload"]["value"])?;
             return (e.call)(
                 &json!({"type":"bytes","value":{"offset":0,"length":data.len()}}),

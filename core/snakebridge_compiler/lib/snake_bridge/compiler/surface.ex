@@ -72,6 +72,7 @@ defmodule SnakeBridge.Compiler.Surface do
       limit = if mode == :preferred, do: 64, else: 1024
       selected_routes = MapSet.new(selected, & &1.route)
       public = for row <- rows, MapSet.member?(selected_routes, row.route), do: PublicAPI.describe(mod, row)
+      projections = for row <- rows, MapSet.member?(selected_routes, row.route), do: row.projection
       blockers = cond do
         lib[:public_api] != nil and lib.public_api != public -> ["public_api_drift"]
         selected == [] -> ["empty_selection"]
@@ -80,6 +81,7 @@ defmodule SnakeBridge.Compiler.Surface do
         length(Enum.uniq_by(selected, &{&1.operation.operation_id, &1.operation.interface_id})) != length(selected) ->
           ["ambiguous_dispatch_pair"]
         length(Enum.uniq_by(selected, & &1.name)) != length(selected) -> ["name_collision"]
+        Compiler.validate_selection(projections) != :ok -> ["invalid_export_surface"]
         true -> []
       end
       evidence = Map.new(obs, fn
@@ -91,7 +93,6 @@ defmodule SnakeBridge.Compiler.Surface do
         resolution: Map.get(obs, "resolution", "unverified"),
         evidence_id: digest({evidence, rows}), docs_id: digest(Enum.map(rows, &{&1.route, &1.doc})),
         operations_id: digest(Enum.map(selected, &Map.take(&1.operation, [:operation_id, :interface_id])))}
-      projections = for row <- rows, MapSet.member?(selected_routes, row.route), do: row.projection
       {:ok, %{module: mod, report: report, emission: %{frontend: frontend, rows: projections}}}
     else
       false -> {:error, :invalid_namespace_or_origin}

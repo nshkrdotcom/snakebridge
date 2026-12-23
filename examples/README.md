@@ -79,3 +79,7 @@ For remote execution, first prepare each target with its native tools and run it
 Pin the exact argument lists from [the launch contract](../guides/direct.md#independent-custody). Start the agent on the execution host with the absolute host configuration path. Supply the controller configuration to the same Independent command. The runner prints the selected host and checks returned HTML and cleanup. Never ship the agent's private key to the controller.
 
 Run `elixir examples/run.exs both CONFIG` with a local Independent configuration for a simultaneous VM-bound and Independent deployment. This composition explicitly selects both adapters and uses the same generated function on each. Provision a separate owner-private namespace directory before starting the local route.
+
+### Direct local guest traffic
+
+Use **elixir examples/run.exs local** for all four clients, or **elixir examples/run.exs local independent CONFIG** with a local Independent configuration. The runner builds the optional Pit helper for this target. Both channels use the same reviewed exports and serial request semantics. The local channel closes guest stdin after authentication bootstrap. A channel failure ends that client. Remote agents use stdio.

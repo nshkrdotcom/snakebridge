@@ -1,12 +1,12 @@
 Code.require_file("paths.exs", __DIR__)
 
-alias SnakeBridge.Compiler.Linked, as: Compiler
+alias SnakeBridge.Compiler.Static, as: Compiler
 alias SnakeBridge.Observer.Linked, as: Observer
 
 if "python" in System.argv() do
   rows = [~w(render markdown markdown string string)]
   evidence = Observer.python(Path.expand(MarkdownPaths.python()), rows)
-  {source, exports} = Compiler.compile("PythonMarkdown", "python", rows, evidence)
+  {source, exports} = Compiler.python("PythonMarkdown", rows, evidence)
   Observer.publish("generated/lib/python.ex", source)
   Observer.publish("generated/python.json", exports)
 end

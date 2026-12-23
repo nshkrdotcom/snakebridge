@@ -25,13 +25,35 @@ defmodule SnakeBridge.Result do
 
   @type t(value) :: {:ok, value} | {:error, Error.t()}
   @spec project(Outcome.t()) :: t(Snakepit.Core.Value.t())
-  def project(%Outcome{status: :completed, result_validity: :valid, error: nil} = o) do
+  def project(receipt) do
+    case Outcome.validate(receipt) do
+      :ok -> assessed(receipt)
+      _ -> malformed()
+    end
+  rescue
+    KeyError -> malformed()
+    FunctionClauseError -> malformed()
+  end
+
+  defp malformed do
+    {:error,
+     %Error{
+       status: :unknown,
+       kind: :uncertain,
+       code: :invalid_settlement,
+       delivery: :unknown,
+       result_validity: :unchecked,
+       resource_safety: :quarantine
+     }}
+  end
+
+  defp assessed(%Outcome{status: :completed, result_validity: :valid, error: nil} = o) do
     if o.resource_safety == :quarantine and Authority.contains_handle?(o.value),
       do: failure(o, :resource_unavailable),
       else: {:ok, o.value}
   end
 
-  def project(%Outcome{} = o),
+  defp assessed(%Outcome{} = o),
     do: failure(o, if(o.error, do: o.error.code, else: :missing_assessment))
 
   defp failure(o, code) do
@@ -39,8 +61,10 @@ defmodule SnakeBridge.Result do
       cond do
         o.status == :unknown -> :uncertain
         o.status == :rejected -> :rejected
+        code == :missing_assessment -> :missing_assessment
         o.result_validity == :invalid -> :invalid_result
-        code in ["foreign_error", :foreign_error] -> :foreign_error
+        code == :resource_unavailable -> :resource_unavailable
+        o.status == :completed and not is_nil(o.error) -> :foreign_error
         true -> :delivery
       end
 

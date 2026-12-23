@@ -40,7 +40,9 @@ Use --registry DIR --key-sha256 DIGEST on the second target. Verify DIGEST
 against the producer output through a trusted channel. Both hosts install the
 same signed package bytes and compile native binaries for their own OS.
 This gate covers generated clients, pinned Direct, local Independent and both.
-Network and scheduling qualification are separate.
+It also installs optional Pool and Runtime with Independent alone, checks a
+scheduled call and uses the pinned member again after stopping the pool.
+Network qualification runs separately.
 
 ## Live linked source gate
 

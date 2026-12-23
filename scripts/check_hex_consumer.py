@@ -99,7 +99,13 @@ end
     expected = pinned | providers
     verify(host, archives, expected | external)
     shutil.copytree(examples / "generated/lib", host / "lib")
-    shutil.copyfile(examples / "render.ex", host / "lib/render.ex")
+    if "snakepit_pool" in providers:
+        shutil.copyfile(bridge / "scripts/pooled_consumer.ex", host / "lib/pooled_consumer.ex")
+        exercise = "PooledConsumer.verify()"
+    else:
+        shutil.copyfile(examples / "render.ex", host / "lib/render.ex")
+        samples = "python both rust both" if direct | independent == providers else "python basic rust basic"
+        exercise = f"Render.main(~w({samples}))"
     if "sub_ind" in providers:
         shutil.copyfile(examples / "custody.exs", host / "lib/custody.ex")
         shutil.copytree(examples / "config", host / "config")
@@ -118,7 +124,6 @@ end
         target = (releases / pin).read_text()
         shutil.copytree(releases / target, host / "generated/releases" / target)
         shutil.copyfile(releases / pin, host / "generated/releases" / pin)
-    samples = "python both rust both" if len(providers) == 4 else "python basic rust basic"
     apps = " ".join(sorted(expected))
     (host / "lib/detached.ex").write_text(f"""
 defmodule Detached do
@@ -126,7 +131,7 @@ defmodule Detached do
     {{:ok, _}} = Application.ensure_all_started(:markdown_examples)
     modules = Enum.flat_map(~w({apps})a, &Application.spec(&1, :modules))
     true = Enum.uniq(modules) == modules
-    Render.main(~w({samples}))
+    {exercise}
   end
 end
 """)
@@ -139,9 +144,9 @@ end
         raise ValueError(("release mismatch", apps))
     if apps & {"boundary", "grpc", "exqlite", "mint", "mix", "ssl"}:
         raise ValueError(("unexpected application", apps))
-    helpers = {p.name.split("-")[0] for p in libs.glob("*/priv/native/*") if p.is_file()}
+    helpers = [p.name.split("-")[0] for p in libs.glob("*/priv/native/*")]
     wanted = {"subd" if p == "sub" else "subd_ind" for p in providers if p.startswith("sub")}
-    if helpers != wanted:
+    if sorted(helpers) != sorted(wanted):
         raise ValueError(("helper mismatch", helpers, wanted))
     for binary in libs.glob("*/priv/native/*"):
         print(binary.name, digest(binary), flush=True)
@@ -245,8 +250,9 @@ def main():
                 run(root, mix, "hex.repo", "set", "hexpm", "--url", url,
                     "--public-key", public / "public_key")
                 for mode, providers in [("runtime", set()), ("prod", direct),
-                                        ("independent", independent), ("both", direct | independent)]:
-                    os.environ["MIX_ENV"] = mode if providers else "prod"
+                                        ("independent", independent), ("both", direct | independent),
+                                        ("pooled", independent | {"snakepit_pool", "snakepit_runtime"})]:
+                    os.environ["MIX_ENV"] = {"runtime": "prod", "pooled": "independent"}.get(mode, mode)
                     qualify(root / mode, archives, providers, fixture)
             finally:
                 server.shutdown()

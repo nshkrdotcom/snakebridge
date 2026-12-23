@@ -43,7 +43,8 @@ defmodule Render do
           if settings, do: MarkdownCustody.resolve(settings, local), else: {local, :linked}
       end
 
-    profile = Tuple.append(profile, channel)
+    {deployment, custody} = profile
+    profile = {deployment, custody, channel}
 
     case sample do
       "both" ->

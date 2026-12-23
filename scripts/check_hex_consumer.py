@@ -94,6 +94,21 @@ end
         shutil.copytree(examples / "generated/lib", host / "lib")
         verify(host, archives, base)
         run(host, mix, "compile", "--warnings-as-errors")
+        run(host, mix, "run", "--no-compile", "-e", """
+defmodule Injected do
+  def invoke(_, request, _) do
+    send(self(), :invoked)
+    %{Snakepit.Core.Outcome.completed(request, request.operation.input) | result_validity: :valid}
+  end
+end
+target = %Snakepit.Core.Target{authority_id: "fixture", selector: {:worker, "owned"}}
+{:ok, ctx} = SnakeBridge.Context.new(target, executor: Injected)
+for api <- [PythonMarkdown, RustMarkdown] do
+  {:ok, "sample"} = api.render(ctx, "sample")
+  receive do :invoked -> :ok after 0 -> raise "missing execution" end
+  receive do :invoked -> raise "repeated execution" after 0 -> :ok end
+end
+""")
         print("generated runtime passed", sorted(base), flush=True)
         return
     expected = pinned | providers
@@ -105,7 +120,7 @@ end
     else:
         shutil.copyfile(examples / "render.ex", host / "lib/render.ex")
         samples = "python both rust both" if direct | independent == providers else "python basic rust basic"
-        exercise = f"Render.main(~w({samples}))"
+        exercise = f"Render.main(~w({samples}), :stdio)"
     if "sub_ind" in providers:
         shutil.copyfile(examples / "custody.exs", host / "lib/custody.ex")
         shutil.copytree(examples / "config", host / "config")

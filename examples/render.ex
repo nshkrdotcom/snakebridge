@@ -2,12 +2,7 @@ defmodule Render do
   @compile {:no_warn_undefined, MarkdownCustody}
   alias SnakeBridge.Direct
 
-  def main(["local" | args]),
-    do: main(args, {:local, MarkdownPaths.binary("release/snakepit-local")})
-
-  def main(["stdio" | args]), do: main(args, :stdio)
-
-  defp main(args, channel) do
+  def main(args, channel) do
     settings = Application.get_env(:markdown_examples, :custody)
 
     case settings do

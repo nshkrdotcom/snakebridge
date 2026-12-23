@@ -111,6 +111,49 @@ defmodule LinkedTest do
     end
   end
 
+  test "a dead pooled caller cannot free a dispatched member before disposition" do
+    {endpoint, pinned} = Live.start("rust", "lease")
+    done = Process.monitor(endpoint)
+    {:ok, member} = SnakeBridge.Direct.member(endpoint)
+    pool = start_supervised!({Snakepit.Pool, members: [member]})
+    {:ok, target, executor, opts} = Snakepit.Pool.context(pool)
+    {:ok, ctx} = SnakeBridge.context(target, executor: executor, executor_options: opts)
+    assert {:ok, 9} = RustExample.square(ctx, 3)
+    {task, peer} = block(RustExample, ctx)
+    caller = task.pid
+    :ok = :sys.suspend(endpoint)
+    try do
+      assert %{active: 1} = Snakepit.Pool.status(pool)
+      assert %{status: :rejected, error: %{code: :busy}} = RustExample.square_outcome(pinned, 3)
+      :erlang.trace(pool, true, [:receive])
+      Task.shutdown(task, :brutal_kill)
+      assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^caller, _}}, 2000
+      assert %{active: 1} = Snakepit.Pool.status(pool)
+    after
+      :sys.resume(endpoint)
+      :gen_tcp.close(peer)
+    end
+    assert_receive {:DOWN, ^done, :process, ^endpoint, _}, 10_000
+    assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^endpoint, _}}, 2000
+    assert %{active: 0, excluded: 1} = Snakepit.Pool.status(pool)
+  end
+
+  test "a full handle table permits reads and copied results" do
+    {pid, ctx} = Live.start("rust", "capacity")
+    try do
+      {:ok, scope} = SnakeBridge.Runtime.open_scope(ctx, "owner")
+      scoped = %{ctx | scope: scope}
+      retain = fn -> RustExample.retain_outcome(%{scoped | result_policy: :ref}, %Snakepit.Core.Value.Bytes{data: "a"}) end
+      handles = for _ <- 1..32, do: retain.().value
+      assert %{status: :rejected, error: %{code: :handle_capacity}} = retain.()
+      assert {:ok, 1} = RustExample.size(scoped, hd(handles))
+      assert {:ok, 9} = RustExample.square(scoped, 3)
+      assert %{status: :completed} = SnakeBridge.Runtime.close_scope(scoped)
+    after
+      {:ok, _} = SnakeBridge.Direct.stop(pid)
+    end
+  end
+
   defp block(api, ctx) do
     {:ok, l} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
     {:ok, port} = :inet.port(l)

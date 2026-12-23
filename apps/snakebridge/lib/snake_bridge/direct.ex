@@ -34,6 +34,7 @@ defmodule SnakeBridge.Direct do
             ref: e["ref"],
             binding_id: e["binding_id"],
             adapter: SnakeBridge.Linked,
+            result: if(e["output"] == "handle", do: :handle, else: :copy),
             spec: e
           }
         end)

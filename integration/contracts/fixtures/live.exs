@@ -10,9 +10,13 @@ defmodule Live do
 
   def start(lang, id) do
     profile = profile(lang)
-    {:ok, pid} = SnakeBridge.Direct.start_link(custody: %{provider: Snakepit.Sub.Binding}, id: id, profile: profile)
+    ready([custody: %{provider: Snakepit.Sub.Binding}, id: id, profile: profile], 10000)
+  end
+
+  def ready(opts, timeout) do
+    {:ok, pid} = SnakeBridge.Direct.start_link(opts)
     try do
-      :ok = SnakeBridge.Direct.await_ready(pid, 10000)
+      :ok = SnakeBridge.Direct.await_ready(pid, timeout)
       {:ok, ctx} = SnakeBridge.Direct.context(pid)
       {pid, ctx}
     catch

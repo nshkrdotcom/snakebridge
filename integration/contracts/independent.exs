@@ -9,11 +9,34 @@ Code.require_file("fixtures/wire.exs")
 alias SnakeBridge.Direct
 
 defmodule Probe do
-  def start(p, c) do
-    {:ok, pid} = SnakeBridge.Direct.start_link(profile: p, custody: c)
-    :ok = SnakeBridge.Direct.await_ready(pid, 12000)
-    {:ok, ctx} = SnakeBridge.Direct.context(pid)
-    {pid, ctx}
+  def await_renewal(pid) do
+    tag = make_ref()
+
+    observer = fn parent, event, _ ->
+      case event do
+        {:noreply, %{lease: %{seq: seq}}} when seq > 1 -> send(parent, tag)
+        _ -> :ok
+      end
+
+      parent
+    end
+
+    :ok = :sys.install(pid, {observer, self()})
+
+    try do
+      if :sys.get_state(pid).lease.seq == 1 do
+        receive do
+          ^tag -> :ok
+        after
+          10_000 -> raise "lease renewal did not complete"
+        end
+      end
+
+      %{lease: %{seq: seq, pending: false}} = :sys.get_state(pid)
+      seq
+    after
+      :sys.remove(pid, observer)
+    end
   end
 
   def measure(lang, ctx, api) do
@@ -71,7 +94,7 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
     IO.inspect({lang, :termination, proof.termination_reason})
     IO.inspect({lang, :recovered, scope})
   else
-    {cold, {pid, ctx}} = :timer.tc(fn -> Probe.start(profile, c) end)
+    {cold, {pid, ctx}} = :timer.tc(fn -> Live.ready([profile: profile, custody: c], 12000) end)
     %{value: rootpid} = api.pressure_outcome(ctx, 0)
     state = :sys.get_state(pid)
 
@@ -113,17 +136,8 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
 end
 
 if step == "crash" do
-  # Observe a renewal across an actual monotonic lease interval.
-  receive do
-  after
-    4900 -> :ok
-  end
-
   for lang <- ["python", "rust"] do
-    pid = Process.get({:pid, lang})
-    %{lease: %{seq: seq}, ref: %{pending: pending}} = :sys.get_state(pid)
-    true = seq > 1 and not Map.has_key?(pending, :renew)
-    IO.inspect({lang, :renewed, seq})
+    IO.inspect({lang, :renewed, Probe.await_renewal(Process.get({:pid, lang}))})
   end
 
   IO.puts("controller halt")

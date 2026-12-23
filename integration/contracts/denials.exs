@@ -42,6 +42,7 @@ for lang <- ["python", "rust"] do
     exe: nil,
     argv: args,
     ttl: 30000,
+    hard_ms: 120_000,
     store: Snakepit.Managed.Intent,
     digest: digest,
     release: p.digest

@@ -34,6 +34,8 @@ defmodule SnakeBridge.Runtime do
       else: submit(ctx, {:ok, %Invocation{ref: ref, input: arg}})
   end
 
+  def unary(ctx, _, _, _), do: rejection(ctx, Error.new(:invalid_context))
+
   @doc "Generated positional interface. No native route or implementation supplied by the caller."
   def generated(%Context{result_policy: mode} = ctx, ref, input)
       when mode in [:copy, :strict_copy] and is_list(input),

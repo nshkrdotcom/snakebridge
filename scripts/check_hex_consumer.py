@@ -30,31 +30,31 @@ independent = {"snakepit_sub_ind", "sub_ind"}
 external = {"boundary", "telemetry"}
 
 
-def run(cwd, *cmd):
-    subprocess.run(cmd, cwd=cwd, check=True)
+def run(env, cwd, *cmd):
+    subprocess.run(cmd, cwd=cwd, check=True, env=env)
 
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(root, public, cache):
+def build(env, root, public, cache):
     archives = public / "tarballs"
     archives.mkdir(parents=True)
     for path in projects:
         dest = root / path.name
-        files = subprocess.check_output(["git", "ls-files", "-z", "--", "lib", "priv", "build"], cwd=path)
+        files = subprocess.check_output(["git", "ls-files", "-z", "--", "lib", "priv", "build"], cwd=path, env=env)
         for name in filter(None, files.decode().split("\0")):
             (dest / name).parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(path / name, dest / name)
         license_dir = path if (path / "LICENSE").exists() else path.parents[1]
         shutil.copyfile(license_dir / "LICENSE", dest / "LICENSE")
         if path.parent == sub / "apps":
-            run(root, sys.executable, sub / "scripts/source_bundle.py", path.name, dest)
-    run(root, elixir, bridge / "scripts/candidates.exs", root, *projects)
+            run(env, root, sys.executable, sub / "scripts/source_bundle.py", path.name, dest)
+    run(env, root, elixir, bridge / "scripts/candidates.exs", root, *projects)
     for path in projects:
         stage = root / path.name
-        run(stage, mix, "hex.build")
+        run(env, stage, mix, "hex.build")
         archive, = stage.glob("*.tar")
         shutil.move(archive, archives / archive.name)
     for name in ("boundary-0.12.1.tar", "telemetry-1.4.3.tar"):
@@ -62,12 +62,12 @@ def build(root, public, cache):
         if digest(cache / name) not in pinned:
             raise ValueError("external archive does not match the Sub lock")
         shutil.copyfile(cache / name, archives / name)
-    run(root, mix, "hex.registry", "build", "public", "--name", "hexpm", "--private-key", root / "key.pem")
+    run(env, root, mix, "hex.registry", "build", "public", "--name", "hexpm", "--private-key", root / "key.pem")
     return archives
 
 
-def verify(host, archives, expected):
-    run(host, mix, "deps.get")
+def verify(env, host, archives, expected):
+    run(env, host, mix, "deps.get")
     installed = {p.name for p in (host / "deps").iterdir()}
     if installed != expected:
         raise ValueError(("dependency mismatch", installed ^ expected))
@@ -79,7 +79,7 @@ def verify(host, archives, expected):
         print(archive.name, digest(fetched), flush=True)
 
 
-def qualify(host, archives, providers, fixture):
+def qualify(env, host, archives, providers, fixture):
     host.mkdir()
     roots = ["snakebridge_runtime"] if not providers else ["snakebridge"]
     roots.extend(sorted(name for name in providers if name.startswith("snakepit")))
@@ -92,9 +92,9 @@ end
 """)
     if not providers:
         shutil.copytree(examples / "generated/lib", host / "lib")
-        verify(host, archives, base)
-        run(host, mix, "compile", "--warnings-as-errors")
-        run(host, mix, "run", "--no-compile", "-e", """
+        verify(env, host, archives, base)
+        run(env, host, mix, "compile", "--warnings-as-errors")
+        run(env, host, mix, "run", "--no-compile", "-e", """
 defmodule Injected do
   def invoke(_, request, _) do
     send(self(), :invoked)
@@ -112,7 +112,7 @@ end
         print("generated runtime passed", sorted(base), flush=True)
         return
     expected = pinned | providers
-    verify(host, archives, expected | external)
+    verify(env, host, archives, expected | external)
     shutil.copytree(examples / "generated/lib", host / "lib")
     if "snakepit_pool" in providers:
         shutil.copyfile(bridge / "scripts/pooled_consumer.ex", host / "lib/pooled_consumer.ex")
@@ -129,10 +129,10 @@ end
         records = host.parent / (host.name[0] + "-ns")
         namespace = records / secrets.token_hex(16)
         for directory in (records, namespace):
-            run(host, fixture, "private-dir", directory)
+            run(env, host, fixture, "private-dir", directory)
         config = host / "local.json"
         config.write_text(json.dumps(dict(route="local", records=str(records), namespace=str(namespace))))
-        os.environ["MARKDOWN_CUSTODY"] = str(config)
+        env["MARKDOWN_CUSTODY"] = str(config)
     for language in ("python", "rust"):
         releases = examples / "generated/releases"
         pin = language + ".pin"
@@ -150,9 +150,9 @@ defmodule Detached do
   end
 end
 """)
-    run(host, mix, "compile", "--warnings-as-errors")
+    run(env, host, mix, "compile", "--warnings-as-errors")
     release = host / "release"
-    run(host, mix, "release", "--path", release)
+    run(env, host, mix, "release", "--path", release)
     libs = release / "lib"
     apps = {p.name.split("-")[0] for p in libs.iterdir()}
     if {a for a in apps if a.startswith(("sub", "snake"))} != expected:
@@ -166,17 +166,17 @@ end
     for binary in libs.glob("*/priv/native/*"):
         print(binary.name, digest(binary), flush=True)
     launcher = release / "bin" / ("markdown_examples.bat" if windows else "markdown_examples")
-    runtime = {k: v for k, v in os.environ.items() if not k.upper().startswith(
+    runtime = {k: v for k, v in env.items() if not k.upper().startswith(
         ("SUB_", "MIX_", "HEX_", "CARGO_", "RUST", "ELIXIR_", "RELEASE_"))}
     subprocess.run([launcher, "eval", "Detached.verify()"], env=runtime, cwd=host, check=True, timeout=90)
     print(host.name, "passed", sorted(expected), flush=True)
 
 
-def await_retention(root):
+def await_retention(env, root):
     # Cleanup proof covers the guest. A retained Independent guardian still
     # owns its namespace until its terminal retention deadline.
     if windows:
-        run(root, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", """
+        run(env, root, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", """
           $ErrorActionPreference = 'Stop'
           $prefix = (Get-Location).Path + '\\'
           $deadline = [DateTime]::UtcNow.AddSeconds(70)
@@ -235,24 +235,25 @@ def main():
         parser.error("--registry and --key-sha256 must be supplied together")
     fixture = args.fixture.resolve(strict=True)
     cache = Path(os.environ.get("HEX_HOME", Path.home() / ".hex")) / "packages/hexpm"
-    for key in list(os.environ):
+    env = os.environ.copy()
+    for key in list(env):
         if key.startswith(("HEX_", "MIX_")) or key in ("ERL_LIBS", "MARKDOWN_CUSTODY"):
-            del os.environ[key]
+            del env[key]
     with tempfile.TemporaryDirectory(prefix="hex-") as directory:
         root = Path(directory)
         public = root / "public"
-        os.environ.update(HEX_HOME=str(root / "hex"), MIX_ENV="prod",
+        env.update(HEX_HOME=str(root / "hex"), MIX_ENV="prod",
                           NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
-        os.environ.setdefault("CARGO_TARGET_DIR", str(root / "target"))
-        if os.environ.get("SUB_DEV_SIGNING"):
-            os.environ["SUB_DEV_CACHE_ROOT"] = str(Path(os.environ["CARGO_TARGET_DIR"]).parent)
+        env.setdefault("CARGO_TARGET_DIR", str(root / "target"))
+        if env.get("SUB_DEV_SIGNING"):
+            env["SUB_DEV_CACHE_ROOT"] = str(Path(env["CARGO_TARGET_DIR"]).parent)
         if args.registry:
             shutil.copytree(args.registry, public)
             archives = public / "tarballs"
             if digest(public / "public_key") != args.key_sha256:
                 raise ValueError("untrusted registry key")
         else:
-            archives = build(root, public, cache)
+            archives = build(env, root, public, cache)
             (root / "key.pem").unlink()
             if args.export:
                 shutil.copytree(public, args.export)
@@ -262,16 +263,16 @@ def main():
             Thread(target=server.serve_forever, daemon=True).start()
             try:
                 url = f"http://127.0.0.1:{server.server_port}"
-                run(root, mix, "hex.repo", "set", "hexpm", "--url", url,
+                run(env, root, mix, "hex.repo", "set", "hexpm", "--url", url,
                     "--public-key", public / "public_key")
                 for mode, providers in [("runtime", set()), ("prod", direct),
                                         ("independent", independent), ("both", direct | independent),
                                         ("pooled", independent | {"snakepit_pool", "snakepit_runtime"})]:
-                    os.environ["MIX_ENV"] = {"runtime": "prod", "pooled": "independent"}.get(mode, mode)
-                    qualify(root / mode, archives, providers, fixture)
+                    profile = {"runtime": "prod", "pooled": "independent"}.get(mode, mode)
+                    qualify(dict(env, MIX_ENV=profile), root / mode, archives, providers, fixture)
             finally:
                 server.shutdown()
-                await_retention(root)
+                await_retention(env, root)
 
 
 if __name__ == "__main__":

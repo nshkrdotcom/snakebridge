@@ -21,7 +21,7 @@ defmodule SnakeBridge.BuildTest do
       "identity" => ["math", "sqrt"], "kind" => "call",
       "provenance" => %{"source" => "recorded"}, "signatures" => "unknown"
     }]}
-    selected = [%{"module" => "Example.Math", "name" => "sqrt", "identity" => ["math", "sqrt"]}]
+    selected = [%{"module" => "Example.Math", "name" => String.duplicate("x", 119) <> "?", "identity" => ["math", "sqrt"]}]
     File.write!(input, :erlang.term_to_binary(observation))
     File.write!(selection, :erlang.term_to_binary(selected))
     assert {:ok, manifest} = Build.generate(input, selection, destination, namespace: "Example", reserved_modules: [])
@@ -41,6 +41,16 @@ defmodule SnakeBridge.BuildTest do
     [file] = manifest["files"]
     File.write!(Path.join(destination, file["path"]), "defmodule Corrupt do end")
     assert {:error, {:hash_mismatch, _}} = Build.verify(destination)
+  end
+
+  test "one module can publish both forms of every selected operation" do
+    alias SnakeBridge.Compiler
+    assert Compiler.name?(String.duplicate("x", 119) <> "!")
+    refute Compiler.name?(String.duplicate("x", 121))
+    rows = for i <- 1..4096, do: %{name: "call_#{i}", arity: 2}
+    exports = Enum.map(Compiler.exports(rows), &Tuple.to_list/1)
+    assert Compiler.valid_exports?(exports)
+    refute Compiler.valid_exports?([["extra", 2] | exports])
   end
 
   test "a partial directory without a commit manifest cannot be selected" do

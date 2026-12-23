@@ -53,3 +53,7 @@ For Independent use the [same examples](../examples/README.md#independent-custod
 ## Independent histories
 
 Prepare the contract guest and both Markdown deployments first. Run from examples in the independent environment with a private host configuration in MARKDOWN_CUSTODY. Run `mix run --no-compile ../integration/contracts/independent.exs live` and repeat with `crash` then `recover`. Use separate VMs for these commands. The crash step deliberately halts the controller after observing native and guest renewal. The controller recovers cleanup authority only. Agent qualification also requires a target-approved pair of generated modules and tables under the controller records directory, the matching target executable profiles, and a fresh denied identity for denials.exs. The cut step takes a language and a target-local barrier port. Terminate the agent only after the real effect and restart on the same address before allowing reconciliation. Never reuse a failed namespace for a new test.
+
+## Local fault qualification
+
+Build the optional relay from the Bridge root with `cargo build --locked --release --manifest-path ../snakepit/native/Cargo.toml -p snakepit-local`. Use the same signed Cargo target on Windows. From `integration/contracts` run `mix test --include slow --include local --warnings-as-errors` after preparing the contracts. The local cases transfer real payloads and terminate either the relay or guardian during an observed operation.

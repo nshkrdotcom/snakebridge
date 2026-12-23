@@ -115,12 +115,13 @@ defmodule Reference.GenerationTest do
       # Both independently installed releases lower exactly the same input.
       [{mod, _}] = Code.compile_string(hd(shared.elixir).source)
       try do
-        alias Snakepit.Core.{Catalog, Invocation, Request, Trace}
+        alias Snakepit.Core.{Authority, Invocation, Request, Trace}
         {:ok, catalog} = SnakeBridge.Authority.catalog("fixture-#{binding}", "release", [mod])
         req = %Request{operation: %Invocation{ref: contract, input: ["λ"]},
           request_id: "intent", attempt_id: "attempt", budget_ms: 500,
           trace: %Trace{trace_id: "trace", span_id: "span"}}
-        assert {:ok, selected} = Catalog.prepare(catalog, req)
+        assert {:ok, selected} = Authority.prepare(catalog, req, %{})
+        assert selected.definition.result == :copy
         assert selected.definition.binding_id == binding
         assert selected.operation.ref == contract
         assert selected.operation.payload["args"] == ["λ"]

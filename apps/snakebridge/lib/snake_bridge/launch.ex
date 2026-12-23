@@ -3,17 +3,24 @@ defmodule SnakeBridge.Launch do
   @doc "Read a prepared target by its trusted manifest pin. Mutable inputs are reverified on launch."
   def profile!(root, lang, digest) do
     pin = File.read!(Path.join(root, lang <> ".pin"))
-    true = Regex.match?(~r/\A[0-9a-f]{64}\z/, pin)
+
+    unless Regex.match?(~r/\A[0-9a-f]{64}\z/, pin),
+      do: raise(ArgumentError, "invalid release pin")
+
     dir = Path.expand(pin, root)
     data = File.read!(Path.join(dir, "manifest.json"))
-    ^pin = hash(data)
+    unless hash(data) == pin, do: raise(ArgumentError, "manifest digest mismatch")
     manifest = JSON.decode!(data)
-    ^lang = manifest["language"]
-    true = manifest["target"] == to_string(:erlang.system_info(:system_architecture))
-    ^digest = manifest["files"]["exports.json"]
 
-    for {name, expected} <- manifest["files"],
-        do: ^expected = hash(File.read!(Path.join(dir, name)))
+    unless manifest["language"] == lang and
+             manifest["target"] == to_string(:erlang.system_info(:system_architecture)) and
+             manifest["files"]["exports.json"] == digest,
+           do: raise(ArgumentError, "deployment does not match language, target or exports")
+
+    for {name, expected} <- manifest["files"] do
+      unless hash(File.read!(Path.join(dir, name))) == expected,
+        do: raise(ArgumentError, "release file digest mismatch")
+    end
 
     %{
       language: lang,
@@ -26,8 +33,10 @@ defmodule SnakeBridge.Launch do
   end
 
   def artifact!(lang, path) do
-    {:ok, _, _, digest} = local(lang, Path.expand(path))
-    digest
+    case local(lang, Path.expand(path)) do
+      {:ok, _, _, digest} -> digest
+      _ -> raise ArgumentError, "invalid guest executable"
+    end
   end
 
   defp local(lang, exe) do
@@ -42,9 +51,9 @@ defmodule SnakeBridge.Launch do
 
   defp program("rust", exe), do: {:ok, exe, %{}}
 
-  if match?({:win32, _}, :os.type()) do
-    # Pass the same venv identity as the Windows launcher directly to the interpreter.
-    defp program("python", launcher) do
+  defp program("python", launcher) do
+    if match?({:win32, _}, :os.type()) do
+      # Pass the same venv identity as the Windows launcher directly to the interpreter.
       config = Path.expand("../../pyvenv.cfg", launcher)
 
       with {:ok, text} <- File.read(config),
@@ -54,9 +63,9 @@ defmodule SnakeBridge.Launch do
       else
         _ -> {:error, :invalid_environment_spec}
       end
+    else
+      {:ok, launcher, %{}}
     end
-  else
-    defp program("python", exe), do: {:ok, exe, %{}}
   end
 
   defp program(_, _), do: :invalid

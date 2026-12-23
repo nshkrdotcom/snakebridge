@@ -41,6 +41,8 @@ defmodule SnakeBridge.Result do
        status: :unknown,
        kind: :uncertain,
        code: :invalid_settlement,
+       message: "Invalid settlement",
+       details: %{},
        delivery: :unknown,
        result_validity: :unchecked,
        resource_safety: :quarantine

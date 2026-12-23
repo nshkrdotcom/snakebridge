@@ -3,7 +3,8 @@ defmodule SnakeBridge.Observer.Linked do
   def rust(observer, path, library, symbols) do
     {data, 0} = System.cmd(observer, ["--source", path, library | symbols])
     %{"functions" => functions, "failures" => failures} = JSON.decode!(data)
-    true = map_size(failures) == 0 and map_size(functions) == length(symbols)
+    unless failures == %{} and Enum.sort(Map.keys(functions)) == Enum.sort(Enum.map(symbols, &(library <> "::" <> &1))),
+      do: raise(ArgumentError, "Rust observation does not match selected symbols")
     digest = Base.encode16(:crypto.hash(:sha256, File.read!(path)), case: :lower)
     Map.new(functions, fn {k, v} -> {k, Map.put(v, "source_sha256", digest)} end)
   end

@@ -17,14 +17,9 @@ defmodule ContractDoctor do
       _ -> fail("unsupported platform")
     end
 
-    unless System.version() == "1.20.5" and to_string(:erlang.system_info(:otp_release)) == "29" and
+    unless Version.match?(System.version(), "~> 1.20.0") and System.otp_release() == "29" and
              to_string(System.build_info()[:otp_release]) == "29",
-           do: fail("use Elixir 1.20.5 built for OTP 29")
-
-    otp = Path.join([to_string(:code.root_dir()), "releases", "29", "OTP_VERSION"])
-
-    unless File.regular?(otp) and String.trim(File.read!(otp)) == "29.1.2",
-      do: fail("expected OTP 29.1.2")
+           do: fail("use Elixir 1.20 built for OTP 29")
 
     for tool <- ~w(erl elixir mix), do: executable(tool)
     command("mix", ["help", "hex.info"], @consumer, [{"HEX_OFFLINE", "1"}])
@@ -77,7 +72,6 @@ defmodule ContractDoctor do
     for path <- [
           "../snakepit/core/snakepit/mix.exs",
           "../snakepit/extensions/snakepit_sub/mix.exs",
-          "../snakepit/extensions/snakepit_grpc/mix.exs",
           "../sub/apps/sub/mix.exs",
           "../sub/native/Cargo.lock"
         ],

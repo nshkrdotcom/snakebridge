@@ -1,11 +1,11 @@
 defmodule LinkedTest do
   use ExUnit.Case, async: true
-  @moduletag :slow
   @scope SubCore.Channel.containment()
 
   for {lang, api} <- [{"python", PyExample}, {"rust", RustExample}] do
     @lang lang
     @api api
+    @tag :slow
     test "#{lang} approved deployment, real calls, scoped objects and pressure" do
       p = Live.profile(@lang)
 
@@ -25,6 +25,7 @@ defmodule LinkedTest do
       assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
     end
 
+    @tag :slow
     test "#{lang} one claimed lane rejects contenders and preserves stop capacity" do
       {pid, ctx} = Live.start(@lang, "busy")
       {task, peer} = block(@api, ctx)
@@ -37,6 +38,7 @@ defmodule LinkedTest do
       :gen_tcp.close(peer)
     end
 
+    @tag :slow
     test "#{lang} loss after an observed effect cannot replay or poison a sibling" do
       {_, ctx} = Live.start(@lang, "lost")
       {other, sibling} = Live.start(@lang, "live")
@@ -49,6 +51,7 @@ defmodule LinkedTest do
       assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(other)
     end
 
+    @tag :slow
     test "#{lang} expiry after receipt leaves no new dispatch" do
       {pid, ctx} = Live.start(@lang, "timeout")
       ref = Process.monitor(pid)
@@ -59,6 +62,7 @@ defmodule LinkedTest do
       assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
     end
 
+    @tag :slow
     test "#{lang} caller death cannot release a claimed lane" do
       {pid, ctx} = Live.start(@lang, "caller")
       {task, peer} = block(@api, ctx)
@@ -69,10 +73,21 @@ defmodule LinkedTest do
       assert {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
     end
 
-    for fault <- [:session, :endpoint, :guardian] do
+    for fault <- [:session, :endpoint, :guardian, :relay, :local_guardian] do
       @fault fault
+      @tag (if fault in [:relay, :local_guardian], do: :local, else: :slow)
       test "#{lang} #{@fault} loss while a guest holds the lane" do
-        {pid, ctx} = Live.start(@lang, "failure")
+        {pid, ctx} =
+          if @fault in [:relay, :local_guardian] do
+            opts = [profile: Live.profile(@lang), custody: %{provider: Snakepit.Sub.Binding},
+                    channel: {:local, ContractPaths.relay()}]
+            {pid, ctx} = Live.ready(opts, 10000)
+            Live.check(@lang, ctx)
+            assert %{available: %{stdout: 0}, offset: 84} = :sys.get_state(pid)
+            {pid, ctx}
+          else
+            Live.start(@lang, "failure")
+          end
         Process.unlink(pid)
         ref = Process.monitor(pid)
         {task, peer} = block(@api, ctx)
@@ -86,31 +101,38 @@ defmodule LinkedTest do
           :session ->
             Process.exit(session, :kill)
 
-          :guardian ->
+          :relay ->
+            %{local: {port, :ready}} = :sys.get_state(pid)
+            kill_port(port, "snakepit-local")
+
+          _ ->
             {:links, links} = Process.info(session, :links)
             [port] = Enum.filter(links, &is_port/1)
-            {:os_pid, os} = Port.info(port, :os_pid)
-
-            if @scope == :strong do
-              cmd =
-                "$p = Get-Process -Id #{os} -ErrorAction Stop; if ($p.ProcessName -notlike 'subd-*') { exit 1 }; $p.Kill()"
-
-              {_, 0} =
-                System.cmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd])
-            else
-              assert Path.basename(File.read_link!("/proc/#{os}/exe")) =~ "subd-"
-              {_, 0} = System.cmd("/bin/kill", ["-KILL", Integer.to_string(os)])
-            end
+            kill_port(port, "subd-")
         end
 
         assert %{status: :unknown} = Task.await(task, 10000)
         assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10000
+        assert {:error, reason} = :gen_tcp.recv(peer, 1, 5000)
+        assert reason in [:closed, :econnreset]
         :gen_tcp.close(peer)
         assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
       end
     end
   end
 
+  defp kill_port(port, prefix) do
+    {:os_pid, os} = Port.info(port, :os_pid)
+    if @scope == :strong do
+      cmd = "$p = Get-Process -Id #{os} -ErrorAction Stop; if ($p.ProcessName -notlike '#{prefix}*') { exit 1 }; $p.Kill()"
+      {_, 0} = System.cmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd])
+    else
+      assert String.starts_with?(Path.basename(File.read_link!("/proc/#{os}/exe")), prefix)
+      {_, 0} = System.cmd("/bin/kill", ["-KILL", Integer.to_string(os)])
+    end
+  end
+
+  @tag :slow
   test "a dead pooled caller cannot free a dispatched member before disposition" do
     {endpoint, pinned} = Live.start("rust", "lease")
     done = Process.monitor(endpoint)
@@ -118,6 +140,11 @@ defmodule LinkedTest do
     pool = start_supervised!({Snakepit.Pool, members: [member]})
     {:ok, target, executor, opts} = Snakepit.Pool.context(pool)
     {:ok, ctx} = SnakeBridge.context(target, executor: executor, executor_options: opts)
+    :erlang.trace(pool, true, [:receive])
+    assert {:error, %{code: :invalid_correlation}} =
+             Snakepit.Pool.open_scope(pool, "owner", request_id: "call")
+    assert_receive {:trace, ^pool, :receive, {:disposition, _, ^endpoint, :resolved}}, 2000
+    assert %{active: 0, unresolved: 0} = Snakepit.Pool.status(pool)
     assert {:ok, 9} = RustExample.square(ctx, 3)
     {task, peer} = block(RustExample, ctx)
     caller = task.pid
@@ -125,19 +152,39 @@ defmodule LinkedTest do
     try do
       assert %{active: 1} = Snakepit.Pool.status(pool)
       assert %{status: :rejected, error: %{code: :busy}} = RustExample.square_outcome(pinned, 3)
-      :erlang.trace(pool, true, [:receive])
       Task.shutdown(task, :brutal_kill)
       assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^caller, _}}, 2000
       assert %{active: 1} = Snakepit.Pool.status(pool)
+      [ticket] = Map.keys(:sys.get_state(pool).jobs)
+      send(pool, {:unresponsive, ticket, endpoint})
+      assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
     after
       :sys.resume(endpoint)
       :gen_tcp.close(peer)
     end
     assert_receive {:DOWN, ^done, :process, ^endpoint, _}, 10_000
     assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^endpoint, _}}, 2000
-    assert %{active: 0, excluded: 1} = Snakepit.Pool.status(pool)
+    assert %{active: 0, excluded: 1, unresolved: 0} = Snakepit.Pool.status(pool)
   end
 
+  @tag :slow
+  test "member death after dispatch does not establish retirement" do
+    {endpoint, _} = Live.start("rust", "loss")
+    Process.unlink(endpoint)
+    {:ok, member} = SnakeBridge.Direct.member(endpoint)
+    pool = start_supervised!({Snakepit.Pool, members: [member]})
+    {:ok, target, executor, opts} = Snakepit.Pool.context(pool)
+    {:ok, ctx} = SnakeBridge.context(target, executor: executor, executor_options: opts)
+    {task, peer} = block(RustExample, ctx)
+    :erlang.trace(pool, true, [:receive])
+    Process.exit(endpoint, :kill)
+    assert %{status: :unknown} = Task.await(task)
+    assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^endpoint, _}}, 2000
+    assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
+    :gen_tcp.close(peer)
+  end
+
+  @tag :slow
   test "a full handle table permits reads and copied results" do
     {pid, ctx} = Live.start("rust", "capacity")
     try do

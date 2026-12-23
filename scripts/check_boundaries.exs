@@ -40,17 +40,7 @@ for {app, required} <- expected do
     true = Enum.sort(opts ++ extras) == Map.get(optional, app, [])
 
     for dep <- deps, elem(dep, 0) not in (required ++ opts ++ extras) do
-      true =
-        elem(dep, 0) in Map.get(
-          %{
-            snakepit: [:telemetry, :ex_doc],
-            snakebridge: [:ex_doc],
-            snakepit_jobs: [:exqlite],
-            snakepit_grpc: [:mint, :jason, :grpc, :protobuf]
-          },
-          app,
-          []
-        )
+      true = app == :snakebridge and elem(dep, 0) == :ex_doc
     end
 
     IO.inspect({app, selected, opts ++ extras})

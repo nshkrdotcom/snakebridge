@@ -3,6 +3,7 @@ defmodule ContractPaths do
   def python,
     do: if(@windows, do: "../../.venv/Scripts/python.exe", else: "../../.venv/bin/python")
 
+  def relay, do: Path.expand(binary("../../../snakepit/native/target", "release/snakepit-local"))
   def observer, do: binary("../../native/target", "debug/snakebridge-rust-observer")
   def guest, do: binary("guest/target", "release/reviewed-guest")
 

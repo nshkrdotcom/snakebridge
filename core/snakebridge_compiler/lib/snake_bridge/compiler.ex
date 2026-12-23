@@ -23,6 +23,7 @@ defmodule SnakeBridge.Compiler do
   """
   alias SnakeBridge.Compiler.{Artifact, Identity, Observation, OperationIR, Plan, Symbol}
 
+  @max_selections 4096
   @reserved ~w(__snakebridge_definitions__ __snakebridge_bindings__ __snakebridge_interfaces__ after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__ __snakebridge_abi__ __snakebridge_generation__)
 
   defdelegate normalize(observations), to: Observation
@@ -32,7 +33,7 @@ defmodule SnakeBridge.Compiler do
   def runtime_abi, do: "snakebridge.abi/2"
   def plan(symbols, selections, opts \\ [])
   def plan(symbols, selections, opts) when is_list(symbols) and is_list(selections) and is_list(opts) do
-    with true <- Observation.bounded_list?(symbols, 4096) and Observation.bounded_list?(selections, 4096),
+    with true <- Observation.bounded_list?(symbols, @max_selections) and Observation.bounded_list?(selections, @max_selections),
          {:ok, index} <- index(symbols),
          :ok <- validate_options(opts),
          {:ok, bindings} <- selected_bindings(index, selections, opts),
@@ -193,8 +194,20 @@ defmodule SnakeBridge.Compiler do
 
   def module?(value), do: is_binary(value) and byte_size("Elixir." <> value) <= 255 and length(String.split(value, ".")) <= 32 and
     not Enum.any?(String.split(value, "."), &Regex.match?(~r/\A(con|prn|aux|nul|com[1-9]|lpt[1-9])\z/i, &1)) and Regex.match?(~r/\A[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*\z/, value)
-  def name?(value), do: is_binary(value) and value not in @reserved and
-    Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, value) and byte_size(outcome_name(value)) <= 128
+  def name?(value), do: export_name?(value) and byte_size(outcome_name(value)) <= 128
+
+  defp export_name?(value), do: is_binary(value) and byte_size(value) <= 128 and value not in @reserved and
+    Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, value)
+
+  defp arity?(n), do: is_integer(n) and n in 1..255
+
+  def valid_exports?(exports) do
+    length(exports) <= 2 * @max_selections and Enum.uniq(exports) == exports and
+      Enum.all?(exports, fn
+        [name, arity] -> export_name?(name) and arity?(arity)
+        _ -> false
+      end)
+  end
 
   def outcome_name(name) do
     stem = String.trim_trailing(String.trim_trailing(name, "!"), "?")
@@ -209,7 +222,7 @@ defmodule SnakeBridge.Compiler do
     signatures = for row <- rows, {name,arity} <- exports([row]), do: {row[:module],name,arity}
     pairs = Enum.map(rows, &reference(OperationIR.identity(&1.ir)))
     cond do
-      Enum.any?(rows, &(not name?(&1.name) or &1.arity not in 1..255)) -> {:error,:invalid_signature}
+      Enum.any?(rows, &(not name?(&1.name) or not arity?(&1.arity))) -> {:error,:invalid_signature}
       Enum.uniq(signatures) != signatures -> {:error, {:duplicate_export, signatures}}
       Enum.uniq(pairs) != pairs -> {:error, :ambiguous_dispatch_pair}
       true -> :ok

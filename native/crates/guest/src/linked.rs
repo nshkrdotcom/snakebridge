@@ -131,13 +131,38 @@ impl Table {
     fn control(&mut self, op: &Value, scope: &Value) -> Output {
         let payload = &op["payload"];
         if op["name"] == "open_scope" && self.scope.is_none() {
+            let pairs = payload["value"].as_array().ok_or("scope")?;
+            if payload["type"] != "map"
+                || payload.as_object().map(|m| m.len()) != Some(2)
+                || pairs.len() != 8
+            {
+                return Err("scope");
+            }
             let mut fields = json!({});
-            for pair in payload["value"].as_array().ok_or("scope")? {
-                let key = pair[0].as_str().ok_or("key")?;
-                fields[key] = if key == "generation" {
-                    json!(i64::read(&pair[1], &[])?)
-                } else {
-                    pair[1]["value"].clone()
+            for pair in pairs {
+                let [name, value] = pair.as_array().ok_or("scope")?.as_slice() else {
+                    return Err("scope");
+                };
+                let key = name.as_str().ok_or("key")?;
+                if fields.get(key).is_some() {
+                    return Err("duplicate scope field");
+                }
+                fields[key] = match key {
+                    "pool" if *value == json!({"type":"null"}) => Value::Null,
+                    "generation" if value.as_object().map(|m| m.len()) == Some(2) => {
+                        json!(u32::try_from(i64::read(value, &[])?).map_err(|_| "generation")?)
+                    }
+                    "authority_id" | "authority_epoch" | "domain_id" | "domain_epoch"
+                    | "owner_id" | "id"
+                        if value.as_object().map(|m| m.len()) == Some(2) =>
+                    {
+                        let id = String::read(value, &[])?;
+                        if !(1..=256).contains(&id.len()) {
+                            return Err("scope id");
+                        }
+                        Value::String(id)
+                    }
+                    _ => return Err("scope field"),
                 };
             }
             self.staged = Some(Pending::Open(fields));
@@ -250,4 +275,18 @@ impl Handler for Table {
         self.scope = None;
         self.abort()
     }
+}
+
+#[test]
+fn reject_invalid_linked_values() {
+    assert!(Table::new(&[]).is_err());
+    for value in [json!(""), json!({})] {
+        assert!(Vec::<i64>::read(&json!({"type":"list","value":value}), &[]).is_err());
+    }
+    assert!(i64::read(
+        &json!({"type":"integer","value":"9223372036854775808"}),
+        &[]
+    )
+    .is_err());
+    assert!(f64::INFINITY.write().is_err());
 }

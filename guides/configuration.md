@@ -16,7 +16,7 @@ Source and publication selection are explicit build operations, not runtime sett
 
 | Owner | Controls |
 |---|---|
-| Context | Explicit target/executor; `budget_ms: 30000` (1–86400000); `result_policy: :copy`, optional scope, parent trace, requirements and executor options. Each invocation gets a fresh child span. |
+| Context | Explicit target/executor; `budget_ms: 5_000` (1–86400000); `result_policy: :copy`, optional scope, parent trace, requirements and executor options. Each invocation gets a fresh child span. |
 | Env | Explicit interpreter or provider; absolute resolved executable and distinct child overrides. Python import-policy variables are rejected. |
 | Linked guest | Trusted profile with language, executable, exports, digest and artifact. See [Direct](direct.md). |
 | Compiler / Build | Strict missing and stub-only policies; explicit namespace and reserved inventory for publication. ABI 2 and versioned plan encoding contribute to generation identity. |

@@ -8,11 +8,12 @@ Construct a context explicitly:
 
 ```elixir
 {:ok, ctx} = SnakeBridge.context(target,
+  executor: executor,
   budget_ms: 5_000,
-  trace: Snakepit.trace(trace_id: "your-existing-trace", span_id: "your-span"))
+  trace: %Snakepit.Core.Trace{trace_id: "your-existing-trace", span_id: "your-span"})
 ```
 
-A runtime-only consumer uses `SnakeBridge.Context.new/2` and supplies `executor:`. The composition defaults that port to `Snakepit.Executor`; a source host must include the Pit composition to use it. Missing executor capability is a configuration error before dispatch, not evidence that Python ran.
+Supply the executor explicitly for a target. A runtime-only consumer uses `SnakeBridge.Context.new/2`. A ready Direct client supplies its pinned context through `SnakeBridge.Direct.context(pid)`.
 
 A context holds the selected executor and target, a finite frontend map and host controls. Requirements constrain dispatch. Deployment permission belongs to the executing authority and must remain current.
 
@@ -30,13 +31,13 @@ Generated wrappers take three arguments for module/static/class/constructor oper
 
 Open a scope from its intended owner process, then create a scoped context with `Context.with_scope/2`. For a direct target, its authority and worker must match the scope. A pool/custom target can select an endpoint owned by another authority; the executor validates that membership. Context must not confuse selector identity with resource ownership. Every use/release/close must come from that owner. An ordinary `Task.async` is a different owner; copying the context into it does not delegate ownership. A GenServer that owns Python state can receive commands and perform calls itself; the current API is synchronous. A richer asynchronous owner API is not implied by returning a Task.
 
-Copied-value calls can use ordinary tasks because they hold no scope. The pool's internal task preserves the original owner through trusted local metadata. Caller monitors remain in the endpoint, not in an ephemeral pool task.
+Copied-value calls can use ordinary tasks because they hold no scope. For fixed local members the caller submits directly to the endpoint using its reservation. The endpoint monitors the caller.
 
 `next` and `close_cursor` are explicit ordinary operations on a scoped iterator. An idle cursor holds an object reference, not an execution slot. Closing or exhausting it invalidates that cursor. There is no implicit `Enumerable` implementation that could silently lose an iterator after a partially consumed enumeration.
 
 ## Results and errors
 
-Every invocation returns the Core Outcome; a Python exception is a completed guest result with a bounded error. A local refusal is rejected. Loss after possible dispatch is unknown. The caller decides whether an application-level retry is safe. Request IDs and trace IDs do not provide exactly-once semantics.
+Generated wrappers return `{:ok, value}` or `{:error, %SnakeBridge.Error{}}`. The matching `_outcome` function invokes once and returns the Core receipt. Choose one form per call. In that receipt, a Python exception is a completed guest result with a bounded error. A local refusal is rejected. Loss after possible dispatch is unknown. The caller decides whether an application-level retry is safe. Request IDs and trace IDs do not provide exactly-once semantics.
 
 
 ## Result policy and environment requirements

@@ -10,10 +10,15 @@ defmodule SnakeBridge.Authority do
 
   def catalog(pin, deployment_id, modules) when is_list(modules) do
     definitions = for module <- modules, row <- module.__snakebridge_definitions__() do
-      %Definition{ref: row.ref, binding_id: row.binding_id, adapter: __MODULE__, spec: row.spec}
+      %Definition{ref: row.ref, binding_id: row.binding_id, adapter: __MODULE__, spec: row.spec, result: result(row.spec)}
     end
     Catalog.new(pin, deployment_id, definitions)
   end
+
+  defp result(%{shared: true}), do: :copy
+  defp result(%{native: %{abi: "snakebridge.rust/1"}}), do: :copy
+  # General Python calls choose copy or scoped reference per invocation.
+  defp result(_), do: :dynamic
 
   @impl true
   def lower(%Definition{spec: %{shared: true} = spec} = d, [text], false) when is_binary(text) do

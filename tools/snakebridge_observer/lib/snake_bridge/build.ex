@@ -255,11 +255,7 @@ defmodule SnakeBridge.Build do
           (module == namespace or String.starts_with?(module, namespace <> ".")) and
           safe_path?(path) and path == Compiler.output_path(module) and
           Regex.match?(~r/^[0-9a-f]{64}$/, hash) and
-          length(exports) <= 4096 and Enum.uniq(exports) == exports and
-          Enum.all?(exports, fn
-            [name, arity] -> Compiler.name?(name) and arity in 1..33
-            _ -> false
-          end)
+          Compiler.valid_exports?(exports)
       _ -> false
     end)
     if valid and length(Enum.uniq_by(files, & &1["path"])) == length(files) and

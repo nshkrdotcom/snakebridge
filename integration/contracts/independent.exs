@@ -89,9 +89,10 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
     {:ok, rec} = Snakepit.Managed.Intent.load(c.record)
     sid = Base.decode16!(rec["anchor"]["session_id"], case: :lower)
     {:ok, row} = SubInd.inspect(c.client, c.namespace, sid)
-    IO.inspect({lang, row["attachment_epoch"], row["record"]["phase"], row["record"]["locked"]})
+    %{"attachment_epoch" => "1", "record" => %{"phase" => "sealed", "locked" => true}} = row
     {:ok, %{cleanup: {:confirmed, ^scope}} = proof} = Direct.reclaim(c)
-    IO.inspect({lang, :termination, proof.termination_reason})
+    :cancelled = proof.termination_reason
+    false = File.exists?(c.record)
     IO.inspect({lang, :recovered, scope})
   else
     {cold, {pid, ctx}} = :timer.tc(fn -> Live.ready([profile: profile, custody: c], 12000) end)

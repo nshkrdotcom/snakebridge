@@ -48,7 +48,7 @@ Start and end times are microseconds from the first call, measured around the ge
 
 ## Follow a call
 
-[Generation](generate.exs) selects Python’s `markdown.markdown` and a [typed Rust function](rust/src/lib.rs) that passes the parser to `html::push_html`. The generated Elixir modules expose `PythonMarkdown.render(ctx, [text], %{})` and `RustMarkdown.render(ctx, [text], %{})`.
+[Generation](generate.exs) selects Python’s `markdown.markdown` and a [typed Rust function](rust/src/lib.rs) that passes the parser to `html::push_html`. The generated Elixir modules expose `PythonMarkdown.render(ctx, text)` and `RustMarkdown.render(ctx, text)`. Each returns `{:ok, html}` or `{:error, %SnakeBridge.Error{}}`. For the full receipt call `render_outcome/2` instead.
 
 [The examples](render.exs) start real external guests through SnakeBridge Direct, Snakepit and linked Sub on the original host by default. Each client owns one serial lane. The concurrent example waits for three clients to become ready, then gives each Elixir task its own context. Each task reuses that guest for its second call. The owner stops each client in an `after` block. Keep the original BEAM running throughout.
 

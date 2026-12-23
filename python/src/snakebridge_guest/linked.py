@@ -22,15 +22,17 @@ def check(kind, value):
     elif kind == "float":
         if type(value) is not float or not math.isfinite(value):
             raise ValueError("finite float required")
-    elif type(value) is not {"boolean": bool, "bytes": bytes, "string": str}[kind]:
+    elif type(value) is not {"boolean": bool, "bytes": bytes, "string": str}.get(kind):
         raise ValueError("wrong value type")
     return value
 
 
 def load(v, kind=None):
-    tag = v["type"]
-    if set(v) != {"type", "value"}:
+    if type(v) is not dict or set(v) != {"type", "value"} or type(v["type"]) is not str:
         raise ValueError("invalid value")
+    tag = v["type"]
+    if tag not in {"integer", "list", "float", "boolean", "bytes", "string"}:
+        raise ValueError("unexpected tag")
     actual = "i64" if tag == "integer" else tag
     if kind is not None and actual != kind:
         raise ValueError("unexpected argument")
@@ -40,6 +42,8 @@ def load(v, kind=None):
             raise ValueError("invalid integer")
         value = int(value)
     elif tag == "list":
+        if type(value) is not list:
+            raise ValueError("list")
         value = [load(x, "i64") for x in value]
     return check(actual, value)
 
@@ -53,6 +57,33 @@ def dump(v, kind):
     return dict(type=kind, value=v)
 
 
+def open_scope(payload):
+    match payload:
+        case {"type": "map", "value": list() as pairs} if len(payload) == 2 and len(pairs) == 8:
+            pass
+        case _:
+            raise ValueError("invalid scope")
+    fields = {}
+    for pair in pairs:
+        match pair:
+            case [str() as key, value] if key not in fields:
+                pass
+            case _:
+                raise ValueError("invalid scope entry")
+        if key == "pool" and value == {"type": "null"}:
+            fields[key] = None
+        elif key == "generation" and 0 <= (n := load(value, "i64")) <= 0xFFFFFFFF:
+            fields[key] = n
+        elif key in {"authority_id", "authority_epoch", "domain_id", "domain_epoch", "owner_id", "id"}:
+            text = load(value, "string")
+            if not 1 <= len(text.encode()) <= 256:
+                raise ValueError("invalid scope identity")
+            fields[key] = text
+        else:
+            raise ValueError("invalid scope field")
+    return fields
+
+
 class Handler:
     def __init__(self, path, deployment):
         self.deployment = deployment
@@ -61,7 +92,10 @@ class Handler:
         self.exports = {}
         self.scope = None
         self.objects = {}
-        for row in json.loads(data):
+        rows = json.loads(data)
+        if type(rows) is not list or not rows:
+            raise ValueError("expected nonempty exports")
+        for row in rows:
             if self.exports and row["name"] <= next(reversed(self.exports)):
                 raise ValueError("exports must be strictly ordered")
             module = importlib.import_module(row["library"])
@@ -108,7 +142,7 @@ class Handler:
         binding, arg, scope = prepared
         if binding is None:
             if arg["name"] == "open_scope" and self.scope is None:
-                return arg["payload"], None, ("open", scope)
+                return arg["payload"], None, ("open", open_scope(arg["payload"]))
             if self.scope is None or scope != self.scope:
                 raise ValueError("invalid scope")
             if arg["name"] == "release":
@@ -163,10 +197,7 @@ class Handler:
             return
         action, arg = staged[2]
         if action == "open":
-            self.scope = {
-                k: load(v) if v["type"] != "null" else None
-                for k, v in staged[0]["value"]
-            }
+            self.scope = arg
         elif action == "put":
             self.objects[arg[0]["id"]] = arg
         elif action == "release":

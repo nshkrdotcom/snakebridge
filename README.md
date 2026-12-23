@@ -30,8 +30,7 @@ The Elixir runner prepares locked dependencies, generates both clients and build
 The [example client](examples/render.exs) uses the generated API like this once it has a ready Python context.
 
 ```elixir
-%{status: :completed, error: nil, value: html} =
-  PythonMarkdown.render(ctx, ["# Hello, **Elixir**!"], %{})
+{:ok, html} = PythonMarkdown.render(ctx, "# Hello, **Elixir**!")
 
 # html == "<h1>Hello, <strong>Elixir</strong>!</h1>"
 ```
@@ -39,6 +38,8 @@ The [example client](examples/render.exs) uses the generated API like this once 
 1. **Prepare the library.** The observer inspects trusted inputs. The compiler generates an Elixir module and a table of approved operations. For Rust it also generates typed dispatch code that Cargo links with the crate.
 2. **Start a client.** Bridge checks the deployment and obtains a pinned context from Snakepit. A persistent guest serves repeated calls. The build tools stay out of the call path.
 3. **Invoke an operation.** Bridge handles language-specific values, errors and object lifetimes. Snakepit owns admission, transport and the execution outcome. Sub owns the process and supplies cleanup evidence.
+
+Use `PythonMarkdown.render_outcome(ctx, text)` when you need the full receipt. Call one form per operation.
 
 Each client has one serial execution lane. A competing call can return `:busy`. Start separate clients for independent progress. Check the outcome before using a value. A foreign exception can arrive in a completed response. An unknown outcome means an effect may have occurred, so the client never automatically retries it.
 

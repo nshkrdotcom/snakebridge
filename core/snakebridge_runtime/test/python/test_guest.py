@@ -5,11 +5,31 @@ import pathlib
 import sys
 import unittest
 
-GUEST_ROOT = pathlib.Path(__file__).resolve().parents[2] / "priv" / "python"
+GUEST_ROOT = pathlib.Path(__file__).resolve().parents[4] / "python" / "src"
 sys.path.insert(0, str(GUEST_ROOT))
 SPEC = importlib.util.find_spec("snakebridge_guest")
-if SPEC is not None:
-    from snakebridge_guest import Guest, GuestError, Handle, Extension, Bytes, validate
+if not SPEC or pathlib.Path(SPEC.origin).resolve() != GUEST_ROOT / "snakebridge_guest" / "__init__.py":
+    raise ImportError("expected the checkout's semantic guest")
+from snakebridge_guest import Guest, GuestError, Handle, Extension, Bytes, validate
+from snakebridge_guest import linked
+
+
+class LinkedTests(unittest.TestCase):
+    def test_reject_before_publication(self):
+        for tag, value in [("list", ""), ("list", {}), ("unknown", 0),
+                           ("integer", str(2**63)), ("float", float("inf"))]:
+            with self.assertRaises(ValueError):
+                linked.load(dict(type=tag, value=value))
+        handler = linked.Handler.__new__(linked.Handler)
+        handler.scope = None
+        handler.objects = {}
+        op = dict(name="open_scope", payload=dict(type="map", value=[]))
+        with self.assertRaises(ValueError):
+            handler.invoke((None, op, None), 5000)
+        self.assertIsNone(handler.scope)
+        for obj in (b"copy", [1, 2]):
+            handler.abort((None, None, ("put", ({"id": "a"}, obj))))
+            self.assertFalse(handler.objects)
 
 
 class Fixture:
@@ -42,7 +62,6 @@ class Fixture:
 
 class GuestTests(unittest.TestCase):
     def setUp(self):
-        self.assertIsNotNone(SPEC, "the semantic guest implementation is absent")
         self.guest = Guest("worker-1", "incarnation-1", capacity=4, trust_profile="trusted_dynamic")
         self.scope = {
             "authority_id": "authority-1", "authority_epoch": "epoch-1",

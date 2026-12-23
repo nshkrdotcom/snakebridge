@@ -21,7 +21,7 @@ The runtime returns Core outcomes unchanged when they validate against the reque
 
 Context owns the caller-supplied trace. If omitted, runtime composition creates one once for the context. Each invocation has new request and attempt IDs. The same trace, current span/parent and bounded metadata pass through the generated wrapper, Python lowering, target selection, endpoint, gRPC envelope, guest operation and outcome. The trace also survives rejected and unknown outcomes.
 
-An internal pool task preserves the original caller identity separately from trace data. An owner-down cleanup carries its cause trace. The lifecycle custodian receives causal metadata when owned reclamation follows uncertainty. A later telemetry exporter can create child spans; it cannot make a new root trace at every layer or become an execution-state authority.
+The caller sends the request to the reserved member directly. The endpoint verifies caller identity independently of trace data. An owner-down cleanup carries its cause trace. The lifecycle custodian receives causal metadata when owned reclamation follows uncertainty. A later telemetry exporter can create child spans; it cannot make a new root trace at every layer or become an execution-state authority.
 
 The default constructors use conventional hexadecimal trace/span identifiers; Core accepts bounded supplied IDs. Metadata is small and explicit. Do not put credentials, payloads, object reprs, or unrestricted user dictionaries in tracing metadata. There is no claim that an OpenTelemetry exporter, collector or distributed trace store is already configured by the skeleton.
 

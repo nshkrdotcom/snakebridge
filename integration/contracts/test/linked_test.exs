@@ -73,6 +73,26 @@ defmodule LinkedTest do
       assert {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
     end
 
+    @tag :slow
+    test "#{lang} full handle table permits reads, copies and reuse after release" do
+      {pid, ctx} = Live.start(@lang, "capacity")
+      try do
+        {:ok, scope} = SnakeBridge.Runtime.open_scope(ctx, "owner")
+        scoped = %{ctx | scope: scope}
+        retain = fn -> @api.retain_outcome(%{scoped | result_policy: :ref}, %Snakepit.Core.Value.Bytes{data: "a"}) end
+        handles = for _ <- 1..32, do: retain.().value
+        assert %{status: :rejected, error: %{code: :handle_capacity}} = retain.()
+        assert {:ok, 1} = @api.size(scoped, hd(handles))
+        assert {:ok, _} = @api.pressure(scoped, 0)
+        assert %{status: :completed, error: nil} = SnakeBridge.Runtime.release(scoped, hd(handles))
+        assert %{status: :completed, value: %Snakepit.Core.Handle{}} = retain.()
+        assert %{status: :rejected, error: %{code: :handle_capacity}} = retain.()
+        assert %{status: :completed, error: nil} = SnakeBridge.Runtime.close_scope(scoped)
+      after
+        assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
+      end
+    end
+
     for fault <- [:session, :endpoint, :guardian, :relay, :local_guardian] do
       @fault fault
       @tag (if fault in [:relay, :local_guardian], do: :local, else: :slow)
@@ -137,7 +157,7 @@ defmodule LinkedTest do
     {endpoint, pinned} = Live.start("rust", "lease")
     done = Process.monitor(endpoint)
     {:ok, member} = SnakeBridge.Direct.member(endpoint)
-    pool = start_supervised!({Snakepit.Pool, members: [member]})
+    pool = start_supervised!({Snakepit.Pool, members: [member], max_queue: 0})
     {:ok, target, executor, opts} = Snakepit.Pool.context(pool)
     {:ok, ctx} = SnakeBridge.context(target, executor: executor, executor_options: opts)
     :erlang.trace(pool, true, [:receive])
@@ -158,12 +178,14 @@ defmodule LinkedTest do
       [ticket] = Map.keys(:sys.get_state(pool).jobs)
       send(pool, {:unresponsive, ticket, endpoint})
       assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
+      assert %{status: :rejected, error: %{code: :queue_full}} = RustExample.square_outcome(ctx, 3)
     after
       :sys.resume(endpoint)
       :gen_tcp.close(peer)
     end
     assert_receive {:DOWN, ^done, :process, ^endpoint, _}, 10_000
     assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^endpoint, _}}, 2000
+    :erlang.trace(pool, false, [:receive])
     assert %{active: 0, excluded: 1, unresolved: 0} = Snakepit.Pool.status(pool)
   end
 
@@ -180,25 +202,9 @@ defmodule LinkedTest do
     Process.exit(endpoint, :kill)
     assert %{status: :unknown} = Task.await(task)
     assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^endpoint, _}}, 2000
+    :erlang.trace(pool, false, [:receive])
     assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
     :gen_tcp.close(peer)
-  end
-
-  @tag :slow
-  test "a full handle table permits reads and copied results" do
-    {pid, ctx} = Live.start("rust", "capacity")
-    try do
-      {:ok, scope} = SnakeBridge.Runtime.open_scope(ctx, "owner")
-      scoped = %{ctx | scope: scope}
-      retain = fn -> RustExample.retain_outcome(%{scoped | result_policy: :ref}, %Snakepit.Core.Value.Bytes{data: "a"}) end
-      handles = for _ <- 1..32, do: retain.().value
-      assert %{status: :rejected, error: %{code: :handle_capacity}} = retain.()
-      assert {:ok, 1} = RustExample.size(scoped, hd(handles))
-      assert {:ok, 9} = RustExample.square(scoped, 3)
-      assert %{status: :completed} = SnakeBridge.Runtime.close_scope(scoped)
-    after
-      {:ok, _} = SnakeBridge.Direct.stop(pid)
-    end
   end
 
   defp block(api, ctx) do

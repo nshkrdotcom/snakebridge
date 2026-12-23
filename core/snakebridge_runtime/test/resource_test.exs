@@ -54,6 +54,15 @@ defmodule SnakeBridge.ResourceTest do
       scope_generation: scope.generation, owner_id: scope.owner_id, id: "handle", kind: "object"}
   end
 
+  test "quarantine permits a valid copy but withholds nested live references" do
+    ctx = context("worker")
+    receipt = %Outcome{status: :completed, request_id: "call", attempt_id: "attempt",
+                       trace: ctx.trace, result_validity: :valid, resource_safety: :quarantine, value: nil}
+    assert {:ok, nil} = SnakeBridge.Result.project(receipt)
+    assert {:error, %SnakeBridge.Error{kind: :resource_unavailable, request_id: "call"}} =
+             SnakeBridge.Result.project(%{receipt | value: [%{"item" => handle(ctx.scope)}]})
+  end
+
   defp control(:close_scope, context), do: Runtime.close_scope(context)
   defp control(:release, context), do: Runtime.release(context, handle(context.scope))
 

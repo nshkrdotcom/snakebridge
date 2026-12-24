@@ -7,5 +7,5 @@ elixir scripts/check_boundaries.exs
 mix deps.get
 mix ci
 scripts/check_runtime.sh --offline
-mix docs
+(cd apps/snakebridge && mix docs --warnings-as-errors)
 mix format --check-formatted

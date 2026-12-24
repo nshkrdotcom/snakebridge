@@ -1,6 +1,5 @@
 defmodule SnakeBridge.Workspace.MixProject do
   use Mix.Project
-  @compile {:no_warn_undefined, Blitz}
 
   def project do
     [
@@ -14,8 +13,7 @@ defmodule SnakeBridge.Workspace.MixProject do
       aliases: [
         setup: ["deps.get", "blitz.workspace deps_get"],
         test: ["blitz.workspace test"],
-        ci: ["blitz.workspace deps_get", "blitz.workspace test"],
-        docs: &docs/1
+        ci: ["blitz.workspace deps_get", "blitz.workspace test"]
       ],
       blitz_workspace: [
         root: __DIR__,
@@ -29,23 +27,5 @@ defmodule SnakeBridge.Workspace.MixProject do
         ]
       ]
     ]
-  end
-
-  defp docs(args) do
-    Mix.Task.run("deps.loadpaths")
-
-    Blitz.run!([
-      %{
-        commands: [
-          Blitz.command(
-            id: "snakebridge-docs",
-            command: "mix",
-            args: ["docs", "--warnings-as-errors" | args],
-            cd: Path.join(__DIR__, "apps/snakebridge"),
-            env: %{"MIX_ENV" => "dev"}
-          )
-        ]
-      }
-    ])
   end
 end

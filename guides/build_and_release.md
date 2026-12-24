@@ -1,7 +1,7 @@
 # Native development and release evidence
 
 [Canonical owners](composition_and_packaging.md) define the release graph.
-Keep Blitz and documentation tooling at the workspace root.
+Blitz coordinates workspace checks; documentation belongs to its owning project.
 
 ## Native source and docs
 
@@ -15,8 +15,9 @@ The script resolves tooling and component dependencies once, then runs each
 component's `mix test --warnings-as-errors` via Blitz. Mix compiles in the test
 environment; there is no separate development compile. The script also runs the
 offline downstream compiler/Docs fixture, builds composition docs and checks
-formatting. The owning application builds its own docs; the root `mix docs`
-alias assumes dependencies are prepared (`mix setup` on a new checkout).
+formatting. To generate only the documentation, run
+`mix docs --warnings-as-errors` in `apps/snakebridge` after its development
+dependencies are prepared.
 Individual projects retain ordinary Mix commands. Neither normal compilation
 nor offline compiler tests launch a Python worker.
 

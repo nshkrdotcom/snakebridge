@@ -8,7 +8,6 @@ Keep Blitz and documentation tooling at the workspace root.
 Use sibling repositories named `snakepit` and `snakebridge`:
 
 ```sh
-python3 scripts/check_toolchain.py source
 scripts/check.sh
 ```
 
@@ -23,42 +22,22 @@ launch a Python worker.
 
 ## Consumer qualification
 
-Use SnakeBridge's `scripts/check_consumer.sh` for the mixed sibling graph.
-Prepare both Markdown targets using `elixir examples/run.exs`. Use the
-Sub test fixture from the signed or local native suite to provision an isolated
-private namespace for each installation. Use Python 3.11 or later, a
-populated Hex and Cargo cache and the signed development session on Windows.
-From this checkout with sibling repositories present, export the signed
-snapshot once, without starting a listener:
+Use `scripts/check_consumer.sh` for the mixed sibling graph, and the
+[Markdown examples](../examples/README.md) for the live custody and transport
+combinations. Assemble releases from their production dependencies, without
+compiler, observer or development applications in the runtime closure.
 
-```sh
-python3 scripts/check_hex_consumer.py export SNAPSHOT_DIR
-```
+A detached installation must use only its selected package sources and locked
+external dependencies, with no paths into sibling checkouts. Verify unique
+module ownership, exact native artifact identity and the five product graphs:
+runtime-only, Direct, Independent, both providers, and Independent with Pool
+and Runtime. The existing `scripts/pooled_consumer.ex` is the live pooled
+Independent witness for an installed consumer with the prepared Markdown guests.
 
-The export projects tracked sources and locked native workspaces, builds
-candidate archives and signs an ephemeral registry offline. No package is
-published. The temporary signing key is deleted; only the public snapshot
-is exported. Verify its printed public-key SHA-256 through a trusted channel.
-Use the same snapshot on both hosts:
-
-```sh
-python3 scripts/check_hex_consumer.py consume SNAPSHOT_DIR PATH_TO_STARTUP_FIXTURE_IND --key-sha256 DIGEST
-```
-
-The consume command explicitly starts a loopback-only HTTP registry on an
-OS-selected port. It never changes firewall rules, installs a trust root or
-contacts a publisher. Run only where local listeners are authorized. It
-resolves consumers from an empty Hex cache, checks exact archive bytes,
-dependency closure, module ownership and release helpers, and calls Python
-and Rust from bundled ERTS. Detached BEAM builds are necessary for this gate;
-Cargo reuses the checkout dependency cache (or existing signed cache on
-Windows). Both hosts install the same signed package bytes and compile native
-binaries for their own OS. Guest targets remain separately provisioned at
-their prepared paths.
-This gate covers generated clients, pinned Direct, local Independent and both.
-It also installs optional Pool and Runtime with Independent alone, checks a
-scheduled call and uses the pinned member again after stopping the pool.
-Network qualification runs separately.
+Package construction and source isolation do not require a registry or a
+network listener. A local package or release check is not evidence of signed
+registry installation. No publication or registry server is part of the
+product tooling.
 
 ## Live linked source gate
 

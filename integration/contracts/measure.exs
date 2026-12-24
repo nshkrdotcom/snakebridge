@@ -256,9 +256,14 @@ defmodule Measure do
 
       for {label, size, count, call} <- cases do
         for _ <- 1..3, do: call.()
+        if trace, do: delivered(trace, [pid, session])
         flush(%{})
 
-        for trial <- 1..3 do
+        # Three uninstrumented trials measure latency; one traced trial checks
+        # the exact wire and binding invariants without repeating that witness.
+        trials = if instrumented, do: 1, else: 3
+
+        for trial <- 1..trials do
           cpu0 = cpu(ids)
           b = port_bytes(port)
           {wall, samples} = :timer.tc(fn -> for _ <- 1..count, do: elem(:timer.tc(call), 0) end)
@@ -269,17 +274,7 @@ defmodule Measure do
             for p <- [50, 95, 99],
                 do: if(count * (100 - p) >= 100, do: Enum.at(times, ceil(count * p / 100) - 1))
 
-          if instrumented do
-            for p <- [pid, session] do
-              marker = :trace.delivered(trace, p)
-
-              receive do
-                {:trace_delivered, ^p, ^marker} -> :ok
-              after
-                5000 -> raise "incomplete trace"
-              end
-            end
-          end
+          if trace, do: delivered(trace, [pid, session])
 
           counts = flush(%{})
 
@@ -376,6 +371,18 @@ defmodule Measure do
     end
   end
 
+  defp delivered(trace, pids) do
+    for pid <- pids do
+      marker = :trace.delivered(trace, pid)
+
+      receive do
+        {:trace_delivered, ^pid, ^marker} -> :ok
+      after
+        5000 -> raise "incomplete trace"
+      end
+    end
+  end
+
   defp flush(counts) do
     receive do
       {:trace, _, :call, {_, f, _}} -> flush(Map.update(counts, f, 1, &(&1 + 1)))
@@ -385,8 +392,21 @@ defmodule Measure do
   end
 end
 
+mode =
+  case System.argv() do
+    [] -> :inventory
+    ["--contention"] -> :contention
+    _ -> raise ArgumentError, "usage: measure.exs [--contention]"
+  end
+
 Measure.host("host")
 {:ok, _} = Application.ensure_all_started(:snakebridge_contracts)
 Measure.host("zero")
-for lang <- ["rust", "python"], n <- [1, 2, 8], do: Measure.inventory(lang, n)
-for lang <- ["rust", "python"], do: Measure.contention(lang)
+
+case mode do
+  :inventory ->
+    for lang <- ["rust", "python"], n <- [1, 2, 8], do: Measure.inventory(lang, n)
+
+  :contention ->
+    for lang <- ["rust", "python"], do: Measure.contention(lang)
+end

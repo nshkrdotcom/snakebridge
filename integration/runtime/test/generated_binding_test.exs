@@ -48,7 +48,10 @@ defmodule SnakeBridge.GeneratedBindingTest do
     [{module, beam}] = Code.compile_string(artifact.source)
 
     directory =
-      Path.join(System.tmp_dir!(), "snakebridge-docs-" <> Base.encode16(:crypto.strong_rand_bytes(8)))
+      Path.join(
+        System.tmp_dir!(),
+        "snakebridge-docs-" <> Base.encode16(:crypto.strong_rand_bytes(8))
+      )
 
     on_exit(fn ->
       :code.delete(module)

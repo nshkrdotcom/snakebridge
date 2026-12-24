@@ -161,6 +161,7 @@ defmodule LinkedTest do
         assert %{status: :rejected} = @api.size_outcome(scoped, first)
         replacement = retain.()
         assert {:ok, 1} = @api.size(scoped, replacement)
+
         assert %{status: :rejected, error: %{code: :handle_capacity}} =
                  @api.retain_outcome(scoped, %Snakepit.Core.Value.Bytes{data: "a"})
 

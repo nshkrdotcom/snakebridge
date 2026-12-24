@@ -368,7 +368,10 @@ defmodule Reference.GenerationTest do
         bin
       else
         bin =
-          Path.join(dir, if(match?({:win32, _}, :os.type()), do: "dispatch.exe", else: "dispatch"))
+          Path.join(
+            dir,
+            if(match?({:win32, _}, :os.type()), do: "dispatch.exe", else: "dispatch")
+          )
 
         run!("rustc", ["-o", bin] ++ args, dir)
         bin

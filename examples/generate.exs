@@ -14,7 +14,7 @@ end
 if "rust" in System.argv() do
   functions =
     Observer.rust(
-      MarkdownPaths.binary("debug/snakebridge-rust-observer"),
+      MarkdownPaths.observer(),
       "rust/src/lib.rs",
       "markdown_api",
       ["render"]

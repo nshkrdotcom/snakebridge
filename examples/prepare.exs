@@ -4,7 +4,7 @@ for lang <- System.argv() do
   exe =
     case lang do
       "python" -> MarkdownPaths.python()
-      "rust" -> MarkdownPaths.binary("release/markdown-guest")
+      "rust" -> MarkdownPaths.guest()
     end
 
   digest = SnakeBridge.Launch.artifact!(lang, exe)

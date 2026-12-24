@@ -3,9 +3,7 @@ Code.require_file("paths.exs", __DIR__)
 defmodule Examples do
   @languages ~w(python rust)
   @samples ~w(basic concurrent)
-  @target MarkdownPaths.target()
   @env [
-    {"CARGO_TARGET_DIR", @target},
     {"CARGO_TERM_QUIET", "true"},
     {"UV_PROJECT_ENVIRONMENT", Path.join(__DIR__, ".venv")},
     {"RUSTUP_TOOLCHAIN", "1.98.0"},

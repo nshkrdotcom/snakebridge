@@ -5,10 +5,14 @@ defmodule SnakeBridge.Compiler.Rust do
   @variants %{"String" => "Text", "bool" => "Bool", "i64" => "Int"}
   @abi "snakebridge.rust/1"
 
-  def generate(%{"schema" => "snakebridge.rust.observation/1", "functions" => functions} = obs,
-               selections, [module: module]) when is_map(functions) do
+  def generate(
+        %{"schema" => "snakebridge.rust.observation/1", "functions" => functions} = obs,
+        selections, module: module)
+      when is_map(functions) do
     with true <- Identity.valid_origin?(obs["library_origin"]),
-         true <- Compiler.module?(module) and hd(String.split(module, ".")) not in ["Elixir", "Snakepit", "SnakeBridge"],
+         true <-
+           Compiler.module?(module) and
+             hd(String.split(module, ".")) not in ["Elixir", "Snakepit", "SnakeBridge"],
          true <- selections != [] and Observation.bounded_list?(selections, 1024),
          {:ok, rows} <- Observation.collect(selections, &select(functions, &1)),
          true <- length(Enum.uniq_by(rows, & &1.name)) == length(rows) do
@@ -27,8 +31,17 @@ defmodule SnakeBridge.Compiler.Rust do
          true <- Regex.match?(~r/\A[a-zA-Z_][a-zA-Z0-9_]*(::[a-zA-Z_][a-zA-Z0-9_]*)+\z/, path),
          {:ok, %{"args" => args, "result" => result}} <- Map.fetch(functions, path),
          true <- is_binary(Map.get(functions[path], "doc", "")),
-         true <- Observation.bounded_list?(args, 16) and Enum.all?([result | args], &Map.has_key?(@variants, &1)) do
-      {:ok, %{path: path, name: name, args: args, result: result, doc: Map.get(functions[path], "doc", "")}}
+         true <-
+           Observation.bounded_list?(args, 16) and
+             Enum.all?([result | args], &Map.has_key?(@variants, &1)) do
+      {:ok,
+       %{
+         path: path,
+         name: name,
+         args: args,
+         result: result,
+         doc: Map.get(functions[path], "doc", "")
+       }}
     else
       _ -> {:error, {:unsupported_rust_export, path}}
     end
@@ -49,19 +62,33 @@ defmodule SnakeBridge.Compiler.Rust do
   defp emit_unique(module, rows, evidence_id) do
     index = OperationIR.binding_index(rows)
     authority = Compiler.authority_source(rows)
-    rows = rows |> Enum.sort_by(& &1.name) |> Enum.map(fn projection ->
-      projection.ir.lowering
-      |> Map.merge(OperationIR.identity(projection.ir))
-      |> Map.merge(Map.take(projection, [:name, :doc, :arity]))
-    end)
+
+    rows =
+      rows
+      |> Enum.sort_by(& &1.name)
+      |> Enum.map(fn projection ->
+        projection.ir.lowering
+        |> Map.merge(OperationIR.identity(projection.ir))
+        |> Map.merge(Map.take(projection, [:name, :doc, :arity]))
+      end)
+
     id = Identity.digest({"snakebridge.rust.generation/3", @abi, module, rows, evidence_id})
-    interfaces = rows |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id}) |> Enum.uniq() |> Enum.sort()
-    header = "  @moduledoc \"Generated Rust exports. Pass a SnakeBridge context as the first argument.\"\n" <>
-      authority <>
-      "  def __snakebridge_bindings__, do: #{inspect(index, limit: :infinity)}\n" <>
-      "  def __snakebridge_interfaces__, do: #{inspect(interfaces, limit: :infinity)}\n" <>
-      "  def __snakebridge_generation__, do: #{inspect(id)}\n"
+
+    interfaces =
+      rows
+      |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id})
+      |> Enum.uniq()
+      |> Enum.sort()
+
+    header =
+      "  @moduledoc \"Generated Rust exports. Pass a SnakeBridge context as the first argument.\"\n" <>
+        authority <>
+        "  def __snakebridge_bindings__, do: #{inspect(index, limit: :infinity)}\n" <>
+        "  def __snakebridge_interfaces__, do: #{inspect(interfaces, limit: :infinity)}\n" <>
+        "  def __snakebridge_generation__, do: #{inspect(id)}\n"
+
     artifact = Compiler.artifact(module, rows, header, &wrapper/1)
+
     guest = """
     pub const ABI: &str = "#{@abi}";
     use snakebridge_guest::{Value, DispatchOutcome};
@@ -77,7 +104,15 @@ defmodule SnakeBridge.Compiler.Rust do
         }
     }
     """
-    {:ok, %{generation_id: id, interfaces: interfaces, bindings: index, elixir: [artifact], guest: [%{path: "bindings_#{id}.rs", source: guest}]}}
+
+    {:ok,
+     %{
+       generation_id: id,
+       interfaces: interfaces,
+       bindings: index,
+       elixir: [artifact],
+       guest: [%{path: "bindings_#{id}.rs", source: guest}]
+     }}
   end
 
   defp export(row) do
@@ -88,19 +123,34 @@ defmodule SnakeBridge.Compiler.Rust do
     args = Enum.map_join(Enum.with_index(row.args), ", ", fn {_, i} -> "a#{i}" end)
     params = if args == "", do: "ctx", else: "ctx, " <> args
     ref = Compiler.reference(row)
-    doc = "`#{row.path}(#{Enum.join(row.args, ", ")}) -> #{row.result}`\n\nReturns a tagged result.\n\n" <> row.doc
+
+    doc =
+      "`#{row.path}(#{Enum.join(row.args, ", ")}) -> #{row.result}`\n\nReturns a tagged result.\n\n" <>
+        row.doc
+
     types = %{"String" => "String.t()", "i64" => "integer()", "bool" => "boolean()"}
     spec = Enum.map_join(row.args, "", &(", " <> Map.fetch!(types, &1)))
-    Compiler.wrapper(row.name, params, spec, Map.fetch!(types, row.result), doc,
-      "SnakeBridge.Runtime.generated(ctx, #{inspect(ref)}, [#{args}])")
+
+    Compiler.wrapper(
+      row.name,
+      params,
+      spec,
+      Map.fetch!(types, row.result),
+      doc,
+      "SnakeBridge.Runtime.generated(ctx, #{inspect(ref)}, [#{args}])"
+    )
   end
 
   defp arm(row) do
     params = Enum.with_index(row.args)
-    extract = Enum.map_join(params, "\n", fn {type, i} ->
-      "            let Some(Value::#{@variants[type]}(a#{i})) = args.next() else { return DispatchOutcome::Rejected(\"invalid_argument\"); };"
-    end)
+
+    extract =
+      Enum.map_join(params, "\n", fn {type, i} ->
+        "            let Some(Value::#{@variants[type]}(a#{i})) = args.next() else { return DispatchOutcome::Rejected(\"invalid_argument\"); };"
+      end)
+
     args = Enum.map_join(params, ", ", fn {_, i} -> "a#{i}" end)
+
     """
             ("#{row.operation_id}", "#{row.interface_id}") => {
     #{extract}

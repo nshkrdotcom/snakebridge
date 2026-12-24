@@ -20,7 +20,8 @@ defmodule SnakeBridge.CompilerContractTest do
       "schema" => "snakebridge.observation/2",
       "symbols" => [
         %{
-          "identity" => ["math", "sqrt"], "route" => %{"module" => "math", "path" => ["sqrt"]},
+          "identity" => ["math", "sqrt"],
+          "route" => %{"module" => "math", "path" => ["sqrt"]},
           "kind" => "call",
           "provenance" => %{"source" => "checked-in"},
           "signatures" => "unknown",

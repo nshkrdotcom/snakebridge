@@ -9,15 +9,24 @@ defmodule SnakeBridge.Rust do
   @abi "snakebridge.rust/1"
 
   @impl true
-  def lower(%{scoped?: false, result_policy: policy},
-            %{abi: @abi, operation_id: op_id, interface_id: interface, args: types, result: result},
-            args, kwargs)
+  def lower(
+        %{scoped?: false, result_policy: policy},
+        %{abi: @abi, operation_id: op_id, interface_id: interface, args: types, result: result},
+        args,
+        kwargs
+      )
       when policy in [:copy, :strict_copy] and is_list(args) and is_list(types) and
-           kwargs == %{} and result in ["bool", "String", "i64"] do
+             kwargs == %{} and result in ["bool", "String", "i64"] do
     with true <- Contract.id?(op_id) and Contract.id?(interface),
          true <- length(args) == length(types) and length(types) <= 16,
          true <- Enum.zip(types, args) |> Enum.all?(fn {type, value} -> valid?(type, value) end) do
-      op = %Operation{namespace: @abi, name: op_id, ref: OperationRef.new(op_id, interface), payload: %{"args" => args}}
+      op = %Operation{
+        namespace: @abi,
+        name: op_id,
+        ref: OperationRef.new(op_id, interface),
+        payload: %{"args" => args}
+      }
+
       {:ok, op, nil}
     else
       {:error, _} = error -> error
@@ -32,6 +41,9 @@ defmodule SnakeBridge.Rust do
 
   defp valid?("bool", value), do: is_boolean(value)
   defp valid?("String", value), do: is_binary(value) and String.valid?(value)
-  defp valid?("i64", value), do: is_integer(value) and value in -9_223_372_036_854_775_808..9_223_372_036_854_775_807
+
+  defp valid?("i64", value),
+    do: is_integer(value) and value in -9_223_372_036_854_775_808..9_223_372_036_854_775_807
+
   defp valid?(_, _), do: false
 end

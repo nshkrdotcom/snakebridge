@@ -6,13 +6,16 @@ defmodule SnakeBridge.Compiler.Identity do
   Unresolved origins are local development identities; not publication identities.
   """
   def valid_origin?(nil), do: true
+
   def valid_origin?(family) when is_binary(family),
     do: byte_size(family) in 1..512 and String.valid?(family) and String.trim(family) != ""
+
   def valid_origin?(_), do: false
 
   def reconcile_origin(recorded, supplied) do
     if valid_origin?(supplied) and (is_nil(recorded) or recorded == supplied),
-      do: :ok, else: {:error, :invalid_or_conflicting_origin}
+      do: :ok,
+      else: {:error, :invalid_or_conflicting_origin}
   end
 
   def origin(language, supplied, fallback) do
@@ -28,15 +31,22 @@ defmodule SnakeBridge.Compiler.Identity do
   # Every direct binding has a scoped origin. Only a separately qualified
   # equivalence declaration may choose a shared, language-neutral contract.
   def operation(ir) do
-    {origin, item, projection, kind, semantic} = case ir.equivalence do
-      nil -> {{:native, ir.language, ir.origin}, ir.item, ir.projection, ir.kind, ir.semantic}
-      eq -> {{:shared, eq.family}, eq.item, eq.projection, eq.kind, eq.semantic}
-    end
+    {origin, item, projection, kind, semantic} =
+      case ir.equivalence do
+        nil -> {{:native, ir.language, ir.origin}, ir.item, ir.projection, ir.kind, ir.semantic}
+        eq -> {{:shared, eq.family}, eq.item, eq.projection, eq.kind, eq.semantic}
+      end
+
     op = fingerprint({"snakebridge.operation/3", origin, item, projection, kind})
     schema = SnakeBridge.Compiler.Schema.projection(semantic)
     iface = fingerprint({"snakebridge.interface/4", op, schema})
-    binding = fingerprint({"snakebridge.binding/1", op, iface, ir.language, ir.abi,
-                           ir.origin, ir.item, ir.projection, ir.kind, ir.semantic, ir.lowering})
+
+    binding =
+      fingerprint(
+        {"snakebridge.binding/1", op, iface, ir.language, ir.abi, ir.origin, ir.item,
+         ir.projection, ir.kind, ir.semantic, ir.lowering}
+      )
+
     %{operation_id: op, interface_id: iface, binding_id: binding}
   end
 
@@ -56,13 +66,20 @@ defmodule SnakeBridge.Compiler.Identity do
   defp encode(n) when is_float(n), do: field(?f, <<n::float-big-64>>)
   defp encode(tuple) when is_tuple(tuple), do: sequence(?t, Tuple.to_list(tuple))
   defp encode(list) when is_list(list), do: sequence(?l, list)
+
   defp encode(map) when is_map(map) and not is_struct(map) do
     pairs = Enum.map(map, fn {k, v} -> {IO.iodata_to_binary(encode(k)), encode(v)} end)
-    [<<?m, map_size(map)::unsigned-big-64>>,
-     Enum.map(Enum.sort_by(pairs, &elem(&1, 0)), fn {k, v} -> [k, v] end)]
+
+    [
+      <<?m, map_size(map)::unsigned-big-64>>,
+      Enum.map(Enum.sort_by(pairs, &elem(&1, 0)), fn {k, v} -> [k, v] end)
+    ]
   end
+
   defp field(tag, data), do: [<<tag, byte_size(data)::unsigned-big-64>>, data]
-  defp sequence(tag, items), do: [<<tag, length(items)::unsigned-big-64>>, Enum.map(items, &encode/1)]
+
+  defp sequence(tag, items),
+    do: [<<tag, length(items)::unsigned-big-64>>, Enum.map(items, &encode/1)]
 
   @doc false
   # Private build snapshot only. Neither an ABI nor a deployment approval.

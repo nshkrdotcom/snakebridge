@@ -31,11 +31,18 @@ defmodule SnakeBridge.Compiler.Static do
   end
 
   defp project([name, library, symbol, input, output], language, evidence, native) do
-    key = if language == "rust" and is_binary(library) and is_binary(symbol),
-      do: library <> "::" <> symbol, else: name
+    key =
+      if language == "rust" and is_binary(library) and is_binary(symbol),
+        do: library <> "::" <> symbol,
+        else: name
+
     observed = evidence[key]
-    digest = if(language == "rust", do: observed,
-      else: if(is_map(observed), do: observed["source_sha256"]))
+
+    digest =
+      if(language == "rust",
+        do: observed,
+        else: if(is_map(observed), do: observed["source_sha256"])
+      )
 
     cond do
       not Compiler.name?(name) ->
@@ -102,6 +109,7 @@ defmodule SnakeBridge.Compiler.Static do
       evidence["signature"] in ["observed", "unavailable"] and is_boolean(evidence["accepted"]) and
       (evidence["signature"] != "observed" or evidence["accepted"])
   end
+
   defp python_evidence?(_, _, _, _, _), do: false
 
   defp emit(module, language, plan) do
@@ -208,7 +216,11 @@ defmodule SnakeBridge.Compiler.Static do
       for e <- JSON.decode!(exports) do
         path = e["library"] <> "::" <> e["symbol"]
         %{"args" => [input], "result" => out} = functions[path]
-        suffix = if out == "Result<i64,String>", do: ~s[.map_err(snakepit_guest::HandlerError::Foreign)?], else: ""
+
+        suffix =
+          if out == "Result<i64,String>",
+            do: ~s[.map_err(snakepit_guest::HandlerError::Foreign)?],
+            else: ""
 
         """
         Export{retain: #{e["output"] == "handle"},borrow: #{e["input"] == "handle"},name: "#{e["name"]}",operation:"#{e["ref"]["operation_id"]}",interface:"#{e["ref"]["interface_id"]}",

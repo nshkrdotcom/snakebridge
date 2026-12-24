@@ -8,12 +8,22 @@ defmodule SnakeBridge.Observer do
       _ -> {:error, :observer_assets_unavailable}
     end
   end
+
   def profile(%SnakeBridge.Env.Resolution{} = resolution, args) when is_list(args) do
     with true <- SnakeBridge.Env.valid_resolution?(resolution),
          {:ok, path} <- python_path() do
-      {:ok, [command: resolution.executable,
-        args: SnakeBridge.Env.bundled_args([{path, "snakebridge_observe"}], [], "snakebridge_observe", args),
-        env: resolution.environment]}
+      {:ok,
+       [
+         command: resolution.executable,
+         args:
+           SnakeBridge.Env.bundled_args(
+             [{path, "snakebridge_observe"}],
+             [],
+             "snakebridge_observe",
+             args
+           ),
+         env: resolution.environment
+       ]}
     else
       false -> {:error, :invalid_environment_resolution}
       error -> error

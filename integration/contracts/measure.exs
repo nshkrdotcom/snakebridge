@@ -193,7 +193,10 @@ defmodule Measure do
         expected =
           if lang == "python", do: :zlib.compress(data), else: :binary.copy(<<238>>, size)
 
-        op = if lang == "python", do: &PyExample.compress_outcome/2, else: &RustExample.invert_outcome/2
+        op =
+          if lang == "python",
+            do: &PyExample.compress_outcome/2,
+            else: &RustExample.invert_outcome/2
 
         {"bytes-#{size}", size, if(size == 1_048_576, do: 10, else: 50),
          fn -> %{value: %Bytes{data: ^expected}} = op.(ctx, arg) end}

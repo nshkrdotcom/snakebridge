@@ -21,7 +21,8 @@ defmodule SnakeBridge.GeneratedBindingTest do
       "schema" => "snakebridge.observation/2",
       "symbols" => [
         %{
-          "identity" => ["fixture", "echo"], "route" => %{"module" => "fixture", "path" => ["echo"]},
+          "identity" => ["fixture", "echo"],
+          "route" => %{"module" => "fixture", "path" => ["echo"]},
           "kind" => "call",
           "provenance" => %{"source" => "recorded"},
           "signatures" => "unknown",

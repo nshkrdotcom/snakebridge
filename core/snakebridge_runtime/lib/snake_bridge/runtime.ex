@@ -32,12 +32,17 @@ defmodule SnakeBridge.Runtime do
     operation = %Invocation{ref: ref, input: arg}
 
     cond do
-      mode not in [:copy, :retain] -> reject(request(ctx, operation), Error.new(:invalid_result_policy))
+      mode not in [:copy, :retain] ->
+        reject(request(ctx, operation), Error.new(:invalid_result_policy))
+
       mode == :retain and ctx.result_policy == :strict_copy ->
         reject(request(ctx, operation), Error.new(:invalid_result_policy))
+
       mode == :retain and is_nil(ctx.scope) ->
         reject(request(ctx, operation), Error.new(:scope_required))
-      true -> submit(ctx, {:ok, operation})
+
+      true ->
+        submit(ctx, {:ok, operation})
     end
   end
 
@@ -49,7 +54,8 @@ defmodule SnakeBridge.Runtime do
       do: submit(ctx, {:ok, %Invocation{ref: ref, input: input}})
 
   def generated(ctx, ref, _),
-    do: reject(request(ctx, %Invocation{ref: ref, input: nil}), Error.new(:invalid_semantic_input))
+    do:
+      reject(request(ctx, %Invocation{ref: ref, input: nil}), Error.new(:invalid_semantic_input))
 
   @doc "Preserve omission, ordered keywords and result policy as bounded interface data."
   def generated_python(%Context{result_policy: :ref, scope: nil} = ctx, ref, args, _kwargs)
@@ -73,7 +79,8 @@ defmodule SnakeBridge.Runtime do
   end
 
   def generated_python(ctx, ref, _, _),
-    do: reject(request(ctx, %Invocation{ref: ref, input: nil}), Error.new(:invalid_semantic_input))
+    do:
+      reject(request(ctx, %Invocation{ref: ref, input: nil}), Error.new(:invalid_semantic_input))
 
   def shared_positional(ctx, ref, args, kwargs) when kwargs in [[], %{}],
     do: generated(ctx, ref, args)
@@ -99,11 +106,17 @@ defmodule SnakeBridge.Runtime do
          {:ok, configured} <- Context.with_requirements(context, hard) do
       submit(configured, {:ok, op})
     else
-      :error -> rejection(context, Error.new(:unsupported_binding_abi), frontend_namespace(abi))
+      :error ->
+        rejection(context, Error.new(:unsupported_binding_abi), frontend_namespace(abi))
+
       {:ok, %Operation{ref: ref}, _} when not is_nil(ref) ->
         rejection(context, Error.new(:unsupported_binding_abi), frontend_namespace(abi))
-      {:error, %Error{} = error} -> rejection(context, error, frontend_namespace(abi))
-      _ -> rejection(context, Error.new(:invalid_lowering), frontend_namespace(abi))
+
+      {:error, %Error{} = error} ->
+        rejection(context, error, frontend_namespace(abi))
+
+      _ ->
+        rejection(context, Error.new(:invalid_lowering), frontend_namespace(abi))
     end
   end
 
@@ -114,7 +127,8 @@ defmodule SnakeBridge.Runtime do
   def close_cursor(%Context{} = context, handle),
     do: submit(%{context | requirements: nil}, Python.cursor_operation(:close_cursor, handle))
 
-  def close_cursor(context, _), do: rejection(context, Error.new(:invalid_context), "snakebridge.python/2")
+  def close_cursor(context, _),
+    do: rejection(context, Error.new(:invalid_context), "snakebridge.python/2")
 
   def materialize(%Context{} = context, %Handle{} = handle) do
     submit(
@@ -128,7 +142,8 @@ defmodule SnakeBridge.Runtime do
     )
   end
 
-  def materialize(context, _), do: rejection(context, Error.new(:invalid_handle), "snakebridge.python/2")
+  def materialize(context, _),
+    do: rejection(context, Error.new(:invalid_handle), "snakebridge.python/2")
 
   def open_scope(%Context{} = context, owner_id) do
     request = %{resource_request(context, :open_scope, %{}) | scope: nil}

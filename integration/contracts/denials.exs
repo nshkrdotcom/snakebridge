@@ -48,8 +48,11 @@ defmodule Witness do
   def refused(state, events, token, deadline) do
     if Enum.any?(events, &match?({:acquired, ^token, _}, &1)),
       do: raise("denied profile acquired custody")
+
     case Enum.find(events, &match?({:failed, ^token, _}, &1)) do
-      {:failed, ^token, failure} -> {state, failure}
+      {:failed, ^token, failure} ->
+        {state, failure}
+
       nil ->
         {next, effects} = step(state, deadline)
         refused(next, effects, token, deadline)
@@ -101,16 +104,20 @@ for lang <- ["python", "rust"] do
   {:error, _} = I.capabilities(%{cl | host: "wrong.test"}, n)
   {:error, _} = I.capabilities(cl, Witness.id())
 
-  for {other, index} <- Enum.with_index([
-        %{c | client: put_in(cl.route.profiles[lang], String.duplicate("0", 64))},
-        %{c | profile: "bad"}
-      ]) do
+  for {other, index} <-
+        Enum.with_index([
+          %{c | client: put_in(cl.route.profiles[lang], String.duplicate("0", 64))},
+          %{c | profile: "bad"}
+        ]) do
     record = Path.join(dir, lang <> "-denied-#{index}.json")
     false = File.exists?(record)
     other = other |> Map.delete(:provider) |> Map.put(:record, record)
     token = make_ref()
     deadline = Witness.at()
-    {state, events} = Snakepit.Sub.Independent.begin(%{plan | custody: other}, Witness.id(), deadline, token)
+
+    {state, events} =
+      Snakepit.Sub.Independent.begin(%{plan | custody: other}, Witness.id(), deadline, token)
+
     {state, %{reason: %Snakepit.Core.Error{}}} = Witness.refused(state, events, token, deadline)
     :ok = Snakepit.Sub.Independent.terminate(state)
     false = File.exists?(record)
@@ -125,28 +132,39 @@ for lang <- ["python", "rust"] do
   token = make_ref()
   deadline = Witness.at()
   false = File.exists?(c.record)
-  {state, [{:accepted, ^token}]} = Snakepit.Sub.Independent.begin(plan, Witness.id(), deadline, token)
+
+  {state, [{:accepted, ^token}]} =
+    Snakepit.Sub.Independent.begin(plan, Witness.id(), deadline, token)
+
   false = File.exists?(c.record)
   {state, []} = Witness.step(state, deadline)
-  record = receive do
-    {:intent_persisted, path, record} when path == c.record -> record
-  after
-    0 -> raise "prepare submitted without durable intent witness"
-  end
+
+  record =
+    receive do
+      {:intent_persisted, path, record} when path == c.record -> record
+    after
+      0 -> raise "prepare submitted without durable intent witness"
+    end
+
   {:ok, ^record} = Snakepit.Managed.Intent.load(c.record)
   {:ok, a} = Snakepit.Managed.Intent.anchor(record)
   raw = Base.decode64!(record["raw"])
+
   receive do
     {:sub_reply, _, {:ok, ^a}} -> :ok
   after
     max(0, deadline - System.monotonic_time(:millisecond)) -> raise "prepare receipt missing"
   end
+
   # Deliberately cut after the real prepare receipt but before feeding it to
   # the adapter, so its automatic connect/START cannot execute. The durable
   # original anchor and exact bytes own the following raw START receipt cut.
   :ok = Snakepit.Sub.Independent.terminate(state)
   attach_at = Witness.at()
-  {:ok, _, conn} = Agent.attach(a, Witness.claim(cl, 0, record["claim"]), attach_at, attach_at, self())
+
+  {:ok, _, conn} =
+    Agent.attach(a, Witness.claim(cl, 0, record["claim"]), attach_at, attach_at, self())
+
   :ok = :ssl.setopts(conn.port, active: false, packet: 0)
 
   payload =

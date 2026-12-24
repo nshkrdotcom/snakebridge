@@ -5,7 +5,14 @@ for {lang, exe} <- [
       {"rust", ContractPaths.guest()}
     ] do
   digest = SnakeBridge.Launch.artifact!(lang, exe)
-  SnakeBridge.Observer.Linked.seal(lang, Path.expand(exe), digest, "generated/lib/#{lang}.ex",
-    "generated/#{lang}.json")
+
+  SnakeBridge.Observer.Linked.seal(
+    lang,
+    Path.expand(exe),
+    digest,
+    "generated/lib/#{lang}.ex",
+    "generated/#{lang}.json"
+  )
+
   IO.puts("#{lang} executable SHA-256 #{digest}")
 end

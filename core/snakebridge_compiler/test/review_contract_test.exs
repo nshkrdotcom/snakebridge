@@ -4,22 +4,35 @@ defmodule SnakeBridge.ReviewContractTest do
   alias SnakeBridge.Compiler.Static
 
   defp observation(module, path) do
-    %{"identity" => [module | path], "route" => %{"module" => module, "path" => path},
-      "kind" => "call", "provenance" => %{"source" => "reviewed"}, "signatures" => "unknown"}
+    %{
+      "identity" => [module | path],
+      "route" => %{"module" => module, "path" => path},
+      "kind" => "call",
+      "provenance" => %{"source" => "reviewed"},
+      "signatures" => "unknown"
+    }
   end
-  defp normalize(symbol), do: Compiler.normalize(%{"schema" => "snakebridge.observation/2", "symbols" => [symbol]})
+
+  defp normalize(symbol),
+    do: Compiler.normalize(%{"schema" => "snakebridge.observation/2", "symbols" => [symbol]})
 
   defp evidence([_, library, symbol, input, output], status \\ "observed", accepted \\ true) do
-    %{"source_sha256" => String.duplicate("a", 64),
+    %{
+      "source_sha256" => String.duplicate("a", 64),
       "callable" => %{"module" => library, "path" => [symbol]},
       "declared" => %{"input" => input, "output" => output},
-      "signature" => status, "accepted" => accepted}
+      "signature" => status,
+      "accepted" => accepted
+    }
   end
 
   test "reviewed import module and attribute path are explicit and identity-bound" do
     symbol = observation("urllib.parse", ["quote"])
     assert {:ok, [record]} = normalize(symbol)
-    assert {:error, :invalid_selection} = Compiler.project_python(record, "Reviewed.Url", "quote", nil)
+
+    assert {:error, :invalid_selection} =
+             Compiler.project_python(record, "Reviewed.Url", "quote", nil)
+
     assert {:ok, binding} = Compiler.project_python(record, "Reviewed.Url", "url_quote", nil)
     assert binding.ir.lowering.module == "urllib.parse"
     assert binding.ir.lowering.path == ["quote"]
@@ -34,24 +47,41 @@ defmodule SnakeBridge.ReviewContractTest do
 
   test "unavailable unary signature requires accepted matching declaration" do
     row = ~w(retain builtins bytearray bytes handle)
+
     assert {:error, {:unreviewed_signature, "retain"}} =
-             Static.python("Reviewed.Buffer", [row], %{"retain" => evidence(row, "unavailable", false)})
+             Static.python("Reviewed.Buffer", [row], %{
+               "retain" => evidence(row, "unavailable", false)
+             })
+
     assert {source, exports} =
-             Static.python("Reviewed.Buffer", [row], %{"retain" => evidence(row, "unavailable", true)})
+             Static.python("Reviewed.Buffer", [row], %{
+               "retain" => evidence(row, "unavailable", true)
+             })
+
     assert is_binary(source) and is_binary(exports)
     mismatched = put_in(evidence(row)["callable"]["module"], "other")
+
     assert {:error, {:invalid_static_evidence, "retain"}} =
              Static.python("Reviewed.Buffer", [row], %{"retain" => mismatched})
   end
 
   test "static ownership combinations are closed and unsupported signatures typed" do
     row = ~w(both library both handle handle)
+
     assert {:error, {:unsupported_resource_policy, "both"}} =
              Static.python("Reviewed.Buffer", [row], %{"both" => evidence(row)})
-    function = %{"args" => ["i64"], "result" => "Result<Vec<u8>,String>",
-                 "hidden" => false, "deprecated" => false, "source_sha256" => String.duplicate("a", 64)}
+
+    function = %{
+      "args" => ["i64"],
+      "result" => "Result<Vec<u8>,String>",
+      "hidden" => false,
+      "deprecated" => false,
+      "source_sha256" => String.duplicate("a", 64)
+    }
+
     assert {:error, {:invalid_rust_binding, "lib::call"}} =
              Static.rust("Reviewed.Rust", %{"lib::call" => function}, %{})
+
     supported = %{function | "result" => "Result<i64,String>"}
     assert {_, _, driver} = Static.rust("Reviewed.Rust", %{"lib::call" => supported}, %{})
     assert driver =~ "map_err(snakepit_guest::HandlerError::Foreign)"
@@ -59,22 +89,34 @@ defmodule SnakeBridge.ReviewContractTest do
   end
 
   test "the three reviewed ownership modes emit exact policy declarations" do
-    rows = [~w(copy library copy bytes bytes), ~w(retain library retain bytes handle),
-            ~w(size library size handle i64)]
+    rows = [
+      ~w(copy library copy bytes bytes),
+      ~w(retain library retain bytes handle),
+      ~w(size library size handle i64)
+    ]
+
     evidence = Map.new(rows, fn row -> {hd(row), evidence(row)} end)
     assert {source, table} = Static.python("Reviewed.Buffer", rows, evidence)
     assert source =~ ":retain"
+
     assert Enum.map(JSON.decode!(table), &{&1["input"], &1["output"]}) ==
-      [{"bytes", "bytes"}, {"bytes", "handle"}, {"handle", "i64"}]
+             [{"bytes", "bytes"}, {"bytes", "handle"}, {"handle", "i64"}]
   end
 
   test "source evidence uses qualified Rust identity and export collisions are rejected" do
     f = %{"args" => ["i64"], "result" => "i64", "hidden" => false, "deprecated" => false}
-    functions = %{"alpha::echo" => Map.put(f, "source_sha256", String.duplicate("a", 64)),
-                  "beta::other" => Map.put(f, "source_sha256", String.duplicate("b", 64))}
+
+    functions = %{
+      "alpha::echo" => Map.put(f, "source_sha256", String.duplicate("a", 64)),
+      "beta::other" => Map.put(f, "source_sha256", String.duplicate("b", 64))
+    }
+
     assert {_, table, _} = Static.rust("Reviewed.Rust", functions, %{})
     rows = JSON.decode!(table)
-    assert Enum.find(rows, &(&1["library"] == "beta"))["source_sha256"] == String.duplicate("b", 64)
+
+    assert Enum.find(rows, &(&1["library"] == "beta"))["source_sha256"] ==
+             String.duplicate("b", 64)
+
     duplicate = Map.put(functions, "beta::echo", functions["beta::other"])
     assert {:error, {:duplicate_export, _}} = Static.rust("Reviewed.Rust", duplicate, %{})
   end

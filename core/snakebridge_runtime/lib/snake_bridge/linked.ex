@@ -17,6 +17,7 @@ defmodule SnakeBridge.Linked do
 
   defp supported?(spec) do
     types = ~w(i64 boolean float bytes string list handle)
+
     spec["input"] in types and spec["output"] in types and
       not (spec["input"] == "handle" and spec["output"] == "handle")
   end
@@ -26,6 +27,7 @@ defmodule SnakeBridge.Linked do
 
   defp valid("handle", %Snakepit.Core.Handle{kind: "buffer"} = handle),
     do: Snakepit.Core.Handle.validate(handle) == :ok
+
   defp valid("boolean", v), do: is_boolean(v)
   defp valid("float", v), do: is_float(v)
   defp valid("bytes", %Bytes{data: data}), do: is_binary(data)

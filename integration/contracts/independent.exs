@@ -14,8 +14,11 @@ defmodule Probe do
 
     observer = fn parent, event, _ ->
       case event do
-        {:noreply, %{state: %{lease: %{seq: seq, pending: false}}}} when seq > 1 -> send(parent, {tag, seq})
-        _ -> :ok
+        {:noreply, %{state: %{lease: %{seq: seq, pending: false}}}} when seq > 1 ->
+          send(parent, {tag, seq})
+
+        _ ->
+          :ok
       end
 
       parent
@@ -25,7 +28,9 @@ defmodule Probe do
 
     try do
       case :sys.get_state(pid) do
-        %{state: %{lease: %{seq: seq, pending: false}}} when seq > 1 -> seq
+        %{state: %{lease: %{seq: seq, pending: false}}} when seq > 1 ->
+          seq
+
         _ ->
           receive do
             {^tag, seq} -> seq
@@ -93,26 +98,42 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
     scope_name = Atom.to_string(scope)
     sid = Base.decode16!(sid_hex, case: :lower)
     {:ok, row} = SubInd.inspect(c.client, c.namespace, sid)
-    %{"record" => %{"session" => ^sid_hex, "incarnation" => ^generation,
-                   "scope" => ^scope_name}} = row
+
+    %{"record" => %{"session" => ^sid_hex, "incarnation" => ^generation, "scope" => ^scope_name}} =
+      row
 
     # This crash history reached readiness: never_started is not acceptable.
-    observed = case row do
-      %{"anchor" => ^anchor, "attachment_epoch" => "1", "attach_id" => ^claim,
-        "record" => %{"phase" => "sealed", "locked" => true}} -> :sealed
-      %{"anchor" => nil, "attachment_epoch" => nil, "attach_id" => nil,
-        "record" => %{"phase" => "settled", "locked" => false}} -> :settled
-    end
+    observed =
+      case row do
+        %{
+          "anchor" => ^anchor,
+          "attachment_epoch" => "1",
+          "attach_id" => ^claim,
+          "record" => %{"phase" => "sealed", "locked" => true}
+        } ->
+          :sealed
+
+        %{
+          "anchor" => nil,
+          "attachment_epoch" => nil,
+          "attach_id" => nil,
+          "record" => %{"phase" => "settled", "locked" => false}
+        } ->
+          :settled
+      end
 
     {:ok, %{cleanup: {:confirmed, ^scope}, containment_actual: ^scope} = proof} =
       Direct.reclaim(c)
+
     # Lease expiry can settle the record after the inspection above. Reclaim
     # takes its own fresh observation; its terminal path proves containment
     # cleanup without manufacturing a root-process termination reason.
-    evidence = case Map.fetch(proof, :termination_reason) do
-      {:ok, reason} when reason in [:cancelled, :owner_down] -> {:root_termination, reason}
-      :error -> :terminal_record
-    end
+    evidence =
+      case Map.fetch(proof, :termination_reason) do
+        {:ok, reason} when reason in [:cancelled, :owner_down] -> {:root_termination, reason}
+        :error -> :terminal_record
+      end
+
     false = File.exists?(c.record)
     IO.inspect({lang, :recovered, scope, observed, evidence})
   else

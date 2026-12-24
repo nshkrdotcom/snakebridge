@@ -6,10 +6,14 @@ defmodule SnakeBridge.RuntimeTest do
 
   test "projection preserves refusal identity and quarantines malformed receipts" do
     result = Runtime.unary(nil, nil, 0, :copy)
+
     assert {:error, %SnakeBridge.Error{kind: :rejected, code: :invalid_context, request_id: id}} =
              SnakeBridge.Result.project(result)
+
     assert id == result.request_id
-    assert {:error, %SnakeBridge.Error{kind: :uncertain, resource_safety: :quarantine, details: %{}}} =
+
+    assert {:error,
+            %SnakeBridge.Error{kind: :uncertain, resource_safety: :quarantine, details: %{}}} =
              SnakeBridge.Result.project(Map.delete(result, :trace))
   end
 
@@ -18,6 +22,7 @@ defmodule SnakeBridge.RuntimeTest do
 
     def invoke(target, request, _opts) do
       {kind, id} = target.selector
+
       %Outcome{
         status: :completed,
         request_id: request.request_id,
@@ -32,7 +37,6 @@ defmodule SnakeBridge.RuntimeTest do
         }
       }
     end
-
   end
 
   defp context(selector) do
@@ -44,7 +48,12 @@ defmodule SnakeBridge.RuntimeTest do
   test "target selection never changes the Python operation or supplied causality" do
     for selector <- [{:worker, "direct"}, {:pool, "cpu"}, {"custom", "remote"}] do
       assert {:ok, ctx} = context(selector)
-      result = Runtime.invoke(ctx, %{abi: 2, kind: :call, module: "fixture", path: ["echo"]}, [nil], %{"timeout" => 4})
+
+      result =
+        Runtime.invoke(ctx, %{abi: 2, kind: :call, module: "fixture", path: ["echo"]}, [nil], %{
+          "timeout" => 4
+        })
+
       assert %Outcome{status: :completed, trace: %Trace{trace_id: "trace-1"}} = result
       {kind, id} = selector
       assert result.value["target"] == [to_string(kind), id]
@@ -70,12 +79,23 @@ defmodule SnakeBridge.RuntimeTest do
   test "invalid contexts and argument containers fail without invoking an executor" do
     target = %Target{authority_id: "application", selector: {:worker, "one"}}
     assert {:error, _} = Context.new(target, [])
+
     assert {:error, %{code: :executor_unavailable}} =
              Context.new(target, executor: SnakeBridge.AbsentExecutor)
+
     assert {:error, %{code: :invalid_executor}} = Context.new(target, executor: Enum)
-    assert {:error, %{code: :invalid_context}} = Context.new(target, executor: Direct, node: "other-owner")
+
+    assert {:error, %{code: :invalid_context}} =
+             Context.new(target, executor: Direct, node: "other-owner")
+
     assert {:ok, ctx} = context({:worker, "direct"})
+
     assert %Outcome{status: :rejected} =
-             Runtime.invoke(ctx, %{abi: 2, kind: :call, module: "fixture", path: ["echo"]}, [], ctx)
+             Runtime.invoke(
+               ctx,
+               %{abi: 2, kind: :call, module: "fixture", path: ["echo"]},
+               [],
+               ctx
+             )
   end
 end

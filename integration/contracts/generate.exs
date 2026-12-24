@@ -16,7 +16,11 @@ rows = [
   ~w(compress zlib compress bytes bytes)
 ]
 
-evidence = SnakeBridge.Observer.Linked.python(Path.expand(ContractPaths.python()), rows, accept_unavailable: ["retain"])
+evidence =
+  SnakeBridge.Observer.Linked.python(Path.expand(ContractPaths.python()), rows,
+    accept_unavailable: ["retain"]
+  )
+
 {source, exports} = SnakeBridge.Compiler.Static.python("PyExample", rows, evidence)
 
 SnakeBridge.Observer.Linked.publish("generated/lib/python.ex", source)

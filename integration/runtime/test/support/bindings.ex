@@ -15,7 +15,10 @@ defmodule SnakeBridge.RuntimeFixture.Bindings do
         Enum.map(kinds, fn {name, kind, path} ->
           %{
             "identity" => [if(name == "sqrt", do: "math", else: "snakebridge_fixture") | path],
-            "route" => %{"module" => if(name == "sqrt", do: "math", else: "snakebridge_fixture"), "path" => path},
+            "route" => %{
+              "module" => if(name == "sqrt", do: "math", else: "snakebridge_fixture"),
+              "path" => path
+            },
             "kind" => kind,
             "provenance" => %{"source" => "checked-in-fixture"},
             "signatures" => "unknown"

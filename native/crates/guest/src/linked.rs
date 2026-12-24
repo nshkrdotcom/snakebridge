@@ -25,7 +25,9 @@ impl CopyValue for f64 {
     }
     fn write(self) -> Output {
         if !self.is_finite() {
-            return Err(HandlerError::InvalidResult("Expected a finite float result".into()));
+            return Err(HandlerError::InvalidResult(
+                "Expected a finite float result".into(),
+            ));
         }
         Ok((json!({"type":"float","value":self}), vec![]))
     }
@@ -54,7 +56,9 @@ impl CopyValue for String {
     }
     fn write(self) -> Output {
         if self.len() > 1_048_576 {
-            return Err(HandlerError::InvalidResult("String result exceeds the value limit".into()));
+            return Err(HandlerError::InvalidResult(
+                "String result exceeds the value limit".into(),
+            ));
         }
         Ok((json!({"type":"string","value":self}), vec![]))
     }
@@ -67,7 +71,9 @@ impl CopyValue for Vec<u8> {
     }
     fn write(self) -> Output {
         if self.len() > 1_048_576 {
-            return Err(HandlerError::InvalidResult("Buffer result exceeds the value limit".into()));
+            return Err(HandlerError::InvalidResult(
+                "Buffer result exceeds the value limit".into(),
+            ));
         }
         Ok((
             json!({"type":"bytes","value":{"offset":0,"length":self.len()}}),
@@ -89,7 +95,9 @@ impl CopyValue for Vec<i64> {
     }
     fn write(self) -> Output {
         if self.len() > 9_999 {
-            return Err(HandlerError::InvalidResult("List result exceeds the value limit".into()));
+            return Err(HandlerError::InvalidResult(
+                "List result exceeds the value limit".into(),
+            ));
         }
         let items: Vec<_> = self
             .into_iter()
@@ -121,8 +129,10 @@ pub struct Table {
 }
 impl Table {
     pub fn new(exports: &'static [Export]) -> Result<Self> {
-        if exports.is_empty() || exports.len() > 4096
-            || !exports.windows(2).all(|w| w[0].name < w[1].name) {
+        if exports.is_empty()
+            || exports.len() > 4096
+            || !exports.windows(2).all(|w| w[0].name < w[1].name)
+        {
             return Err("exports must be strictly ordered");
         }
         if exports.iter().any(|e| e.retain && e.borrow) {
@@ -197,9 +207,7 @@ impl Table {
                 }
                 let mut ids: Vec<String> = Vec::with_capacity(items.len());
                 for item in items {
-                    if item["type"] != "handle"
-                        || item.as_object().map(|o| o.len()) != Some(2)
-                    {
+                    if item["type"] != "handle" || item.as_object().map(|o| o.len()) != Some(2) {
                         return Err("release".into());
                     }
                     let (id, _) = self.buffer(&item["value"])?;
@@ -262,8 +270,9 @@ impl Handler for Table {
         if !e.retain {
             return Ok((value, raw));
         }
-        snakepit_wire::unary_bytes(&value, &raw)
-            .map_err(|_| HandlerError::InvalidResult("Invalid retained buffer representation".into()))?;
+        snakepit_wire::unary_bytes(&value, &raw).map_err(|_| {
+            HandlerError::InvalidResult("Invalid retained buffer representation".into())
+        })?;
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|_| "random")?;
         let id = format!("{:032x}", u128::from_be_bytes(bytes));
@@ -334,16 +343,36 @@ mod ownership_tests {
         Ok((json!({"type":"integer","value":"1"}), vec![1]))
     }
     static BOTH: &[Export] = &[Export {
-        retain: true, borrow: true, name: "both", operation: "op", interface: "if", call: copied,
+        retain: true,
+        borrow: true,
+        name: "both",
+        operation: "op",
+        interface: "if",
+        call: copied,
     }];
     static COPY: &[Export] = &[Export {
-        retain: false, borrow: false, name: "copy", operation: "op", interface: "if", call: copied,
+        retain: false,
+        borrow: false,
+        name: "copy",
+        operation: "op",
+        interface: "if",
+        call: copied,
     }];
     static BAD: &[Export] = &[Export {
-        retain: true, borrow: false, name: "bad", operation: "op", interface: "if", call: invalid_retained,
+        retain: true,
+        borrow: false,
+        name: "bad",
+        operation: "op",
+        interface: "if",
+        call: invalid_retained,
     }];
     static BORROW: &[Export] = &[Export {
-        retain: false, borrow: true, name: "copy", operation: "op", interface: "if", call: copied,
+        retain: false,
+        borrow: true,
+        name: "copy",
+        operation: "op",
+        interface: "if",
+        call: copied,
     }];
     fn scope() -> Value {
         json!({"authority_id":"a","authority_epoch":"e","domain_id":"w",
@@ -352,14 +381,16 @@ mod ownership_tests {
     fn table(count: usize) -> (Table, Vec<Value>) {
         let mut t = Table::new(COPY).unwrap();
         t.scope = Some(scope());
-        let handles = (0..count).map(|n| {
-            let id = n.to_string();
-            let handle = json!({"id":id,"kind":"buffer","authority_id":"a",
+        let handles = (0..count)
+            .map(|n| {
+                let id = n.to_string();
+                let handle = json!({"id":id,"kind":"buffer","authority_id":"a",
                 "authority_epoch":"e","domain_id":"w","domain_epoch":"i",
                 "scope_id":"s","scope_generation":0,"owner_id":"o"});
-            t.objects.insert(id, (handle.clone(), vec![7]));
-            json!({"type":"handle","value":handle})
-        }).collect();
+                t.objects.insert(id, (handle.clone(), vec![7]));
+                json!({"type":"handle","value":handle})
+            })
+            .collect();
         (t, handles)
     }
     fn release(items: Vec<Value>) -> Value {
@@ -369,12 +400,18 @@ mod ownership_tests {
     #[test]
     fn reject_combined_policy_and_invalid_conversion() {
         assert!(Table::new(BOTH).is_err());
-        assert!(matches!(f64::INFINITY.write(), Err(HandlerError::InvalidResult(_))));
+        assert!(matches!(
+            f64::INFINITY.write(),
+            Err(HandlerError::InvalidResult(_))
+        ));
         let mut t = Table::new(BAD).unwrap();
         t.scope = Some(scope());
         let request = json!({"scope":scope(),"operation":{"namespace":"rust","name":"bad",
             "ref":{"operation_id":"op","interface_id":"if"},"payload":{"type":"integer","value":"1"}}});
-        assert!(matches!(t.invoke(&request, &[], 1000), Err(HandlerError::InvalidResult(_))));
+        assert!(matches!(
+            t.invoke(&request, &[], 1000),
+            Err(HandlerError::InvalidResult(_))
+        ));
         assert!(t.staged.is_none());
         assert!(t.objects.is_empty());
     }
@@ -393,8 +430,11 @@ mod ownership_tests {
         let (mut t, items) = table(2);
         let mut missing = items[1].clone();
         missing["value"]["id"] = "missing".into();
-        for input in [vec![items[0].clone(), items[0].clone()],
-                      vec![items[0].clone(), missing], vec![items[0].clone(); 33]] {
+        for input in [
+            vec![items[0].clone(), items[0].clone()],
+            vec![items[0].clone(), missing],
+            vec![items[0].clone(); 33],
+        ] {
             assert!(t.invoke(&release(input), &[], 1000).is_err());
             assert_eq!(t.objects.len(), 2);
             assert!(t.staged.is_none());
@@ -422,8 +462,17 @@ mod ownership_tests {
         let mut owned = Vec::<u8>::read(&value, &bytes).unwrap();
         owned[0] = 9;
         assert_eq!(bytes, vec![1, 2, 3]);
-        assert!(Vec::<u8>::read(&json!({"type":"bytes","value":{"offset":1,"length":2}}), &bytes).is_err());
+        assert!(Vec::<u8>::read(
+            &json!({"type":"bytes","value":{"offset":1,"length":2}}),
+            &bytes
+        )
+        .is_err());
         assert!(Vec::<u8>::read(&value, &[1, 2, 3, 4]).is_err());
-        assert!(Vec::<u8>::read(&json!({"type":"bytes","value":{"offset":0,"length":0}}), &[]).unwrap().is_empty());
+        assert!(Vec::<u8>::read(
+            &json!({"type":"bytes","value":{"offset":0,"length":0}}),
+            &[]
+        )
+        .unwrap()
+        .is_empty());
     }
 }

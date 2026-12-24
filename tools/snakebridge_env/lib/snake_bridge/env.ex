@@ -24,13 +24,17 @@ defmodule SnakeBridge.Env do
   @moduledoc "Explicit Python environment resolution and preparation planning, independent of execution and compilation."
   alias SnakeBridge.Env.{Spec, Evidence, Resolution}
   def resolve(spec, opts \\ [])
+
   def resolve(%Spec{} = spec, opts) when is_list(opts) do
     with {:ok, provider} <- provider(spec.provider), do: provider.resolve(spec, opts)
   end
+
   def resolve(_, _), do: {:error, :invalid_environment_spec}
+
   def preparation_plan(%Spec{} = spec, opts \\ []) do
     with {:ok, provider} <- provider(spec.provider), do: provider.preparation_plan(spec, opts)
   end
+
   def provider(:existing), do: {:ok, SnakeBridge.Env.Providers.Existing}
   def provider(:uv), do: {:ok, SnakeBridge.Env.Providers.Uv}
   def provider(:venv), do: {:ok, SnakeBridge.Env.Providers.Venv}
@@ -40,28 +44,47 @@ defmodule SnakeBridge.Env do
   def existing(python, opts) when is_binary(python) do
     executable = System.find_executable(python)
     environment = Keyword.get(opts, :environment, [])
-    if is_binary(executable) and is_list(environment) and Enum.all?(environment, fn
-      {key, value} when is_binary(key) and is_binary(value) -> key not in ["PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONSTARTUP"] and key != "" and not String.contains?(key, ["=", <<0>>]) and not String.contains?(value, <<0>>)
-      _ -> false
-    end) and length(Enum.uniq_by(environment, &elem(&1, 0))) == length(environment) do
-      {:ok, %Resolution{executable: Path.expand(executable), environment: environment,
-        evidence: %Evidence{facts: Keyword.get(opts, :evidence, %{}), source: :operator_attested}}}
+
+    if is_binary(executable) and is_list(environment) and
+         Enum.all?(environment, fn
+           {key, value} when is_binary(key) and is_binary(value) ->
+             key not in ["PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONSTARTUP"] and
+               key != "" and not String.contains?(key, ["=", <<0>>]) and
+               not String.contains?(value, <<0>>)
+
+           _ ->
+             false
+         end) and length(Enum.uniq_by(environment, &elem(&1, 0))) == length(environment) do
+      {:ok,
+       %Resolution{
+         executable: Path.expand(executable),
+         environment: environment,
+         evidence: %Evidence{facts: Keyword.get(opts, :evidence, %{}), source: :operator_attested}
+       }}
     else
       {:error, :interpreter_unavailable_or_invalid_environment}
     end
   end
+
   def existing(_, _), do: {:error, :invalid_interpreter}
 
   @doc "Validate an explicitly constructed local resolution without discovering an interpreter."
-  def valid_resolution?(%Resolution{executable: executable, environment: environment, evidence: %Evidence{}}) do
+  def valid_resolution?(%Resolution{
+        executable: executable,
+        environment: environment,
+        evidence: %Evidence{}
+      }) do
     is_binary(executable) and Path.type(executable) == :absolute and is_list(environment) and
       Enum.all?(environment, fn
         {key, value} when is_binary(key) and is_binary(value) ->
           key not in ["PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONSTARTUP"] and key != "" and
             not String.contains?(key, ["=", <<0>>]) and not String.contains?(value, <<0>>)
-        _ -> false
+
+        _ ->
+          false
       end) and length(Enum.uniq_by(environment, &elem(&1, 0))) == length(environment)
   end
+
   def valid_resolution?(_), do: false
 
   @doc "Run a bundled entry point in isolated Python with verified package origins."
@@ -83,7 +106,15 @@ defmodule SnakeBridge.Env do
     sys.argv = [entry] + sys.argv[4+2*n+m:]
     runpy.run_module(entry, run_name='__main__')
     """
-    ["-I", "-c", script, Integer.to_string(length(assets)), Integer.to_string(length(modules)), entry] ++
+
+    [
+      "-I",
+      "-c",
+      script,
+      Integer.to_string(length(assets)),
+      Integer.to_string(length(modules)),
+      entry
+    ] ++
       Enum.flat_map(assets, fn {root, package} -> [root, package] end) ++ modules ++ args
   end
 end
@@ -94,23 +125,40 @@ defmodule SnakeBridge.Env.Compatibility do
   No observation fingerprint or generation ID alone implies permission.
   """
   def approve(deployment_id, authority, bindings, evidence, policy)
-      when is_binary(deployment_id) and is_map(authority) and is_map(bindings) and map_size(bindings) in 1..4096 and is_function(policy, 4) do
+      when is_binary(deployment_id) and is_map(authority) and is_map(bindings) and
+             map_size(bindings) in 1..4096 and is_function(policy, 4) do
     case policy.(deployment_id, authority, bindings, evidence) do
       {:ok, claims} when is_map(claims) ->
-        {:ok, %{deployment_id: deployment_id, authority: authority, bindings: bindings, claims: claims}}
-      {:error, _} = error -> error
-      _ -> {:error, :compatibility_not_established}
+        {:ok,
+         %{deployment_id: deployment_id, authority: authority, bindings: bindings, claims: claims}}
+
+      {:error, _} = error ->
+        error
+
+      _ ->
+        {:error, :compatibility_not_established}
     end
   end
 
-  def permit(%{deployment_id: deployment, authority: authority, bindings: bindings, claims: claims},
-             %{"operation_id" => op, "interface_id" => interface} = contract, authority) do
+  def permit(
+        %{deployment_id: deployment, authority: authority, bindings: bindings, claims: claims},
+        %{"operation_id" => op, "interface_id" => interface} = contract,
+        authority
+      ) do
     with true <- map_size(contract) == 2 and is_binary(op) and is_binary(interface),
          {:ok, id} when is_binary(id) and byte_size(id) > 0 <- Map.fetch(bindings, contract) do
-      {:ok, %{deployment_id: deployment, authority: authority, contract: contract, binding_id: id, claims: claims}}
+      {:ok,
+       %{
+         deployment_id: deployment,
+         authority: authority,
+         contract: contract,
+         binding_id: id,
+         claims: claims
+       }}
     else
       _ -> {:error, :unapproved_contract}
     end
   end
+
   def permit(_, _, _), do: {:error, :stale_compatibility_approval}
 end

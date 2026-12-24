@@ -24,14 +24,14 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "markdown", specifier = "==3.10.2" },
-    { name = "snakebridge-guest", editable = "../python" },
-    { name = "snakepit-guest", editable = "../../snakepit/python" },
+    { name = "snakebridge-guest", directory = "../python" },
+    { name = "snakepit-guest", directory = "../../snakepit/python" },
 ]
 
 [[package]]
 name = "snakebridge-guest"
 version = "1.0.0"
-source = { editable = "../python" }
+source = { directory = "../python" }
 dependencies = [
     { name = "snakepit-guest" },
 ]
@@ -42,7 +42,7 @@ requires-dist = [{ name = "snakepit-guest", specifier = "==1.0.0" }]
 [[package]]
 name = "snakepit-guest"
 version = "1.0.0"
-source = { editable = "../../snakepit/python" }
+source = { directory = "../../snakepit/python" }
 
 [package.metadata]
 requires-dist = [

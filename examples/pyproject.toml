@@ -5,5 +5,5 @@ requires-python = "==3.13.*"
 dependencies = ["Markdown==3.10.2", "snakebridge-guest", "snakepit-guest"]
 
 [tool.uv.sources]
-snakebridge-guest = { path = "../python", editable = true }
-snakepit-guest = { path = "../../snakepit/python", editable = true }
+snakebridge-guest = { path = "../python" }
+snakepit-guest = { path = "../../snakepit/python" }

@@ -8,6 +8,10 @@ These development examples use two real libraries and generated Elixir clients. 
 
 The shell script starts `elixir examples/run.exs`. Elixir checks the tools, installs locked dependencies, generates the clients, builds the guests and runs the examples. The first build needs network access or populated package caches. Later runs reuse local builds. The observer and local relay reuse their owning repositories’ Cargo targets; the Markdown guest uses its own Rust project target. An explicitly configured signed development target takes precedence.
 
+The locked Python SDK dependencies are installed as non-editable packages in
+`examples/.venv`. Sealing binds the installed SDK source, not an editable
+checkout link. Changes to SDK source invalidate the local wheel cache.
+
 ## Prerequisites
 
 Keep `snakebridge`, `snakepit` and `sub` as sibling source checkouts. Use Elixir 1.20 on OTP 29 with Mix and Hex, a native toolchain (`cc` on Linux or MSVC on Windows), rustup with Rust 1.98.0 and Cargo, and uv for Python. Both languages use Rust to build the Sub guardian. If needed, install Hex with `mix local.hex` and the toolchain with `rustup toolchain install 1.98.0`. uv selects or downloads CPython 3.13 and manages `examples/.venv`.

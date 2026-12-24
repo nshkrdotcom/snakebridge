@@ -228,15 +228,15 @@ def await_retention(env, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("fixture", type=Path)
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--export", type=Path, help="save the public signed registry for another target")
-    group.add_argument("--registry", type=Path, help="consume an existing public snapshot")
-    parser.add_argument("--key-sha256", help="trusted fingerprint of the snapshot public_key file")
+    modes = parser.add_subparsers(dest="mode", required=True)
+    export = modes.add_parser("export", help="build one public signed snapshot without a listener")
+    export.add_argument("directory", type=Path)
+    consume = modes.add_parser("consume", help="qualify using a trusted snapshot over loopback")
+    consume.add_argument("directory", type=Path)
+    consume.add_argument("fixture", type=Path)
+    consume.add_argument("--key-sha256", required=True,
+                         help="trusted fingerprint of the snapshot public_key file")
     args = parser.parse_args()
-    if bool(args.registry) != bool(args.key_sha256):
-        parser.error("--registry and --key-sha256 must be supplied together")
-    fixture = args.fixture.resolve(strict=True)
     cache = Path(os.environ.get("HEX_HOME", Path.home() / ".hex")) / "packages/hexpm"
     env = os.environ.copy()
     for key in list(env):
@@ -246,20 +246,29 @@ def main():
         root = Path(directory)
         public = root / "public"
         env.update(HEX_HOME=str(root / "hex"), MIX_ENV="prod",
-                          NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
-        env.setdefault("CARGO_TARGET_DIR", str(root / "target"))
+                   NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
+        # Detached BEAM outputs and a fresh Hex cache are the isolation witness.
+        # Reuse the checkout Cargo cache for dependencies, not a temporary target.
+        env.setdefault("CARGO_TARGET_DIR", str(sub / "native/target"))
         if env.get("SUB_DEV_SIGNING"):
             env["SUB_DEV_CACHE_ROOT"] = str(Path(env["CARGO_TARGET_DIR"]).parent)
-        if args.registry:
-            shutil.copytree(args.registry, public)
-            archives = public / "tarballs"
-            if digest(public / "public_key") != args.key_sha256:
-                raise ValueError("untrusted registry key")
-        else:
-            archives = build(env, root, public, cache)
-            (root / "key.pem").unlink()
-            if args.export:
-                shutil.copytree(public, args.export)
+        if args.mode == "export":
+            if args.directory.exists():
+                raise FileExistsError(args.directory)
+            env["HEX_OFFLINE"] = "1"
+            try:
+                build(env, root, public, cache)
+            finally:
+                (root / "key.pem").unlink(missing_ok=True)
+            print("registry key sha256", digest(public / "public_key"), flush=True)
+            shutil.copytree(public, args.directory)
+            return
+
+        fixture = args.fixture.resolve(strict=True)
+        shutil.copytree(args.directory, public)
+        archives = public / "tarballs"
+        if digest(public / "public_key") != args.key_sha256:
+            raise ValueError("untrusted registry key")
         print("registry key sha256", digest(public / "public_key"), flush=True)
         handler = partial(SimpleHTTPRequestHandler, directory=str(public))
         with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:

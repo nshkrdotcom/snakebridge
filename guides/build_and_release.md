@@ -26,19 +26,35 @@ launch a Python worker.
 Use SnakeBridge's `scripts/check_consumer.sh` for the mixed sibling graph.
 Prepare both Markdown targets using `elixir examples/run.exs`. Use the
 Sub test fixture from the signed or local native suite to provision an isolated
-private namespace for each installation. Run `python3 scripts/check_hex_consumer.py PATH_TO_STARTUP_FIXTURE_IND` from this
-checkout with the sibling repositories present. Use Python 3.11 or later,
-a populated Hex and Cargo cache and the signed development session on Windows.
-The command projects tracked sources and locked native workspaces, builds
-candidate archives, signs an ephemeral local registry and resolves consumers
-from an empty Hex cache. It checks exact bytes, dependency closure, module
-ownership and release helpers and calls Python and Rust from bundled ERTS.
-The guest targets remain separately provisioned at their prepared paths.
-No package is published. The signing key is deleted immediately after signing.
-For two targets, add --export DIR on the producer and send only that public snapshot.
-Use --registry DIR --key-sha256 DIGEST on the second target. Verify DIGEST
-against the producer output through a trusted channel. Both hosts install the
-same signed package bytes and compile native binaries for their own OS.
+private namespace for each installation. Use Python 3.11 or later, a
+populated Hex and Cargo cache and the signed development session on Windows.
+From this checkout with sibling repositories present, export the signed
+snapshot once, without starting a listener:
+
+```sh
+python3 scripts/check_hex_consumer.py export SNAPSHOT_DIR
+```
+
+The export projects tracked sources and locked native workspaces, builds
+candidate archives and signs an ephemeral registry offline. No package is
+published. The temporary signing key is deleted; only the public snapshot
+is exported. Verify its printed public-key SHA-256 through a trusted channel.
+Use the same snapshot on both hosts:
+
+```sh
+python3 scripts/check_hex_consumer.py consume SNAPSHOT_DIR PATH_TO_STARTUP_FIXTURE_IND --key-sha256 DIGEST
+```
+
+The consume command explicitly starts a loopback-only HTTP registry on an
+OS-selected port. It never changes firewall rules, installs a trust root or
+contacts a publisher. Run only where local listeners are authorized. It
+resolves consumers from an empty Hex cache, checks exact archive bytes,
+dependency closure, module ownership and release helpers, and calls Python
+and Rust from bundled ERTS. Detached BEAM builds are necessary for this gate;
+Cargo reuses the checkout dependency cache (or existing signed cache on
+Windows). Both hosts install the same signed package bytes and compile native
+binaries for their own OS. Guest targets remain separately provisioned at
+their prepared paths.
 This gate covers generated clients, pinned Direct, local Independent and both.
 It also installs optional Pool and Runtime with Independent alone, checks a
 scheduled call and uses the pinned member again after stopping the pool.

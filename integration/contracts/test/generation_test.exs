@@ -329,9 +329,9 @@ defmodule Reference.GenerationTest do
   @tag timeout: 120_000
   test "B1 compile and exercise the actual Rust output with its public SDK", %{tmp_dir: dir} do
     path = Path.join(dir, "release")
-    assert {:ok, _} = SnakeBridge.Build.libraries(specs(), path, :full)
-    [guest] = Path.wildcard(Path.join(path, "native/*.rs"))
-    File.cp!(guest, Path.join(dir, "generated.rs"))
+    assert {:ok, %{files: files}} = SnakeBridge.Build.libraries(specs(), path, :full)
+    [guest] = for %{path: file} <- files, Path.extname(file) == ".rs", do: file
+    File.cp!(Path.join(path, guest), Path.join(dir, "generated.rs"))
 
     libs =
       for {name, src} <- [
@@ -351,14 +351,28 @@ defmodule Reference.GenerationTest do
 
     File.cp!(Path.join(@root, "dispatch.rs"), Path.join(dir, "dispatch.rs"))
 
-    bin =
-      Path.join(dir, if(match?({:win32, _}, :os.type()), do: "dispatch.exe", else: "dispatch"))
+    args = ["--edition=2021", "--test", "dispatch.rs"] ++ List.flatten(libs)
 
-    run!(
-      "rustc",
-      ["--edition=2021", "--test", "dispatch.rs", "-o", bin] ++ List.flatten(libs),
-      dir
-    )
+    bin =
+      if System.get_env("SUB_DEV_SIGNING") == "required" do
+        bin = Path.join(System.fetch_env!("CARGO_TARGET_DIR"), Path.basename(dir) <> ".exe")
+        on_exit(fn -> File.rm(bin) end)
+
+        run!(
+          System.fetch_env!("RUSTC_WRAPPER"),
+          [System.find_executable("rustc"), "--error-format=json", "--json=artifacts", "-o", bin] ++
+            args,
+          dir
+        )
+
+        bin
+      else
+        bin =
+          Path.join(dir, if(match?({:win32, _}, :os.type()), do: "dispatch.exe", else: "dispatch"))
+
+        run!("rustc", ["-o", bin] ++ args, dir)
+        bin
+      end
 
     run!(bin, [], dir)
   end

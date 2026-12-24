@@ -116,7 +116,7 @@ defmodule LinkedTest do
 
       try do
         {:ok, scope} = SnakeBridge.Runtime.open_scope(ctx, "owner")
-        scoped = %{ctx | scope: scope, result_policy: :ref}
+        scoped = %{ctx | scope: scope}
         executor = ctx.executor
 
         release = fn handles ->
@@ -156,6 +156,15 @@ defmodule LinkedTest do
                    @api.retain_outcome(scoped, %Snakepit.Core.Value.Bytes{data: "a"})
         end
 
+        assert {:ok, _} = @api.pressure(scoped, 0)
+        assert %{status: :completed, error: nil} = SnakeBridge.Runtime.release(scoped, first)
+        assert %{status: :rejected} = @api.size_outcome(scoped, first)
+        replacement = retain.()
+        assert {:ok, 1} = @api.size(scoped, replacement)
+        assert %{status: :rejected, error: %{code: :handle_capacity}} =
+                 @api.retain_outcome(scoped, %Snakepit.Core.Value.Bytes{data: "a"})
+
+        handles = [replacement | tl(handles)]
         assert %{status: :completed, error: nil, value: nil} = release.(handles)
 
         for handle <- handles,
@@ -163,38 +172,8 @@ defmodule LinkedTest do
 
         replacement = retain.()
         assert {:ok, 1} = @api.size(scoped, replacement)
-        assert %{status: :completed, error: nil, value: nil} = release.([replacement])
         assert %{status: :completed, error: nil} = SnakeBridge.Runtime.close_scope(scoped)
-      after
-        assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
-      end
-    end
-
-    @tag :slow
-    test "#{lang} full handle table permits reads, copies and reuse after release" do
-      {pid, ctx} = Live.start(@lang, "capacity")
-
-      try do
-        {:ok, scope} = SnakeBridge.Runtime.open_scope(ctx, "owner")
-        scoped = %{ctx | scope: scope}
-
-        retain = fn ->
-          @api.retain_outcome(%{scoped | result_policy: :ref}, %Snakepit.Core.Value.Bytes{
-            data: "a"
-          })
-        end
-
-        handles = for _ <- 1..32, do: retain.().value
-        assert %{status: :rejected, error: %{code: :handle_capacity}} = retain.()
-        assert {:ok, 1} = @api.size(scoped, hd(handles))
-        assert {:ok, _} = @api.pressure(scoped, 0)
-
-        assert %{status: :completed, error: nil} =
-                 SnakeBridge.Runtime.release(scoped, hd(handles))
-
-        assert %{status: :completed, value: %Snakepit.Core.Handle{}} = retain.()
-        assert %{status: :rejected, error: %{code: :handle_capacity}} = retain.()
-        assert %{status: :completed, error: nil} = SnakeBridge.Runtime.close_scope(scoped)
+        assert %{status: :rejected} = @api.size_outcome(scoped, replacement)
       after
         assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
       end

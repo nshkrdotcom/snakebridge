@@ -43,9 +43,18 @@ defmodule Live do
 
   def check("python", ctx) do
     {:ok, 3.0} = PyExample.sqrt(ctx, 9)
-    trace = %Snakepit.Core.Trace{trace_id: String.duplicate("1", 32), span_id: String.duplicate("2", 16),
-      metadata: %{"label" => "text", "n" => 1, "flag" => true}}
-    {:ok, 120} = PyExample.factorial(%{ctx | trace: trace}, 5)
+    trace = %Snakepit.Core.Trace{
+      trace_id: String.duplicate("1", 32),
+      span_id: String.duplicate("2", 16),
+      parent_span_id: String.duplicate("3", 16),
+      metadata: %{"label" => "text", "n" => 1, "flag" => true}
+    }
+
+    %{status: :completed, value: 120, trace: child} =
+      PyExample.factorial_outcome(%{ctx | trace: trace}, 5)
+
+    true = child.trace_id == trace.trace_id and child.parent_span_id == trace.span_id
+    true = child.metadata == trace.metadata and child.span_id != trace.span_id
     invalid = %{trace | metadata: %{"binary" => %Bytes{data: "tail"}}}
     {:error, %SnakeBridge.Error{status: :rejected}} = PyExample.factorial(%{ctx | trace: invalid}, 5)
     %{value: [1, 2, 3]} = PyExample.sort_outcome(ctx, [3, 1, 2])

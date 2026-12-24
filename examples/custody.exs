@@ -29,8 +29,9 @@ defmodule MarkdownCustody do
       language: p.language,
       digest: p.digest,
       exports: p.exports,
-      artifact: guest["artifact"],
-      agent_exports: guest["exports"]
+      manifest: Path.expand(guest["manifest"]),
+      manifest_sha256: guest["manifest_sha256"],
+      binding: {:remote, guest["exports"]}
     }
 
     scope =

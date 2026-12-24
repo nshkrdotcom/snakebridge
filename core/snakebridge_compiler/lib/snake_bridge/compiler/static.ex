@@ -31,7 +31,11 @@ defmodule SnakeBridge.Compiler.Static do
   end
 
   defp project([name, library, symbol, input, output], language, evidence, native) do
-    digest = evidence[name]
+    key = if language == "rust" and is_binary(library) and is_binary(symbol),
+      do: library <> "::" <> symbol, else: name
+    observed = evidence[key]
+    digest = if(language == "rust", do: observed,
+      else: if(is_map(observed), do: observed["source_sha256"]))
 
     cond do
       not Compiler.name?(name) ->
@@ -45,6 +49,15 @@ defmodule SnakeBridge.Compiler.Static do
 
       not (Map.has_key?(@types, input) and Map.has_key?(@types, output)) ->
         {:error, {:unsupported_type, name}}
+
+      input == "handle" and output == "handle" ->
+        {:error, {:unsupported_resource_policy, name}}
+
+      language == "python" and not python_evidence?(observed, library, symbol, input, output) ->
+        {:error, {:invalid_static_evidence, name}}
+
+      language == "python" and observed["signature"] == "unavailable" and not observed["accepted"] ->
+        {:error, {:unreviewed_signature, name}}
 
       not (is_binary(digest) and Regex.match?(~r/\A[0-9a-f]{64}\z/, digest)) ->
         {:error, {:invalid_source_digest, name}}
@@ -81,6 +94,15 @@ defmodule SnakeBridge.Compiler.Static do
   end
 
   defp project(_, _, _, _), do: {:error, :invalid_export}
+
+  defp python_evidence?(evidence, library, symbol, input, output) when is_map(evidence) do
+    Enum.sort(Map.keys(evidence)) == ~w(accepted callable declared signature source_sha256) and
+      evidence["callable"] == %{"module" => library, "path" => [symbol]} and
+      evidence["declared"] == %{"input" => input, "output" => output} and
+      evidence["signature"] in ["observed", "unavailable"] and is_boolean(evidence["accepted"]) and
+      (evidence["signature"] != "observed" or evidence["accepted"])
+  end
+  defp python_evidence?(_, _, _, _, _), do: false
 
   defp emit(module, language, plan) do
     entries =
@@ -139,7 +161,7 @@ defmodule SnakeBridge.Compiler.Static do
          {:ok, rows} <- Observation.collect(Enum.sort(functions), &rust_row(&1, policies)),
          evidence =
            Map.new(functions, fn {path, f} ->
-             {List.last(String.split(path, "::")), f["source_sha256"]}
+             {path, f["source_sha256"]}
            end),
          {source, exports} when is_binary(source) <-
            selected(module, "rust", rows, evidence, functions) do
@@ -186,7 +208,7 @@ defmodule SnakeBridge.Compiler.Static do
       for e <- JSON.decode!(exports) do
         path = e["library"] <> "::" <> e["symbol"]
         %{"args" => [input], "result" => out} = functions[path]
-        suffix = if out == "Result<i64,String>", do: ~s[.map_err(|_| "foreign_error")?], else: ""
+        suffix = if out == "Result<i64,String>", do: ~s[.map_err(snakepit_guest::HandlerError::Foreign)?], else: ""
 
         """
         Export{retain: #{e["output"] == "handle"},borrow: #{e["input"] == "handle"},name: "#{e["name"]}",operation:"#{e["ref"]["operation_id"]}",interface:"#{e["ref"]["interface_id"]}",

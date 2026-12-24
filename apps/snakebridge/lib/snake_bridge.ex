@@ -8,10 +8,14 @@ defmodule SnakeBridge do
   alias SnakeBridge.{Context, Runtime}
 
   @doc "Start a single Direct client when pooling is explicitly disabled."
-  def start_link(opts) when is_list(opts) do
-    case Keyword.pop(opts, :pool) do
-      {false, direct} -> SnakeBridge.Direct.start_link(direct)
-      _ -> {:error, Snakepit.Core.Error.new(:unsupported_profile)}
+  def start_link(opts) do
+    if Keyword.keyword?(opts) and length(Keyword.keys(opts)) == length(Enum.uniq(Keyword.keys(opts))) do
+      case Keyword.pop(opts, :pool) do
+        {false, direct} -> SnakeBridge.Direct.start_link(direct)
+        _ -> {:error, Snakepit.Core.Error.new(:unsupported_profile)}
+      end
+    else
+      {:error, Snakepit.Core.Error.new(:invalid_profile)}
     end
   end
   defdelegate await_ready(pid, timeout), to: SnakeBridge.Direct

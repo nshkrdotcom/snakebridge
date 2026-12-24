@@ -45,3 +45,7 @@ pub fn pressure(n: i64) -> Result<i64, String> {
         .map_err(|e| e.to_string())?;
     Ok(std::process::id().into())
 }
+
+pub fn nonfinite(_value: i64) -> f64 {
+    f64::INFINITY
+}

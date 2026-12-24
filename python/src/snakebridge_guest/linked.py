@@ -4,18 +4,89 @@ import hashlib
 import importlib
 import json
 import math
+import re
 import sys
 import secrets
-from pathlib import Path
 from snakepit_guest.driver import serve
+
+MAX_BYTES = 1_048_576
+MAX_ITEMS = 9_999
+_HANDLE_LIMIT = 32
+_DIGEST = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
+_SYMBOL = re.compile(r"[a-z][a-z0-9_]*\Z", re.ASCII)
+_TYPES = {"i64", "float", "boolean", "bytes", "string", "list", "handle"}
+
+
+def text(value, limit=MAX_BYTES):
+    if type(value) is not str or len(value) > limit:
+        raise ValueError("invalid text")
+    encoded = value.encode("utf-8")
+    if len(encoded) > limit:
+        raise ValueError("text limit")
+    return value
+
+
+def failure(code, error, *, foreign=False):
+    # Formatting is user code too. Never let a broken hook replace the original
+    # execution evidence; truncation happens before the UTF-8 allocation.
+    try:
+        message = str(error)
+    except Exception:
+        message = "Foreign call failed" if foreign else "Invalid foreign result"
+    message = message[:4096].encode("utf-8", "replace")[:4096].decode("utf-8", "ignore")
+    if not message:
+        message = "Foreign call failed" if foreign else "Invalid foreign result"
+    details = []
+    if foreign:
+        name = type(error).__name__[:256].encode("utf-8", "replace")[:256].decode("utf-8", "ignore")
+        details = [["type", dict(type="string", value=name)]]
+    return dict(type="null"), dict(code=code, message=message,
+                                   details=dict(type="map", value=details)), None
+
+
+def file_digest(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(65_536), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def export_row(row):
+    fields = {"name", "source_sha256", "library", "symbol", "input", "output", "language", "binding_id", "ref"}
+    if type(row) is not dict or set(row) != fields:
+        raise ValueError("invalid export")
+    if (row["language"] != "python" or not text(row["name"], 256)
+            or any(type(row[k]) is not str or not _SYMBOL.fullmatch(row[k]) for k in ("library", "symbol"))
+            or type(row["input"]) is not str or type(row["output"]) is not str
+            or row["input"] not in _TYPES or row["output"] not in _TYPES
+            or row["input"] == row["output"] == "handle"):
+        raise ValueError("invalid export ownership policy")
+    ref = row["ref"]
+    if (any(type(row[k]) is not str or not _DIGEST.fullmatch(row[k]) for k in ("source_sha256", "binding_id"))
+            or type(ref) is not dict or set(ref) != {"operation_id", "interface_id"}
+            or any(type(v) is not str or not _DIGEST.fullmatch(v) for v in ref.values())):
+        raise ValueError("invalid export identity")
+    return row
+
+
+def unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate export field")
+        result[key] = value
+    return result
 
 
 def check(kind, value):
     if kind == "list":
-        if type(value) is not list:
-            raise ValueError("list")
+        if type(value) is not list or len(value) > MAX_ITEMS:
+            raise ValueError("list limit")
         for item in value:
             check("i64", item)
+        if sum(len(str(item)) for item in value) > MAX_BYTES:
+            raise ValueError("value limit")
     elif kind == "i64":
         if type(value) is not int or not -(2**63) <= value < 2**63:
             raise ValueError("integer range")
@@ -24,6 +95,10 @@ def check(kind, value):
             raise ValueError("finite float required")
     elif type(value) is not {"boolean": bool, "bytes": bytes, "string": str}.get(kind):
         raise ValueError("wrong value type")
+    elif kind == "string":
+        text(value)
+    elif kind == "bytes" and len(value) > MAX_BYTES:
+        raise ValueError("bytes limit")
     return value
 
 
@@ -87,35 +162,43 @@ def open_scope(payload):
 class Handler:
     def __init__(self, path, deployment):
         self.deployment = deployment
-        data = Path(path).read_bytes()
+        with open(path, "rb") as stream:
+            data = stream.read(MAX_BYTES + 1)
+        if not 1 <= len(data) <= MAX_BYTES:
+            raise ValueError("exports limit")
         self.digest = hashlib.sha256(data).hexdigest()
         self.exports = {}
         self.scope = None
         self.objects = {}
-        rows = json.loads(data)
-        if type(rows) is not list or not rows:
+        rows = json.loads(data, object_pairs_hook=unique_pairs)
+        if type(rows) is not list or not 1 <= len(rows) <= 4096:
             raise ValueError("expected nonempty exports")
+        # The entire table is validated before any selected module is imported.
+        rows = [export_row(row) for row in rows]
+        if any(a["name"] >= b["name"] for a, b in zip(rows, rows[1:])):
+            raise ValueError("exports must be strictly ordered")
         for row in rows:
-            if self.exports and row["name"] <= next(reversed(self.exports)):
-                raise ValueError("exports must be strictly ordered")
             module = importlib.import_module(row["library"])
             source = getattr(module, "__file__", None) or sys.executable
             if (
-                hashlib.sha256(Path(source).read_bytes()).hexdigest()
-                != row["source_sha256"]
+                file_digest(source) != row["source_sha256"]
             ):
                 raise ValueError("changed library")
             func = getattr(module, row["symbol"])
+            if not callable(func):
+                raise ValueError("export is not callable")
             self.exports[row["name"]] = (row, func)
 
     def describe(self):
         return self.digest, self.deployment
 
     def buffer(self, handle):
-        expected, obj = self.objects[handle["id"]]
-        if handle != expected:
+        if type(handle) is not dict or type(handle.get("id")) is not str:
             raise ValueError("invalid handle")
-        return obj
+        entry = self.objects.get(handle["id"])
+        if entry is None or handle != entry[0]:
+            raise ValueError("invalid handle")
+        return entry[1]
 
     def prepare(self, op, scope):
         if op["namespace"] == "snakepit.resource":
@@ -146,30 +229,38 @@ class Handler:
             if self.scope is None or scope != self.scope:
                 raise ValueError("invalid scope")
             if arg["name"] == "release":
-                match arg["payload"]:
-                    case {"type": "list", "value": [{"type": "handle", "value": handle} as item]} as payload if len(item) == len(payload) == 2:
-                        pass
-                    case _:
-                        raise ValueError("release requires one handle")
-                self.buffer(handle)
-                key = handle["id"]
-                return dict(type="null"), None, ("release", key)
+                payload = arg["payload"]
+                if (type(payload) is not dict or set(payload) != {"type", "value"}
+                        or payload["type"] != "list" or type(payload["value"]) is not list
+                        or len(payload["value"]) > _HANDLE_LIMIT):
+                    raise ValueError("invalid release list")
+                keys = []
+                for item in payload["value"]:
+                    if type(item) is not dict or set(item) != {"type", "value"} or item["type"] != "handle":
+                        raise ValueError("invalid release handle")
+                    handle = item["value"]
+                    self.buffer(handle)
+                    key = handle["id"]
+                    if key in keys:
+                        raise ValueError("duplicate release handle")
+                    keys.append(key)
+                return dict(type="null"), None, ("release", keys)
             if arg["name"] == "close_scope":
                 return dict(type="null"), None, ("close", None)
             raise ValueError("unknown control")
         row, func = binding
         try:
             result = func(arg)
-        except Exception:
-            return (
-                dict(type="null"),
-                dict(
-                    code="foreign_error",
-                    message="Python call failed",
-                    details=dict(type="map", value=[]),
-                ),
-                None,
-            )
+        except Exception as error:
+            return failure("foreign_error", error, foreign=True)
+        try:
+            if row["output"] == "handle":
+                if type(result) not in (bytes, bytearray) or len(result) > MAX_BYTES:
+                    raise ValueError("expected a bounded buffer result")
+            else:
+                converted = dump(result, row["output"])
+        except (ValueError, TypeError, OverflowError) as error:
+            return failure("invalid_foreign_result", error)
         if row["output"] == "handle":
             h = {
                 k: scope[k]
@@ -190,7 +281,7 @@ class Handler:
             if h["id"] in self.objects:
                 raise ValueError("duplicate")
             return dict(type="handle", value=h), None, ("put", (h, result))
-        return dump(result, row["output"]), None, None
+        return converted, None, None
 
     def commit(self, staged):
         if staged[2] is None:
@@ -201,7 +292,8 @@ class Handler:
         elif action == "put":
             self.objects[arg[0]["id"]] = arg
         elif action == "release":
-            self.objects.pop(arg)
+            for key in arg:
+                self.objects.pop(key)
         elif action == "close":
             self.close_all()
 

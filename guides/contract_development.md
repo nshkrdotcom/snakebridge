@@ -1,6 +1,6 @@
 # Source consumer acceptance
 
-Before work and on resumption, refresh the [whole-system working method](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/working-method.md). Trace affected ownership and failure paths. Simplify at the responsible layer, preserve guarantees and remove obsolete paths. Consolidate evidence in existing consumer scenarios and qualify coherent changes together.
+Use the [architecture boundaries](architecture.md) and [verification gates](verification.md) for each change. Trace affected ownership and failure paths. Simplify at the responsible layer, preserve guarantees and remove obsolete paths. Consolidate evidence in existing consumer scenarios and qualify coherent changes together.
 
 Define observable results and failure cases first. Keep ExUnit cases async and isolated. Use ephemeral ports and event barriers. An unavailable prerequisite fails the run. Keep credentials out of artifacts. Never replay an uncertain request.
 
@@ -18,7 +18,7 @@ cd integration/contracts
 ./run-prod.sh measure.exs >_build/results.jsonl
 ```
 
-Preparation installs both local SDKs and the fixture in .venv, observes reviewed inputs, generates Elixir and Rust, builds the locked consumer executable and publishes a content-addressed target with a manifest pin. Review generate.exs and fixtures before running trusted code. The Sub compiler shares the selected Cargo target directory and stages the selected guardian. Keep the running BEAM and its binding owner alive for the entire linked session.
+Preparation installs both local SDKs and the fixture in .venv, observes reviewed inputs, generates Elixir and Rust, builds the locked consumer executable and publishes a content-addressed target with a manifest pin and separate trusted installation binding. The seal uses exact portable inventory bytes; copy its manifest, wrapper and exports together for remote review. Update approved agent argv to the final target manifest pin. Detached local consumers copy that pin and the trusted local binding explicitly; neither runtime nor package installation rediscovers the environment. Review generate.exs and fixtures before running trusted code. The Sub compiler shares the selected Cargo target directory and stages the selected guardian. Keep the running BEAM and its binding owner alive for the entire linked session.
 
 The [example](direct.md) and live.exs exercise actual persistent clients. Check the neutral consumer separately in snakepit/integration/contracts. The production probe uses Linux /proc and a fixed idle observation window. It reports nearest-rank percentiles in microseconds and process CPU in clock ticks. A percentile with fewer than one observation in its upper tail is reported as null. Keep raw trials with the corresponding artifact identities. On Windows use process handles, working set bytes and CPU in 100 ns ticks. The reported guest PID comes from the real pressure operation. The contention snapshot collects OS counters before the barrier so observation does not consume the call budget.
 
@@ -57,3 +57,28 @@ Prepare the contract guest and both Markdown deployments first. Run from example
 ## Local fault qualification
 
 Build the optional relay from the Bridge root with `cargo build --locked --release --manifest-path ../snakepit/native/Cargo.toml -p snakepit-local`. Use the same signed Cargo target on Windows. From `integration/contracts` run `mix test --include slow --include local --warnings-as-errors` after preparing the contracts. The local cases transfer real payloads and terminate either the relay or guardian during an observed operation.
+
+## Ingress and preparation regression gates
+
+From the respective component roots run `mix test --seed 41 --warnings-as-errors`
+for `apps/snakebridge`, `core/snakebridge_runtime`,
+`core/snakebridge_compiler` and `tools/snakebridge_observer`. The new launch tests
+cover exact shapes, pin/file/config corruption, target mismatch, remote evidence
+and no-provider-call refusal. Publication tests use event barriers for competing
+writers and failure cuts. Sealing tests compare byte-identical portable manifests
+across installation roots and ensure failed publication leaves the pin unchanged.
+Observer tests create a real isolated virtual environment without pip to qualify
+selected SDK roots, along with timeout and native stdout containment witnesses.
+
+Run the native tests and lint on both supported hosts:
+
+```sh
+cargo fmt --all --manifest-path native/Cargo.toml -- --check
+cargo test --workspace --locked --manifest-path native/Cargo.toml
+cargo clippy --workspace --all-targets --locked --manifest-path native/Cargo.toml -- -D warnings
+```
+
+The linked guest witnesses cover exact owned byte boundaries, invalid retained
+output, typed nonfinite conversion and zero/one/two/32-handle atomic release,
+including duplicate/missing rejection and abort. Complete live checks still
+require real generated artifacts, Sub custody and target OS cleanup evidence.

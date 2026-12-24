@@ -5,6 +5,9 @@ File.mkdir_p!("generated/lib")
 rows = [
   ~w(barrier linked_fixture barrier i64 i64),
   ~w(pressure linked_fixture pressure i64 i64),
+  ~w(nonfinite linked_fixture nonfinite i64 float),
+  ~w(wrong_type linked_fixture wrong_type i64 i64),
+  ~w(invalid_retained linked_fixture invalid_retained bytes handle),
   ~w(sqrt math sqrt i64 float),
   ~w(factorial math factorial i64 i64),
   ~w(retain builtins bytearray bytes handle),
@@ -13,7 +16,7 @@ rows = [
   ~w(compress zlib compress bytes bytes)
 ]
 
-evidence = SnakeBridge.Observer.Linked.python(Path.expand(ContractPaths.python()), rows)
+evidence = SnakeBridge.Observer.Linked.python(Path.expand(ContractPaths.python()), rows, accept_unavailable: ["retain"])
 {source, exports} = SnakeBridge.Compiler.Static.python("PyExample", rows, evidence)
 
 SnakeBridge.Observer.Linked.publish("generated/lib/python.ex", source)
@@ -25,7 +28,7 @@ numbers =
     observer,
     "fixtures/numbers/src/lib.rs",
     "numbers",
-    ~w(square order invert retain size barrier pressure)
+    ~w(square order invert retain size barrier pressure nonfinite)
   )
 
 hex =

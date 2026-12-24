@@ -576,7 +576,10 @@ class Guest:
                 raise GuestError("invalid_resource_operation")
             return self.close_scope(scope)
         if name == "release" and set(payload) == {"scope", "handles"} and type(payload["handles"]) is list:
-            handles = []
+            if len(payload["handles"]) > 32:
+                raise GuestError("handle_limit")
+            self._scope(scope)
+            handles, seen = [], set()
             for raw in payload["handles"]:
                 try:
                     handle = raw if type(raw) is Handle else Handle(**raw)
@@ -585,6 +588,10 @@ class Guest:
                 validate(handle)
                 if handle != self._handle(scope, handle.id, handle.kind):
                     raise GuestError("stale_handle")
+                if handle.id in seen:
+                    raise GuestError("duplicate_handle")
+                self._entry(scope, handle)
+                seen.add(handle.id)
                 handles.append(handle)
             failed = False
             for handle in handles:
@@ -655,7 +662,7 @@ class Guest:
                     encoding = True
                     finalize(outcome)
                 self._objects.update(transaction.pending)
-            except BaseException as error:
+            except Exception as error:
                 code = error.code if isinstance(error, GuestError) else (
                     "reply_encoding_failed" if encoding else "python_exception")
                 # No arbitrary repr/str hook or sensitive exception payload in

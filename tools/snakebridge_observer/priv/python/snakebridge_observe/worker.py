@@ -160,6 +160,7 @@ def observe(module, qualified):
         kind, subject = "get", item
     result = {
         "identity": [module.__name__, *parts], "kind": kind,
+        "route": {"module": module.__name__, "path": parts},
         "provenance": {"source": "runtime", "python": sys.version.split()[0]},
         "signatures": "unknown", "activity": "unknown", "availability": "observed",
     }
@@ -210,6 +211,8 @@ def main():
     options = parser.parse_args()
     if len(options.symbol) > 256:
         raise SystemExit("selection_limit")
+    protocol = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
+    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     with contextlib.redirect_stdout(sys.stderr):
         module = importlib.import_module(options.module)
         observations, failures = [], []
@@ -241,7 +244,8 @@ def main():
     json.dump({"schema": "snakebridge.observation/2", "root": options.module,
                "coverage": "explicit" if options.symbol else "module_" + options.surface, "symbols": observations, "failures": failures,
                "environment": environment},
-              sys.stdout, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+              protocol, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    protocol.close()
 
 
 if __name__ == "__main__":

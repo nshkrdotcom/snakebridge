@@ -6,6 +6,6 @@ for {lang, exe} <- [
     ] do
   digest = SnakeBridge.Launch.artifact!(lang, exe)
   SnakeBridge.Observer.Linked.seal(lang, Path.expand(exe), digest, "generated/lib/#{lang}.ex",
-    "generated/#{lang}.json", if(lang == "rust", do: "guest/src/main.rs", else: "../../python/src/snakebridge_guest/linked.py"))
+    "generated/#{lang}.json")
   IO.puts("#{lang} executable SHA-256 #{digest}")
 end

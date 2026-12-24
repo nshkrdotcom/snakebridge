@@ -24,7 +24,7 @@ A single Plan owns output naming, collision detection and export verification. E
 
 ## Explicit selection
 
-Observation does not imply selection. A user supplies the exact public symbols and desired Elixir names. Duplicate identities, invalid names, duplicate exports and output-path collisions are errors. Imported aliases retain the actual public Python lookup route; an origin name must not silently change what the generated call imports.
+Observation does not imply selection. A user supplies the exact public symbols and desired Elixir names. Duplicate identities, invalid names, duplicate exports and output-path collisions are errors. Imported aliases retain the actual public Python lookup route. Observations carry exact `route.module` and `route.path` fields, and the canonical identity is `[module | path]`. A dotted import module remains one string. Missing or conflicting routes fail normalization; origin metadata cannot change what a generated call imports.
 
 The base generated ABI preserves all positional/keyword information. Functions and static/class/constructor operations default to `/3`. Only an approved positional projection over a single fixed required signature takes a context followed by each value. Generated receivers are deferred. Only the trusted dynamic profile currently accepts a live receiver. The compiler does not load the runtime to decide what to emit, does not scan Elixir source for accidental call-site coverage, and does not execute recorded defaults.
 
@@ -34,13 +34,13 @@ The explicit observer imports only selected modules/paths in a bounded subproces
 
 Observed Python/ABI/module evidence and any supplied environment identity belong to the observation record and generation manifest. Unknown evidence remains unknown. A build fingerprint is evidence about recorded inputs; it is not a claim that every transitive package or behavior was fully proven equivalent. The deployment owns its Python environment/lock/container and must select a compatible guest. Stub acquisition, full native-signature fallback and broader library discovery remain explicit observation tools, not hidden `mix compile` work.
 
-The included observer uses POSIX process containment and bounded combined output. It is a build-time inspection tool, not a sandbox for malicious imported code. Other platforms can provide observations through another explicit tool without changing the pure compiler.
+The included observer uses POSIX process groups or a native Windows Job and bounds combined output. The result channel is isolated from Python and native writes during imports. This is build-time inspection, not a sandbox for malicious imported code.
 
 ## Immutable generation instead of mutable publication machinery
 
-The build shell writes only a new destination. Source files are immutable and a content manifest is committed last. A failed writer leaves an unusable partial directory; it cannot replace the generation already selected by a consumer. Verification checks the exact file set, paths and hashes and rejects symlinks/special files. A build chooses one verified directory as ordinary `elixirc_paths`.
+The build shell writes only a new destination. Source files are immutable and a content manifest is committed last. A failed writer removes its own private stage; it cannot replace the generation already selected by a consumer. The complete nonempty stage is published by same-parent directory rename. Verification checks the exact file set, paths and hashes and rejects symlinks/special files. A build chooses one verified directory as ordinary `elixirc_paths`.
 
-This removes the need for a mutable “current generation” pointer, cross-VM writer lock, stale-lock recovery, automatic stale-file deletion, or compiler hooks that publish while compiling. Two writers choose different new destinations; two builds can pin different complete generations. Changing the selected generation is an explicit build configuration operation. Filesystem power-loss damage is detected by verification; the manifest is not a claim of transactional durability beyond the filesystem contract.
+This removes the need for a mutable “current generation” pointer, cross-VM writer lock, stale-lock recovery, automatic stale-file deletion, or compiler hooks that publish while compiling. Concurrent writers to one destination yield one complete generation and a typed destination-exists result for the loser. Separate builds can pin different complete generations. Changing the selected generation is an explicit build configuration operation. Filesystem power-loss damage is detected by verification; the manifest is not a claim of transactional durability beyond the filesystem contract.
 
 The command examples and serialized input format are in [the explicit tools guide](build_tools.md). Python is absent from the ordinary compilation path.
 

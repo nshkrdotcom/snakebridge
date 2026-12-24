@@ -4,63 +4,70 @@ defmodule SnakeBridge.Direct do
 
   def child_spec(opts),
     do: %{
-      id: Keyword.get_lazy(opts, :id, &make_ref/0),
+      id: if(Keyword.keyword?(opts), do: Keyword.get_lazy(opts, :id, &make_ref/0), else: make_ref()),
       start: {__MODULE__, :start_link, [opts]},
       restart: :temporary
     }
 
   def start_link(opts) do
-    with true <-
-           Keyword.keyword?(opts) and
-             Enum.sort(Keyword.keys(opts)) in [
-               [:channel, :custody, :profile],
-               [:channel, :custody, :id, :profile],
-               [:custody, :profile],
-               [:custody, :id, :profile]
-             ],
-         opts <-
-           Keyword.put_new_lazy(opts, :id, fn ->
-             Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
-           end),
-         %{provider: provider} when is_atom(provider) and not is_nil(provider) <- opts[:custody],
-         id when is_binary(id) and byte_size(id) in 1..128 <- opts[:id],
-         true <- String.valid?(id),
-         {:ok, entries, exe, env, argv, deployment} <- resolve(opts[:profile]) do
-      digest = opts[:profile].digest
-
-      defs =
-        Enum.map(entries, fn e ->
-          %Definition{
-            ref: e["ref"],
-            binding_id: e["binding_id"],
-            adapter: SnakeBridge.Linked,
-            result: if(e["output"] == "handle", do: :handle, else: :copy),
-            spec: e
-          }
-        end)
-
-      with {:ok, catalog} <- Catalog.new(digest, opts[:id], defs) do
-        Snakepit.Direct.start_link(
-          %{
-            id: opts[:id],
-            channel: Keyword.get(opts, :channel, :stdio),
-            exe: exe,
-            env: env,
-            argv: argv,
-            catalog: catalog,
-            digest: deployment,
-            release: digest
-          },
-          opts[:custody]
-        )
+    with :ok <- options(opts),
+         id = Keyword.get_lazy(opts, :id, fn ->
+           Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
+         end),
+         :ok <- identifier(id),
+         :ok <- provider(opts[:custody]),
+         {:ok, resolved} <- SnakeBridge.Launch.resolve(opts[:profile]),
+         :ok <- custody_binding(opts[:profile].binding, opts[:custody], Keyword.get(opts, :channel, :stdio)) do
+      definitions = Enum.map(resolved.entries, fn entry ->
+        %Definition{ref: entry["ref"], binding_id: entry["binding_id"],
+          adapter: SnakeBridge.Linked,
+          result: if(entry["output"] == "handle", do: :handle, else: :copy), spec: entry}
+      end)
+      with {:ok, catalog} <- Catalog.new(resolved.release, id, definitions) do
+        Snakepit.Direct.start_link(%{id: id, channel: Keyword.get(opts, :channel, :stdio),
+          exe: resolved.executable, env: resolved.env, argv: resolved.argv, catalog: catalog,
+          digest: resolved.deployment, release: resolved.release}, opts[:custody])
       end
-    else
-      _ -> {:error, Error.new(:invalid_deployment)}
     end
   end
 
-  defp resolve(%{agent_exports: _} = profile), do: SnakeBridge.Launch.remote(profile)
-  defp resolve(profile), do: SnakeBridge.Launch.resolve(profile)
+  defp options(opts) do
+    if Keyword.keyword?(opts) and
+         Enum.sort(Keyword.keys(opts)) in [[:channel, :custody, :id, :profile],
+           [:channel, :custody, :profile], [:custody, :id, :profile], [:custody, :profile]],
+      do: :ok, else: {:error, Error.new(:invalid_profile)}
+  end
+  defp identifier(id) do
+    if is_binary(id) and byte_size(id) in 1..256 and String.valid?(id),
+      do: :ok, else: {:error, Error.new(:invalid_profile)}
+  end
+  defp provider(%{provider: module}) when is_atom(module) and not is_nil(module) do
+    if Code.ensure_loaded?(module) and function_exported?(module, :launch, 2),
+      do: :ok, else: {:error, Error.new(:invalid_custody)}
+  end
+  defp provider(_), do: {:error, Error.new(:invalid_custody)}
+
+  defp custody_binding({:local, _}, custody, _channel) do
+    case custody do
+      %{client: %{route: route}} when route != :local -> {:error, Error.new(:invalid_custody)}
+      _ -> :ok
+    end
+  end
+  defp custody_binding({:remote, _}, %{profile: profile, client: %{route: route}}, :stdio)
+       when is_binary(profile) and is_map(route) do
+    profiles = Map.get(route, :profiles)
+    expected = if is_map(profiles), do: Map.get(profiles, profile)
+    configured = Enum.sort(Map.keys(route)) == [:address, :cacertfile, :certfile, :keyfile, :port, :profiles] and
+      identifier(profile) == :ok and is_binary(expected) and
+      Regex.match?(~r/\A[0-9a-f]{64}\z/, expected) and
+      Enum.all?([:address, :certfile, :keyfile, :cacertfile], fn key ->
+        value = Map.get(route, key)
+        is_binary(value) and byte_size(value) in 1..4096 and String.valid?(value) and
+          not String.contains?(value, <<0>>)
+      end) and is_integer(route.port) and route.port in 1..65_535
+    if configured, do: :ok, else: {:error, Error.new(:invalid_custody)}
+  end
+  defp custody_binding(_, _, _), do: {:error, Error.new(:invalid_custody)}
 
   defdelegate member(pid), to: Snakepit.Direct
   defdelegate reclaim(custody), to: Snakepit.Direct

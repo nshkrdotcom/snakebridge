@@ -8,7 +8,7 @@ defmodule SnakeBridge.Runtime.Frontend do
     {:ok, Snakepit.Core.Operation.t(), Snakepit.Core.Requirements.t() | nil} |
     {:error, Snakepit.Core.Error.t()}
   @callback validate_result(Snakepit.Core.Value.t(), map()) :: :ok | :error
-  def builtins, do: %{2 => SnakeBridge.Python, "snakebridge.rust/1" => SnakeBridge.Rust}
+  def builtins, do: %{2 => SnakeBridge.Python}
   def valid?(adapters) when is_map(adapters) and map_size(adapters) <= 32 do
     Enum.all?(adapters, fn {abi, adapter} ->
       (is_integer(abi) or is_binary(abi)) and is_atom(adapter) and adapter not in [nil, true, false] and

@@ -74,9 +74,14 @@ For remote execution, first prepare each target with its native tools and run it
 | `certfile`, `keyfile`, `cacertfile` | Absolute paths to the controller certificate, key and trusted server CA |
 | `namespace`, `records`, `containment` | Namespace hex ID, private controller record directory and target `"group"` or `"strong"` |
 | `profiles` | Object mapping `python` and `rust` to the SHA-256 of each exact agent profile file |
-| `guests` | Object with those same keys, each containing `artifact` (target executable SHA-256) and `exports` (absolute target export path) |
+| `guests` | Object with those same keys, each containing `manifest` (controller path to the target manifest), `manifest_sha256` (trusted target pin), and `exports` (absolute target export path) |
 
 Pin the exact argument lists from [the launch contract](../guides/direct.md#independent-custody). Start the agent on the execution host with the absolute host configuration path. Supply the controller configuration to the same Independent command. The runner prints the selected host and checks returned HTML and cleanup. Never ship the agent's private key to the controller.
+
+Transfer the target manifest and its matching `wrapper.ex` and `exports.json`
+together to the controller. Generate the API from those target exports. The
+agent profile must approve the exact argv containing that manifest pin. Rebuild
+and reseal target artifacts after changing either SDK, wrapper or executable.
 
 Run `elixir examples/run.exs both CONFIG` with a local Independent configuration for a simultaneous VM-bound and Independent deployment. This composition explicitly selects both adapters and uses the same generated function on each. Provision a separate owner-private namespace directory before starting the local route.
 

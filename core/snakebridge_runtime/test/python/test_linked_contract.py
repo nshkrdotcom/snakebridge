@@ -1,0 +1,193 @@
+"""Failure, ownership and publication contracts of the actual linked handler."""
+import dataclasses
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "python" / "src"))
+from snakebridge_guest import Bytes, Extension, Guest, GuestError, validate
+from snakebridge_guest import linked
+from snakebridge_guest.values import identifier
+
+
+def scope():
+    return dict(authority_id="authority", authority_epoch="epoch", domain_id="worker",
+                domain_epoch="incarnation", id="scope", owner_id="owner", generation=0,
+                pool=None)
+
+
+def handler():
+    h = linked.Handler.__new__(linked.Handler)
+    h.scope, h.objects, h.exports = scope(), {}, {}
+    return h
+
+
+def value_handle(h, key):
+    fields = {k: h.scope[k] for k in ("authority_id", "authority_epoch", "domain_id", "domain_epoch", "owner_id")}
+    fields.update(id=key, kind="buffer", scope_id=h.scope["id"], scope_generation=h.scope["generation"])
+    h.objects[key] = (fields, b"buffer")
+    return dict(type="handle", value=fields)
+
+
+class LinkedFailureTests(unittest.TestCase):
+    def call(self, h, function, output="i64"):
+        return h.invoke((({"output": output}, function), 1, h.scope), 1000)
+
+    def test_foreign_message_type_and_followup_are_preserved(self):
+        h = handler()
+        def failing(_):
+            raise ValueError("actual failure λ")
+        value, error, staged = self.call(h, failing)
+        self.assertEqual(value, {"type": "null"})
+        self.assertEqual(error, {"code": "foreign_error", "message": "actual failure λ",
+                                 "details": {"type": "map", "value": [["type", {"type": "string", "value": "ValueError"}]]}})
+        self.assertIsNone(staged)
+        self.assertEqual(self.call(h, lambda _: 7), ({"type": "integer", "value": "7"}, None, None))
+        self.assertEqual(h.objects, {})
+
+    def test_exception_text_is_bounded_valid_utf8_even_for_broken_hooks(self):
+        class BrokenError(Exception):
+            def __str__(self):
+                raise RuntimeError("cannot format")
+        for error in [ValueError("λ" * 5000), ValueError("\ud800"), BrokenError()]:
+            def failing(_, error=error):
+                raise error
+            _, result, staged = self.call(handler(), failing)
+            self.assertEqual(result["code"], "foreign_error")
+            self.assertLessEqual(len(result["message"].encode("utf-8")), 4096)
+            self.assertTrue(result["message"])
+            self.assertIsNone(staged)
+
+    def test_conversion_failures_are_terminal_and_never_stage_resources(self):
+        for output, bad in [("i64", "bad"), ("float", float("inf")),
+                            ("float", float("nan")), ("string", "\ud800"),
+                            ("bytes", b"x" * 1_048_577), ("list", [1] * 10_000),
+                            ("handle", None), ("handle", object()),
+                            ("handle", memoryview(b"bad")), ("handle", 42)]:
+            with self.subTest(output=output, bad_type=type(bad).__name__):
+                h = handler()
+                value, error, staged = self.call(h, lambda _, bad=bad: bad, output)
+                self.assertEqual(value, {"type": "null"})
+                self.assertEqual(error["code"], "invalid_foreign_result")
+                self.assertIsNone(staged)
+                self.assertEqual(h.objects, {})
+
+    def test_retained_buffer_is_committed_only_after_caller_requests_commit(self):
+        for buffer in (b"bytes", bytearray(b"mutable"), b""):
+            h = handler()
+            result = self.call(h, lambda _: buffer, "handle")
+            self.assertEqual(result[0]["type"], "handle")
+            self.assertEqual(h.objects, {})
+            h.abort(result)
+            self.assertEqual(h.objects, {})
+            h.commit(result)
+            self.assertIs(h.buffer(result[0]["value"]), buffer)
+
+    def test_handle_input_does_not_publish_or_consume_the_original_buffer(self):
+        h = handler()
+        tagged = value_handle(h, "original")
+        reference = dict(operation_id="operation", interface_id="interface")
+        h.exports["size"] = ({"input": "handle", "output": "i64", "ref": reference}, len)
+        operation = dict(namespace="python", name="size", ref=reference, payload=tagged)
+        for _ in range(2):
+            prepared = h.prepare(operation, h.scope)
+            result = h.invoke(prepared, 1000)
+            self.assertEqual(result, ({"type": "integer", "value": "6"}, None, None))
+            h.commit(result)
+            self.assertEqual(h.buffer(tagged["value"]), b"buffer")
+            self.assertEqual(len(h.objects), 1)
+
+    def test_process_control_exception_is_not_an_ordinary_foreign_error(self):
+        def exiting(_):
+            raise SystemExit(4)
+        with self.assertRaises(SystemExit):
+            self.call(handler(), exiting)
+
+    def test_static_row_combination_rejected_before_import(self):
+        row = dict(name="bad", language="python", library="no_such_module", symbol="bad",
+                   input="handle", output="handle", source_sha256="a" * 64,
+                   binding_id="b" * 64, ref=dict(operation_id="c" * 64, interface_id="d" * 64))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "exports.json")
+            path.write_text(json.dumps([row]))
+            with self.assertRaisesRegex(ValueError, "ownership|policy|export"):
+                linked.Handler(path, "e" * 64)
+
+
+class LinkedReleaseTests(unittest.TestCase):
+    def release(self, h, items):
+        operation = dict(namespace="snakepit.resource", name="release", payload=dict(type="list", value=items))
+        return h.invoke((None, operation, h.scope), 1000)
+
+    def test_zero_one_many_and_capacity_release_commit_together(self):
+        for count in (0, 1, 2, 32):
+            with self.subTest(count=count):
+                h = handler()
+                items = [value_handle(h, str(i)) for i in range(count)]
+                staged = self.release(h, items)
+                self.assertEqual(staged[:2], ({"type": "null"}, None))
+                self.assertEqual(len(h.objects), count)
+                h.abort(staged)
+                self.assertEqual(len(h.objects), count)
+                h.commit(staged)
+                self.assertEqual(h.objects, {})
+
+    def test_validate_all_handles_before_mutation(self):
+        h = handler()
+        first, second = value_handle(h, "first"), value_handle(h, "second")
+        wrong = {"type": "handle", "value": dict(second["value"], id="missing")}
+        stale = {"type": "handle", "value": dict(second["value"], owner_id="intruder")}
+        for items in ([first, first], [first, wrong], [first, stale], [first] * 33):
+            with self.subTest(items=len(items)):
+                with self.assertRaises(ValueError):
+                    self.release(h, items)
+                self.assertEqual(set(h.objects), {"first", "second"})
+                self.assertEqual(h.buffer(first["value"]), b"buffer")
+
+
+class GeneralBoundaryTests(unittest.TestCase):
+    def test_unicode_identifiers_are_total_and_text_rejection_is_typed(self):
+        self.assertFalse(identifier("\ud800"))
+        for value in ["\ud800", {"\ud800": None}, Extension("\ud800", "x", None)]:
+            with self.assertRaises(GuestError):
+                validate(value)
+        validate(Bytes(b"\xff"))
+
+    def test_general_release_preflights_inventory_and_duplicate_ids(self):
+        guest = Guest("worker", "incarnation", trust_profile="trusted_dynamic")
+        s = scope()
+        guest.open_scope(s)
+        first = guest.encode(s, object())
+        missing = dataclasses.replace(first, id="missing")
+        for handles in ([first, missing], [first, first]):
+            with self.assertRaises(GuestError):
+                guest._resource({"name": "release", "payload": {"scope": s, "handles": handles}})
+            self.assertEqual(guest.resource_count, 1)
+            self.assertIsNotNone(guest.decode(s, first))
+
+    def test_general_process_control_does_not_fabricate_terminal_result(self):
+        guest = Guest("worker", "incarnation", trust_profile="trusted_dynamic")
+        module = types.ModuleType("linked_exit_fixture")
+        def halt():
+            raise SystemExit(3)
+        module.halt = halt
+        sys.modules[module.__name__] = module
+        try:
+            request = dict(request_id="request", attempt_id="attempt", budget_ms=1000,
+                           scope=None, trace=dict(trace_id="trace", span_id="span"),
+                           operation=dict(namespace="snakebridge.python/2", name="call", ref=None,
+                                          payload=dict(module=module.__name__, path=["halt"], args=[], kwargs={})))
+            with self.assertRaises(SystemExit):
+                guest.execute(request)
+        finally:
+            del sys.modules[module.__name__]
+
+
+if __name__ == "__main__":
+    unittest.main()

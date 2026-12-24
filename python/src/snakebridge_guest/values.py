@@ -42,7 +42,12 @@ class Handle:
 
 
 def identifier(value, max_bytes=256):
-    return type(value) is str and 0 < len(value.encode("utf-8")) <= max_bytes
+    if type(value) is not str or not 0 < len(value) <= max_bytes:
+        return False
+    try:
+        return len(value.encode("utf-8")) <= max_bytes
+    except UnicodeEncodeError:
+        return False
 
 
 def _integer_bytes(value, budget):
@@ -94,7 +99,12 @@ def validate(value, *, max_depth=32, max_items=10_000, max_bytes=1_048_576):
                 raise GuestError("nonfinite_float")
             remaining_bytes -= 8
         elif type(node) is str:
-            remaining_bytes -= len(node.encode("utf-8"))
+            if len(node) > remaining_bytes:
+                raise GuestError("value_limit")
+            try:
+                remaining_bytes -= len(node.encode("utf-8"))
+            except UnicodeEncodeError:
+                raise GuestError("invalid_text") from None
         elif type(node) is Bytes:
             if type(node.data) is not bytes:
                 raise GuestError("invalid_bytes")

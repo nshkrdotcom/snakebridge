@@ -1,5 +1,9 @@
 defmodule SnakeBridge.Rust do
-  @moduledoc "Copied, positional Rust ABI. No Python result policy, kwargs or live references."
+  @moduledoc """
+  Copied positional Rust lowering for trusted reviewed catalogs. Public direct
+  reflection cannot select this referenced ABI; generated semantic invocations
+  are resolved by Authority. No Python kwargs or live references are accepted.
+  """
   @behaviour SnakeBridge.Runtime.Frontend
   alias Snakepit.Core.{Contract, Error, Operation, OperationRef}
   @abi "snakebridge.rust/1"

@@ -24,10 +24,11 @@ defmodule SnakeBridge.Authority do
   def lower(%Definition{spec: %{shared: true} = spec} = d, [text], false) when is_binary(text) do
     # First explicit mapping only. A new shape needs a qualified conversion in
     # both directions. Never reuse a direct language shape by guessing.
-    case spec do
-      %{contract: %{input: :utf8, output: :utf8, effects: :none}, native: %{abi: 2}} ->
+    case {String.valid?(text), spec} do
+      {false, _} -> {:error, Error.new(:invalid_semantic_input)}
+      {true, %{contract: %{input: :utf8, output: :utf8, effects: :none}, native: %{abi: 2}}} ->
         native(d, %{"args" => [text], "kwargs" => [], "result_policy" => "copy"}, false)
-      %{contract: %{input: :utf8, output: :utf8, effects: :none}} -> native(d, [text], false)
+      {true, %{contract: %{input: :utf8, output: :utf8, effects: :none}}} -> native(d, [text], false)
       _ -> {:error, Error.new(:unqualified_mapping)}
     end
   end

@@ -5,7 +5,8 @@ defmodule Live do
 
   def profile(lang) do
     digest = if lang == "python", do: PyExample.digest(), else: RustExample.digest()
-    SnakeBridge.Launch.profile!("generated/releases", lang, digest)
+    {:ok, profile} = SnakeBridge.Launch.profile("generated/releases", lang, digest)
+    profile
   end
 
   def start(lang, id) do
@@ -31,8 +32,9 @@ defmodule Live do
     %{value: "00ff"} = RustExample.encode_outcome(ctx, %Bytes{data: <<0, 255>>})
     %{value: [1, 2, 3]} = RustExample.order_outcome(ctx, [3, 1, 2])
 
-    %{status: :completed, error: %{code: "foreign_error"}} =
+    %{status: :completed, error: %{code: "foreign_error", message: "overflow"}} =
       RustExample.square_outcome(ctx, 1_099_511_627_776)
+    {:ok, 4} = RustExample.square(ctx, 2)
 
     data = :binary.copy(<<0>>, 1_048_576)
     %{value: %Bytes{data: result}} = RustExample.invert_outcome(ctx, %Bytes{data: data})
@@ -47,7 +49,13 @@ defmodule Live do
     invalid = %{trace | metadata: %{"binary" => %Bytes{data: "tail"}}}
     {:error, %SnakeBridge.Error{status: :rejected}} = PyExample.factorial(%{ctx | trace: invalid}, 5)
     %{value: [1, 2, 3]} = PyExample.sort_outcome(ctx, [3, 1, 2])
-    {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} = PyExample.sqrt(ctx, -1)
+    failed = PyExample.sqrt_outcome(ctx, -1)
+    %{status: :completed, error: %{code: "foreign_error", message: "math domain error",
+      details: %{"type" => "ValueError"}}} = failed
+    {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error,
+      message: "math domain error", request_id: request, attempt_id: attempt}} = SnakeBridge.Result.project(failed)
+    true = request == failed.request_id and attempt == failed.attempt_id
+    {:ok, 2.0} = PyExample.sqrt(ctx, 4)
     data = :binary.copy(:crypto.strong_rand_bytes(1024), 1024)
     %{value: %Bytes{data: result}} = PyExample.compress_outcome(ctx, %Bytes{data: data})
     ^data = :zlib.uncompress(result)

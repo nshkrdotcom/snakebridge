@@ -18,7 +18,7 @@ defmodule SnakeBridge.BuildTest do
       "manifest_sha256" => "unknown", "stubs" => "not_observed"
     }
     observation = %{"schema" => "snakebridge.observation/2", "environment" => environment, "symbols" => [%{
-      "identity" => ["math", "sqrt"], "kind" => "call",
+      "identity" => ["math", "sqrt"], "route" => %{"module" => "math", "path" => ["sqrt"]}, "kind" => "call",
       "provenance" => %{"source" => "recorded"}, "signatures" => "unknown"
     }]}
     selected = [%{"module" => "Example.Math", "name" => String.duplicate("x", 119) <> "?", "identity" => ["math", "sqrt"]}]

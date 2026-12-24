@@ -17,3 +17,15 @@ def pressure(n):
     while n:
         n -= os.write(2, b"." * min(n, 8192))
     return os.getpid()
+
+
+def nonfinite(_value):
+    return float("inf")
+
+
+def wrong_type(_value):
+    return "not an integer"
+
+
+def invalid_retained(_value):
+    return None

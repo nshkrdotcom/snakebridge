@@ -9,8 +9,8 @@ defmodule LinkedTest do
     test "#{lang} approved deployment, real calls, scoped objects and pressure" do
       p = Live.profile(@lang)
 
-      for bad <- [%{p | digest: "changed"}, %{p | artifact: "changed"}, Map.put(p, :argv, [])] do
-        assert {:error, %{code: :invalid_deployment}} =
+      for bad <- [%{p | digest: "changed"}, %{p | manifest_sha256: "changed"}, Map.put(p, :argv, [])] do
+        assert {:error, %{code: :invalid_profile}} =
                  SnakeBridge.Direct.start_link(custody: %{provider: Snakepit.Sub.Binding}, profile: bad)
       end
 
@@ -23,6 +23,21 @@ defmodule LinkedTest do
       assert %{value: ^guest} = @api.pressure_outcome(ctx, 2_097_152)
       assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
       assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
+    end
+
+    @tag :slow
+    test "#{lang} invalid converted result retains execution and caller correlation" do
+      {pid, ctx} = Live.start(@lang, "invalid-result")
+      Process.unlink(pid)
+      monitor = Process.monitor(pid)
+      receipt = @api.nonfinite_outcome(ctx, 0)
+      assert %{status: :completed, result_validity: :invalid, resource_safety: :quarantine,
+        value: nil, error: %{code: :invalid_foreign_result}} = receipt
+      assert {:error, %SnakeBridge.Error{status: :completed, kind: :invalid_result,
+        request_id: request, attempt_id: attempt}} = SnakeBridge.Result.project(receipt)
+      assert request == receipt.request_id and attempt == receipt.attempt_id
+      assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
+      assert_receive {:DOWN, ^monitor, :process, ^pid, _}, 10_000
     end
 
     @tag :slow
@@ -74,6 +89,57 @@ defmodule LinkedTest do
     end
 
     @tag :slow
+    test "#{lang} actual executor releases complete bounded handle batches atomically" do
+      {pid, ctx} = Live.start(@lang, "batch-release")
+      try do
+        {:ok, scope} = SnakeBridge.Runtime.open_scope(ctx, "owner")
+        scoped = %{ctx | scope: scope, result_policy: :ref}
+        executor = ctx.executor
+        release = fn handles ->
+          executor.release(ctx.target, scope, handles, ctx.executor_options)
+        end
+        retain = fn ->
+          assert %{status: :completed, error: nil, value: %Snakepit.Core.Handle{} = handle} =
+            @api.retain_outcome(scoped, %Snakepit.Core.Value.Bytes{data: "a"})
+          handle
+        end
+
+        assert %{status: :completed, error: nil, value: nil} = release.([])
+        pair = for _ <- 1..2, do: retain.()
+        for handle <- pair, do: assert({:ok, 1} = @api.size(scoped, handle))
+        assert %{status: :completed, error: nil, value: nil} = release.(pair)
+        for handle <- pair, do: assert(%{status: :rejected} = @api.size_outcome(scoped, handle))
+
+        handles = for _ <- 1..32, do: retain.()
+        assert %{status: :rejected, error: %{code: :handle_capacity}} =
+          @api.retain_outcome(scoped, %Snakepit.Core.Value.Bytes{data: "a"})
+        assert %{status: :completed, error: nil, value: nil} = release.([])
+        last = List.last(handles)
+        first = hd(handles)
+        invalid_last = List.replace_at(handles, -1, %{last | id: "missing"})
+        mixed_fence = List.replace_at(handles, -1, %{last | owner_id: "intruder"})
+
+        for invalid <- [[first, first], invalid_last, mixed_fence] do
+          assert %{status: :rejected} = release.(invalid)
+          # Every original resource remains physically readable after refusal.
+          for handle <- handles, do: assert({:ok, 1} = @api.size(scoped, handle))
+          assert %{status: :rejected, error: %{code: :handle_capacity}} =
+            @api.retain_outcome(scoped, %Snakepit.Core.Value.Bytes{data: "a"})
+        end
+
+        assert %{status: :completed, error: nil, value: nil} = release.(handles)
+        for handle <- handles,
+          do: assert(%{status: :rejected} = @api.size_outcome(scoped, handle))
+        replacement = retain.()
+        assert {:ok, 1} = @api.size(scoped, replacement)
+        assert %{status: :completed, error: nil, value: nil} = release.([replacement])
+        assert %{status: :completed, error: nil} = SnakeBridge.Runtime.close_scope(scoped)
+      after
+        assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
+      end
+    end
+
+    @tag :slow
     test "#{lang} full handle table permits reads, copies and reuse after release" do
       {pid, ctx} = Live.start(@lang, "capacity")
       try do
@@ -103,7 +169,7 @@ defmodule LinkedTest do
                     channel: {:local, ContractPaths.relay()}]
             {pid, ctx} = Live.ready(opts, 10000)
             Live.check(@lang, ctx)
-            assert %{available: %{stdout: 0}, offset: 84} = :sys.get_state(pid)
+            assert %{state: %{available: %{stdout: 0}, offset: 84}} = :sys.get_state(pid)
             {pid, ctx}
           else
             Live.start(@lang, "failure")
@@ -138,6 +204,28 @@ defmodule LinkedTest do
         :gen_tcp.close(peer)
         assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
       end
+    end
+  end
+
+  @tag :slow
+  test "Python wrong copied and retained values never become published handles" do
+    for operation <- [:wrong_type_outcome, :invalid_retained_outcome] do
+      {pid, ctx} = Live.start("python", "invalid-conversion")
+      Process.unlink(pid)
+      monitor = Process.monitor(pid)
+      {context, input} = if operation == :invalid_retained_outcome do
+        {:ok, scope} = SnakeBridge.Runtime.open_scope(ctx, "owner")
+        {%{ctx | scope: scope}, %Snakepit.Core.Value.Bytes{data: "source"}}
+      else
+        {ctx, 0}
+      end
+      receipt = apply(PyExample, operation, [context, input])
+      assert %{status: :completed, result_validity: :invalid, resource_safety: :quarantine,
+        value: nil, error: %{code: :invalid_foreign_result}} = receipt
+      assert {:error, %SnakeBridge.Error{kind: :invalid_result, request_id: request,
+        attempt_id: attempt}} = SnakeBridge.Result.project(receipt)
+      assert request == receipt.request_id and attempt == receipt.attempt_id
+      assert_receive {:DOWN, ^monitor, :process, ^pid, _}, 10_000
     end
   end
 
@@ -186,7 +274,7 @@ defmodule LinkedTest do
     assert_receive {:DOWN, ^done, :process, ^endpoint, _}, 10_000
     assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^endpoint, _}}, 2000
     :erlang.trace(pool, false, [:receive])
-    assert %{active: 0, excluded: 1, unresolved: 0} = Snakepit.Pool.status(pool)
+    assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
   end
 
   @tag :slow

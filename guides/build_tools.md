@@ -16,8 +16,10 @@ cd ../..
 
 The observer imports only the selected module and looks up selected paths. It
 does not recursively discover packages. Import execution is isolated and bounded
-by time and combined stdout/stderr limits. The included runner requires POSIX
-process groups and `waitid`/`WNOWAIT`; it is not a security sandbox. It does not
+by time and combined stdout/stderr limits. The included runner contains descendants with POSIX
+process groups and `waitid`/`WNOWAIT`, or a native Windows Job. It is not a
+security sandbox. Worker stdout is reserved for protocol output; Python and
+native writes from imported code are captured as bounded diagnostic stderr. It does not
 evaluate forward annotations or stringify opaque defaults. Runtime signatures,
 descriptor binding, explicit `None`, unknown shapes and raw docs survive into
 the observation. Stub acquisition remains an additional explicit observation
@@ -55,8 +57,11 @@ mix snakebridge.check generated_math observations.etf selection.etf
 
 The build shell decodes bounded uncompressed ETF with `:safe`, validates it and
 writes only a new destination. The manifest is committed last. A failed writer
-leaves a directory that verification rejects; it cannot replace a previously
-selected generation. Existing destinations are never overwritten. There is no
+removes its private stage. The complete nonempty directory is published by
+same-parent rename; an existing destination, including a dangling symlink, is
+refused. Concurrent cooperating publishers yield one complete generation and
+one normalized destination-exists error. Missing parent directories are made
+explicitly. No successful empty publication is accepted. There is no
 implicit current pointer, stale-file cleanup or stale lock recovery problem.
 Configure an ordinary consumer's `elixirc_paths` to include one verified,
 immutable generation. Switching generations is an explicit build choice.
@@ -73,3 +78,20 @@ it does not reobserve Python or attest runtime compatibility.
 `SnakeBridge.Build.generate/4` requires explicit `namespace` and `reserved_modules` (an empty inventory is explicit), with optional `missing_policy` and `stub_only_policy`. The immutable `snakebridge.generation/2` manifest includes compiler semantic identity, ABI, versioned canonical plan encoding and hash, aggregate interface hash, options hash, observation/selection hashes, generation ID, namespace, evidence, and artifact hashes. The generation ID tracks the canonical plan independently of per-operation `operation_id` and `interface_id` contracts, so renaming a wrapper or adding an unrelated export leaves existing operation contracts intact. Generated modules record `__snakebridge_generation__/0` and ABI 2 while emitted descriptors carry only their own operation and interface IDs. `verify_reproducibility/4` replans and compares recorded identity and emitted file hashes without importing Python. Diagnostic-stub emission, richer acquisition profiles, exhaustive discovery and CLI ergonomics are subsequent implementation work. No generated source embeds host-specific paths or mandates the observation interpreter.
 
 See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.
+
+## Portable deployment preparation
+
+`SnakeBridge.Observer.Linked.seal/5` takes language, selected absolute launcher,
+verified actual executable digest, wrapper file and export table. It creates a
+canonical manifest with sorted map keys and exactly `exports.json` and
+`wrapper.ex` file roles. Python evidence includes every `.py` source file under
+both installed SDK package roots, named relative to `snakebridge_guest` and
+`snakepit_guest`; Rust has an empty environment inventory. The redundant driver
+copy is absent. Source and dependency locks remain ordinary build evidence.
+
+The manifest hash selects an immutable release directory. Preparation verifies
+the selected installation and writes a separate trusted local binding before
+updating the language pin. Equivalent installed contents at different roots
+have the same portable pin. Local paths and `pyvenv.cfg` bytes belong only to
+the binding. Runtime needs neither Observer nor Compiler and performs no
+package import to discover an installation. See [launch](direct.md).

@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
-use snakepit_wire::{Handler, Result};
-type Output = Result<(Value, Vec<u8>)>;
+use snakepit_wire::{Handler, HandlerError, HandlerResult, Result};
+type Output = HandlerResult<(Value, Vec<u8>)>;
 pub trait CopyValue: Sized {
     fn read(v: &Value, b: &[u8]) -> Result<Self>;
     fn write(self) -> Output;
@@ -25,7 +25,7 @@ impl CopyValue for f64 {
     }
     fn write(self) -> Output {
         if !self.is_finite() {
-            return Err("foreign_error");
+            return Err(HandlerError::InvalidResult("Expected a finite float result".into()));
         }
         Ok((json!({"type":"float","value":self}), vec![]))
     }
@@ -53,14 +53,22 @@ impl CopyValue for String {
         Ok(v["value"].as_str().ok_or("text")?.to_owned())
     }
     fn write(self) -> Output {
+        if self.len() > 1_048_576 {
+            return Err(HandlerError::InvalidResult("String result exceeds the value limit".into()));
+        }
         Ok((json!({"type":"string","value":self}), vec![]))
     }
 }
 impl CopyValue for Vec<u8> {
+    // A fenced handle avoids retransmission, but the reviewed ABI still owns
+    // Vec<u8>. This is the single required copy at the foreign call boundary.
     fn read(v: &Value, b: &[u8]) -> Result<Self> {
         Ok(snakepit_wire::unary_bytes(v, b)?.to_vec())
     }
     fn write(self) -> Output {
+        if self.len() > 1_048_576 {
+            return Err(HandlerError::InvalidResult("Buffer result exceeds the value limit".into()));
+        }
         Ok((
             json!({"type":"bytes","value":{"offset":0,"length":self.len()}}),
             self,
@@ -80,6 +88,9 @@ impl CopyValue for Vec<i64> {
             .collect()
     }
     fn write(self) -> Output {
+        if self.len() > 9_999 {
+            return Err(HandlerError::InvalidResult("List result exceeds the value limit".into()));
+        }
         let items: Vec<_> = self
             .into_iter()
             .map(|x| json!({"type":"integer","value":x.to_string()}))
@@ -99,7 +110,7 @@ use std::collections::BTreeMap;
 enum Pending {
     Open(Value),
     Put(String, Value, Vec<u8>),
-    Remove(String),
+    Remove(Vec<String>),
     Close,
 }
 pub struct Table {
@@ -110,8 +121,12 @@ pub struct Table {
 }
 impl Table {
     pub fn new(exports: &'static [Export]) -> Result<Self> {
-        if exports.is_empty() || !exports.windows(2).all(|w| w[0].name < w[1].name) {
+        if exports.is_empty() || exports.len() > 4096
+            || !exports.windows(2).all(|w| w[0].name < w[1].name) {
             return Err("exports must be strictly ordered");
+        }
+        if exports.iter().any(|e| e.retain && e.borrow) {
+            return Err("unsupported ownership policy");
         }
         Ok(Self {
             exports,
@@ -136,16 +151,16 @@ impl Table {
                 || payload.as_object().map(|m| m.len()) != Some(2)
                 || pairs.len() != 8
             {
-                return Err("scope");
+                return Err("scope".into());
             }
             let mut fields = json!({});
             for pair in pairs {
                 let [name, value] = pair.as_array().ok_or("scope")?.as_slice() else {
-                    return Err("scope");
+                    return Err("scope".into());
                 };
                 let key = name.as_str().ok_or("key")?;
                 if fields.get(key).is_some() {
-                    return Err("duplicate scope field");
+                    return Err("duplicate scope field".into());
                 }
                 fields[key] = match key {
                     "pool" if *value == json!({"type":"null"}) => Value::Null,
@@ -158,42 +173,54 @@ impl Table {
                     {
                         let id = String::read(value, &[])?;
                         if !(1..=256).contains(&id.len()) {
-                            return Err("scope id");
+                            return Err("scope id".into());
                         }
                         Value::String(id)
                     }
-                    _ => return Err("scope field"),
+                    _ => return Err("scope field".into()),
                 };
             }
             self.staged = Some(Pending::Open(fields));
             return Ok((payload.clone(), vec![]));
         }
         if self.scope.as_ref() != Some(scope) {
-            return Err("scope");
+            return Err("scope".into());
         }
         self.staged = Some(match op["name"].as_str() {
             Some("release") => {
-                let [item] = payload["value"].as_array().ok_or("release")?.as_slice() else {
-                    return Err("release");
-                };
+                let items = payload["value"].as_array().ok_or("release")?;
                 if payload["type"] != "list"
                     || payload.as_object().map(|o| o.len()) != Some(2)
-                    || item["type"] != "handle"
-                    || item.as_object().map(|o| o.len()) != Some(2)
+                    || items.len() > 32
                 {
-                    return Err("release");
+                    return Err("release".into());
                 }
-                let (id, _) = self.buffer(&item["value"])?;
-                Pending::Remove(id.to_owned())
+                let mut ids: Vec<String> = Vec::with_capacity(items.len());
+                for item in items {
+                    if item["type"] != "handle"
+                        || item.as_object().map(|o| o.len()) != Some(2)
+                    {
+                        return Err("release".into());
+                    }
+                    let (id, _) = self.buffer(&item["value"])?;
+                    if ids.iter().any(|known| known.as_str() == id) {
+                        return Err("duplicate release handle".into());
+                    }
+                    ids.push(id.to_owned());
+                }
+                Pending::Remove(ids)
             }
             Some("close_scope") => Pending::Close,
-            _ => return Err("control"),
+            _ => return Err("control".into()),
         });
         Ok((json!({"type":"null"}), vec![]))
     }
 }
 impl Handler for Table {
     fn invoke(&mut self, request: &Value, b: &[u8], _: u64) -> Output {
+        if self.staged.is_some() {
+            return Err("uncommitted publication".into());
+        }
         let op = &request["operation"];
         let scope = &request["scope"];
         if op["namespace"] == "snakepit.resource" {
@@ -211,16 +238,16 @@ impl Handler for Table {
             || op["ref"]["interface_id"] != e.interface
             || op["ref"].as_object().map(|v| v.len()) != Some(2)
         {
-            return Err("unapproved");
+            return Err("unapproved".into());
         }
         if (e.retain || e.borrow) && self.scope.as_ref() != Some(scope) {
-            return Err("scope");
+            return Err("scope".into());
         }
         if e.borrow {
             if op["payload"]["type"] != "handle"
                 || op["payload"].as_object().map(|o| o.len()) != Some(2)
             {
-                return Err("handle");
+                return Err("handle".into());
             }
             let (_, data) = self.buffer(&op["payload"]["value"])?;
             return (e.call)(
@@ -229,17 +256,19 @@ impl Handler for Table {
             );
         }
         if e.retain && self.objects.len() >= 32 {
-            return Err("limit");
+            return Err("limit".into());
         }
         let (value, raw) = (e.call)(&op["payload"], b)?;
         if !e.retain {
             return Ok((value, raw));
         }
+        snakepit_wire::unary_bytes(&value, &raw)
+            .map_err(|_| HandlerError::InvalidResult("Invalid retained buffer representation".into()))?;
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|_| "random")?;
         let id = format!("{:032x}", u128::from_be_bytes(bytes));
         if self.objects.contains_key(&id) {
-            return Err("duplicate");
+            return Err("duplicate".into());
         }
         let mut h = scope.clone();
         h.as_object_mut().ok_or("scope")?.remove("pool");
@@ -260,8 +289,10 @@ impl Handler for Table {
             Some(Pending::Put(id, handle, bytes)) => {
                 self.objects.insert(id, (handle, bytes));
             }
-            Some(Pending::Remove(id)) => {
-                self.objects.remove(&id);
+            Some(Pending::Remove(ids)) => {
+                for id in ids {
+                    self.objects.remove(&id);
+                }
             }
             Some(Pending::Close) => self.close(),
             None => {}
@@ -289,4 +320,110 @@ fn reject_invalid_linked_values() {
     )
     .is_err());
     assert!(f64::INFINITY.write().is_err());
+}
+
+#[cfg(test)]
+mod ownership_tests {
+    use super::*;
+    use snakepit_wire::HandlerError;
+
+    fn copied(v: &Value, raw: &[u8]) -> Output {
+        Vec::<u8>::read(v, raw)?.write()
+    }
+    fn invalid_retained(_: &Value, _: &[u8]) -> Output {
+        Ok((json!({"type":"integer","value":"1"}), vec![1]))
+    }
+    static BOTH: &[Export] = &[Export {
+        retain: true, borrow: true, name: "both", operation: "op", interface: "if", call: copied,
+    }];
+    static COPY: &[Export] = &[Export {
+        retain: false, borrow: false, name: "copy", operation: "op", interface: "if", call: copied,
+    }];
+    static BAD: &[Export] = &[Export {
+        retain: true, borrow: false, name: "bad", operation: "op", interface: "if", call: invalid_retained,
+    }];
+    static BORROW: &[Export] = &[Export {
+        retain: false, borrow: true, name: "copy", operation: "op", interface: "if", call: copied,
+    }];
+    fn scope() -> Value {
+        json!({"authority_id":"a","authority_epoch":"e","domain_id":"w",
+               "domain_epoch":"i","id":"s","owner_id":"o","generation":0,"pool":null})
+    }
+    fn table(count: usize) -> (Table, Vec<Value>) {
+        let mut t = Table::new(COPY).unwrap();
+        t.scope = Some(scope());
+        let handles = (0..count).map(|n| {
+            let id = n.to_string();
+            let handle = json!({"id":id,"kind":"buffer","authority_id":"a",
+                "authority_epoch":"e","domain_id":"w","domain_epoch":"i",
+                "scope_id":"s","scope_generation":0,"owner_id":"o"});
+            t.objects.insert(id, (handle.clone(), vec![7]));
+            json!({"type":"handle","value":handle})
+        }).collect();
+        (t, handles)
+    }
+    fn release(items: Vec<Value>) -> Value {
+        json!({"scope":scope(),"operation":{"namespace":"snakepit.resource","name":"release",
+              "payload":{"type":"list","value":items}}})
+    }
+    #[test]
+    fn reject_combined_policy_and_invalid_conversion() {
+        assert!(Table::new(BOTH).is_err());
+        assert!(matches!(f64::INFINITY.write(), Err(HandlerError::InvalidResult(_))));
+        let mut t = Table::new(BAD).unwrap();
+        t.scope = Some(scope());
+        let request = json!({"scope":scope(),"operation":{"namespace":"rust","name":"bad",
+            "ref":{"operation_id":"op","interface_id":"if"},"payload":{"type":"integer","value":"1"}}});
+        assert!(matches!(t.invoke(&request, &[], 1000), Err(HandlerError::InvalidResult(_))));
+        assert!(t.staged.is_none());
+        assert!(t.objects.is_empty());
+    }
+    #[test]
+    fn release_is_validated_then_staged_as_one_set() {
+        for count in [0, 1, 2, 32] {
+            let (mut t, items) = table(count);
+            assert!(t.invoke(&release(items.clone()), &[], 1000).is_ok());
+            assert_eq!(t.objects.len(), count);
+            t.abort();
+            assert_eq!(t.objects.len(), count);
+            assert!(t.invoke(&release(items), &[], 1000).is_ok());
+            t.commit();
+            assert!(t.objects.is_empty());
+        }
+        let (mut t, items) = table(2);
+        let mut missing = items[1].clone();
+        missing["value"]["id"] = "missing".into();
+        for input in [vec![items[0].clone(), items[0].clone()],
+                      vec![items[0].clone(), missing], vec![items[0].clone(); 33]] {
+            assert!(t.invoke(&release(input), &[], 1000).is_err());
+            assert_eq!(t.objects.len(), 2);
+            assert!(t.staged.is_none());
+        }
+    }
+    #[test]
+    fn handle_input_preserves_original_object_and_publishes_no_handle() {
+        let (mut t, handles) = table(1);
+        t.exports = BORROW;
+        let request = json!({"scope":scope(),"operation":{"namespace":"rust","name":"copy",
+            "ref":{"operation_id":"op","interface_id":"if"},"payload":handles[0]}});
+        for _ in 0..2 {
+            let (value, bytes) = t.invoke(&request, &[], 1000).unwrap();
+            assert_eq!(value["type"], "bytes");
+            assert_eq!(bytes, vec![7]);
+            assert_eq!(t.buffer(&handles[0]["value"]).unwrap().1, &[7]);
+            assert_eq!(t.objects.len(), 1);
+            assert!(t.staged.is_none());
+        }
+    }
+    #[test]
+    fn unary_buffer_preserves_owned_abi_and_exact_slice() {
+        let bytes = vec![1, 2, 3];
+        let value = json!({"type":"bytes","value":{"offset":0,"length":3}});
+        let mut owned = Vec::<u8>::read(&value, &bytes).unwrap();
+        owned[0] = 9;
+        assert_eq!(bytes, vec![1, 2, 3]);
+        assert!(Vec::<u8>::read(&json!({"type":"bytes","value":{"offset":1,"length":2}}), &bytes).is_err());
+        assert!(Vec::<u8>::read(&value, &[1, 2, 3, 4]).is_err());
+        assert!(Vec::<u8>::read(&json!({"type":"bytes","value":{"offset":0,"length":0}}), &[]).unwrap().is_empty());
+    }
 }

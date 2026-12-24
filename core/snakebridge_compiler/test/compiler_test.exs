@@ -6,6 +6,7 @@ defmodule SnakeBridge.CompilerTest do
   defp observation(name, kind \\ "call") do
     %{
       "identity" => ["fixture", name],
+      "route" => %{"module" => "fixture", "path" => [name]},
       "kind" => kind,
       "provenance" => %{"source" => "recorded", "revision" => "fixture-1"},
       "signatures" => [
@@ -70,6 +71,7 @@ defmodule SnakeBridge.CompilerTest do
     static = observation("static", "static_method")
     static = put_in(static, ["signatures", Access.at(0), "parameters", Access.at(0), "name"], "self")
     method = observation("method", "method") |> Map.put("identity", ["fixture", "Example", "method"])
+      |> Map.put("route", %{"module" => "fixture", "path" => ["Example", "method"]})
     assert {:ok, [a, b]} = normalize([static, method])
     assert hd(hd(a.signatures).parameters).name == "self"
     selections = [

@@ -6,7 +6,7 @@ defmodule PooledConsumer do
     settings = Application.fetch_env!(:markdown_examples, :custody)
 
     for {lang, api} <- [{"rust", RustMarkdown}, {"python", PythonMarkdown}] do
-      profile = SnakeBridge.Launch.profile!("generated/releases", lang, api.digest())
+      {:ok, profile} = SnakeBridge.Launch.profile("generated/releases", lang, api.digest())
       {^profile, custody} = MarkdownCustody.resolve(settings, profile)
 
       with_member(profile, custody, lang <> "-first", fn first ->

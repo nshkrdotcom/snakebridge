@@ -20,7 +20,7 @@ defmodule SnakeBridge.Context do
     exports: [],
     executor_options: [],
     result_policy: :copy,
-    frontends: %{2 => SnakeBridge.Python, "snakebridge.rust/1" => SnakeBridge.Rust}
+    frontends: %{2 => SnakeBridge.Python}
   ]
 
   @type t :: %__MODULE__{

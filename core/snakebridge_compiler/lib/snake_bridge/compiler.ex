@@ -155,7 +155,8 @@ defmodule SnakeBridge.Compiler do
 
   @doc "Lower one recorded candidate once. No selection or observation during emission."
   def project_python(%Symbol{} = symbol, module, name, origin) do
-    if module?(module) and name?(name) and available_shape(symbol) == :ok do
+    if module?(module) and name?(name) and available_shape(symbol) == :ok and
+         Observation.route?(symbol.route, symbol.identity) do
       ir = OperationIR.python(symbol, origin)
       receiver? = ir.lowering.receiver
       fixed = fixed_args(symbol)

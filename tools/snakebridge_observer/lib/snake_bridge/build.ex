@@ -135,8 +135,8 @@ defmodule SnakeBridge.Build do
   def read_data(path) do
     with {:ok, stat} <- File.stat(path),
          true <- stat.type == :regular and stat.size <= @input_limit,
-         {:ok, bytes} <- File.read(path),
-         true <- byte_size(bytes) <= @input_limit and uncompressed?(bytes) do
+         {:ok, bytes} <- bounded_read(path, @input_limit),
+         true <- byte_size(bytes) == stat.size and uncompressed?(bytes) do
       try do
         {:ok, :erlang.binary_to_term(bytes, [:safe])}
       rescue
@@ -145,6 +145,22 @@ defmodule SnakeBridge.Build do
     else
       {:error, reason} -> {:error, {:read_failed, path, reason}}
       false -> {:error, {:input_limit_or_format, path}}
+    end
+  end
+
+  @doc false
+  def bounded_read(path, limit) do
+    with {:ok, file} <- File.open(path, [:read, :binary]) do
+      try do
+        case IO.binread(file, limit + 1) do
+          bytes when is_binary(bytes) and byte_size(bytes) <= limit -> {:ok, bytes}
+          :eof -> {:ok, ""}
+          {:error, reason} -> {:error, reason}
+          _ -> {:error, :input_limit}
+        end
+      after
+        File.close(file)
+      end
     end
   end
 
@@ -186,24 +202,42 @@ defmodule SnakeBridge.Build do
 
   def publish(destination, build) do
     stage = destination <> ".stage-" <> Base.encode16(:crypto.strong_rand_bytes(12))
-    with false <- File.exists?(destination), :ok <- create_destination(stage) do
+    with :ok <- vacant(destination),
+         :ok <- File.mkdir_p(Path.dirname(destination)),
+         :ok <- File.mkdir(stage) do
       try do
         with {:ok, _} = result <- build.(stage),
-             :ok <- File.rename(stage, destination), do: result
+             :ok <- complete(stage),
+             :ok <- vacant(destination),
+             :ok <- commit(stage, destination), do: result
       after
         File.rm_rf(stage)
       end
-    else
-      true -> {:error, :destination_exists}
-      error -> error
     end
   end
 
-  defp create_destination(destination) do
-    case File.mkdir(destination) do
-      :ok -> :ok
-      {:error, :eexist} -> {:error, :destination_exists}
+  defp vacant(path) do
+    case File.lstat(path) do
+      {:error, :enoent} -> :ok
+      {:ok, _} -> {:error, :destination_exists}
       {:error, reason} -> {:error, {:create_failed, reason}}
+    end
+  end
+  defp complete(stage) do
+    case File.ls(stage) do
+      {:ok, []} -> {:error, :empty_publication}
+      {:ok, _} -> :ok
+      {:error, reason} -> {:error, {:create_failed, reason}}
+    end
+  end
+  defp commit(stage, destination) do
+    case File.rename(stage, destination) do
+      :ok -> :ok
+      {:error, reason} ->
+        case File.lstat(destination) do
+          {:ok, _} -> {:error, :destination_exists}
+          _ -> {:error, {:create_failed, reason}}
+        end
     end
   end
 

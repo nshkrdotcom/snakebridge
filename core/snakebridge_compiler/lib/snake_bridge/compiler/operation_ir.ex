@@ -59,12 +59,14 @@ defmodule SnakeBridge.Compiler.OperationIR do
       end) |> Enum.sort_by(&Identity.sort_key/1)
     end
     receiver = symbol.kind in [:method, :attr, :set_attr]
-    %__MODULE__{language: :python, origin: Identity.origin(:python, origin, hd(symbol.identity)),
+    %__MODULE__{language: :python, origin: Identity.origin(:python, origin, symbol.route["module"]),
       item: symbol.identity, projection: "direct", abi: "snakebridge.python/2", kind: symbol.kind,
       semantic: %{signatures: shapes, receiver: receiver, resources: symbol.resource,
         effects: symbol.effects, activity: symbol.activity, values: :bounded_dynamic,
         settlement: :snakepit_outcome, cancellation: :no_rollback},
-      lowering: %{module: hd(symbol.identity), path: if(receiver, do: [List.last(symbol.identity)], else: tl(symbol.identity)), receiver: receiver}}
+      lowering: %{module: symbol.route["module"],
+        path: if(receiver, do: [List.last(symbol.route["path"])], else: symbol.route["path"]),
+        receiver: receiver}}
   end
 
   def rust(row, origin) do

@@ -44,10 +44,15 @@ defmodule Reference.GenerationTest do
   test "B1 order-independent sources and no partial publication on collision", %{tmp_dir: dir} do
     alias SnakeBridge.Compiler.Static
     rows=[~w(sqrt math sqrt i64 float),~w(factorial math factorial i64 i64)]
-    evidence=Map.new(rows,&{hd(&1),String.duplicate("a",64)})
+    evidence=Map.new(rows, fn [name, library, symbol, input, output] ->
+      {name, %{"source_sha256" => String.duplicate("a", 64),
+        "callable" => %{"module" => library, "path" => [symbol]},
+        "declared" => %{"input" => input, "output" => output},
+        "signature" => "observed", "accepted" => true}}
+    end)
     {source,exports}=Static.python("Reviewed",rows,evidence)
     assert {^source,^exports}=Static.python("Reviewed",Enum.reverse(rows),evidence)
-    {other,table}=Static.python("Reviewed",rows,%{evidence|"sqrt"=>String.duplicate("b",64)})
+    {other,table}=Static.python("Reviewed",rows,put_in(evidence, ["sqrt", "source_sha256"], String.duplicate("b", 64)))
     refute other==source
     assert Enum.map(JSON.decode!(table),& &1["ref"])==Enum.map(JSON.decode!(exports),& &1["ref"])
     assert {:error, {:duplicate_export, _}} = Static.python("Reviewed", rows ++ rows, evidence)
@@ -57,8 +62,8 @@ defmodule Reference.GenerationTest do
         Map.put(evidence, "alias_sqrt", evidence["sqrt"]))
     assert {:error, {:duplicate_export, _}} =
       Static.python("Reviewed", [hd(rows), ~w(sqrt_outcome math factorial i64 i64)],
-        Map.put(evidence, "sqrt_outcome", evidence["sqrt"]))
-    function = %{"args" => ["i64"], "hidden" => false, "deprecated" => false, "source_sha256" => evidence["sqrt"]}
+        Map.put(evidence, "sqrt_outcome", evidence["factorial"]))
+    function = %{"args" => ["i64"], "hidden" => false, "deprecated" => false, "source_sha256" => evidence["sqrt"]["source_sha256"]}
     [plain, fallible] = for output <- ["i64", "Result<i64,String>"] do
       {_, data, _} = Static.rust("Reviewed", %{"lib::test" => Map.put(function, "result", output)}, %{})
       hd(JSON.decode!(data))

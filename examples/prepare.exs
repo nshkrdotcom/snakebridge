@@ -1,10 +1,10 @@
 Code.require_file("paths.exs", __DIR__)
 
 for lang <- System.argv() do
-  {exe, driver} =
+  exe =
     case lang do
-      "python" -> {MarkdownPaths.python(), "../python/src/snakebridge_guest/linked.py"}
-      "rust" -> {MarkdownPaths.binary("release/markdown-guest"), "rust/generated/main.rs"}
+      "python" -> MarkdownPaths.python()
+      "rust" -> MarkdownPaths.binary("release/markdown-guest")
     end
 
   digest = SnakeBridge.Launch.artifact!(lang, exe)
@@ -14,7 +14,6 @@ for lang <- System.argv() do
     Path.expand(exe),
     digest,
     "generated/lib/#{lang}.ex",
-    "generated/#{lang}.json",
-    driver
+    "generated/#{lang}.json"
   )
 end

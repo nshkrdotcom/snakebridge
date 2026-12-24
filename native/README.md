@@ -31,3 +31,19 @@ Produce a trusted Cargo metadata file in the consumer workspace with format vers
     ]
 
 The bind task locates one library target and records package, version, source, active features, lock digest and module digest. Target and toolchain are operator declarations. It does not invoke Cargo, validate the complete dependency tree or prove that cfg and reexports match the built artifact. The reviewed release requires an actual typed dispatch build with those inputs. Direct source mode remains available for a handwritten facade.
+
+## Linked owned values and terminal errors
+
+The linked table uses `snakepit_wire::HandlerResult` for invocation and output
+conversion. `HandlerError::Foreign(String)` is a completed foreign failure with
+bounded text; `InvalidResult(String)` is completed execution with invalid result
+representation. `Protocol(&'static str)` terminates the session. Input conversion
+continues to use the wire validation result and can convert via `?`.
+
+A borrowed buffer handle suppresses retransmission. Its selected function still
+accepts an owned `Vec<u8>`, so exactly one copy is made at that function boundary.
+This profile does not claim a zero-copy borrowed ABI. The descriptor must cover
+the complete unary tail. Retain validates the returned bytes before provisional
+publication. Release validates all zero to 32 distinct live fenced handles,
+stages one remove-many operation and changes the table only on commit. Abort
+preserves the complete pre-call inventory.

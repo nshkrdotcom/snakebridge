@@ -141,3 +141,29 @@ pub fn inventory(
         .to_string(),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::inventory;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn supported_fallible_result_remains_explicit() {
+        let source = "pub fn check(v: i64) -> Result<i64, String> { Ok(v) }";
+        let recorded = inventory("fixture", source, BTreeSet::from(["check".into()])).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&recorded).unwrap();
+        assert_eq!(value["functions"]["fixture::check"]["result"], "Result<i64,String>");
+    }
+
+    #[test]
+    fn unsupported_owned_or_borrowed_results_fail_selected_observation() {
+        for result in ["Result<Vec<u8>, String>", "Result<String, String>", "&str", "Vec<Vec<u8>>"] {
+            let source = format!("pub fn check(v: i64) -> {result} {{ panic!() }}");
+            assert!(inventory("fixture", &source, BTreeSet::from(["check".into()])).is_err());
+            let recorded = inventory("fixture", &source, BTreeSet::new()).unwrap();
+            let value: serde_json::Value = serde_json::from_str(&recorded).unwrap();
+            assert!(value["functions"].as_object().unwrap().is_empty());
+            assert!(value["failures"]["fixture::check"].is_string());
+        }
+    }
+}

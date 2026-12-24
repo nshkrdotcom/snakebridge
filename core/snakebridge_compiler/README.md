@@ -25,7 +25,11 @@ interpreter, ABI, file, distribution or runtime-version lookup.
 ## Observations
 
 The ingress schema is `snakebridge.observation/2`. Each symbol records an exact
-Python lookup identity (`[module, class_or_member, ...]`), callable kind,
+Python lookup identity (`[module | attribute_path]`) and explicit
+`route: %{"module" => "package.submodule", "path" => ["Public", "member"]}`.
+The import module is one exact string, including dots; the remaining path is
+attribute traversal. Both forms must agree. Missing or conflicting routes are
+rejected before generation. Each symbol also records callable kind,
 provenance, raw documentation and either unknown signature shape or separate
 signature alternatives. Each alternative has its own shape provenance,
 annotations provenance, ordered parameters and return observation. Defaults are
@@ -67,3 +71,20 @@ The composition integration fixture separately compiles a generated file and
 checks actual `Code.fetch_docs/1` output and generated runtime calls.
 
 See the [generated consumer](../../guides/contract_development.md) for the linked unary compiler and live qualification commands.
+
+## Reviewed unary evidence
+
+`SnakeBridge.Observer.Linked.python/3` runs selected imports through the bounded
+observer. It records each callable route, declared input/output, source digest
+and `observed` or `unavailable` signature status. A proven arity mismatch always
+fails. An unavailable signature requires explicit
+`accept_unavailable: [export_name]` supplied by the reviewing build. This is a
+review assertion, not fabricated introspection. The compiler checks the evidence
+against the exact selected row; no symbol receives an implicit exemption.
+
+The linked Rust projection supports its declared owned unary types and
+`Result<i64,String>`. It preserves the actual `Err` text as a completed foreign
+error. Other Result shapes, pointers, nested types and borrowed ABIs remain
+unsupported. Resource policies are copy, retain or borrow; one export cannot
+combine handle input and handle output. Qualified Rust paths own source
+evidence, and public leaf export collisions fail.

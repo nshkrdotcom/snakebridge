@@ -30,7 +30,7 @@ defmodule SnakeBridge.Observer.Cargo do
 
   defp fingerprint(path, limit) do
     with {:ok, %{type: :regular, size: size}} when size <= limit <- File.stat(path),
-         {:ok, bytes} when byte_size(bytes) == size <- File.read(path) do
+         {:ok, bytes} when byte_size(bytes) == size <- SnakeBridge.Build.bounded_read(path, limit) do
       {:ok, :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)}
     else
       _ -> {:error, :invalid_build_input}

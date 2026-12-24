@@ -38,7 +38,7 @@ defmodule Render do
           MarkdownCustody.resolve(settings, profile)
 
         _ ->
-          local = SnakeBridge.Launch.profile!("generated/releases", lang, api.digest())
+          {:ok, local} = SnakeBridge.Launch.profile("generated/releases", lang, api.digest())
 
           if settings, do: MarkdownCustody.resolve(settings, local), else: {local, :linked}
       end

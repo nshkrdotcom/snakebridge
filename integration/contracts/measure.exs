@@ -134,7 +134,8 @@ defmodule Measure do
     for {{pid, session, port, g, c}, bytes} <- Enum.zip(hosts, before) do
       ^g = parent(c)
       ^bytes = port_bytes(port)
-      %{timer: nil, active: nil, reading: reading} = :sys.get_state(pid)
+      %{timers: timers, state: %{active: nil, reading: reading}} = :sys.get_state(pid)
+      true = map_size(timers) == 0
       true = MapSet.size(reading) == 0
 
       log(%{
@@ -240,12 +241,12 @@ defmodule Measure do
 
           for mfa <- [
                 {SnakeBridge.Launch, :resolve, 1},
-                {Snakepit.Sub.Binding, :bind, 1},
-                {Snakepit.Core.PG2, :encode, 1},
-                {Snakepit.Core.PG2, :decode, 2},
+                {SubCore.Channel, :bind, 2},
+                {Snakepit.Core.Frame, :encode, 1},
+                {Snakepit.Core.Frame, :decode, 2},
                 {SubCore.Channel, :submit, 4}
               ],
-              do: :trace.function(t, mfa, true, [:local])
+              do: 1 = :trace.function(t, mfa, true, [:local])
 
           t
         end
@@ -330,7 +331,7 @@ defmodule Measure do
       :gen_tcp.close(l)
       {:ok, "!"} = :gen_tcp.recv(peer, 1, 5000)
 
-      %{table: table} = :sys.get_state(pid)
+      %{table: {table, 1}} = :sys.get_state(pid)
 
       log(%{
         language: lang,

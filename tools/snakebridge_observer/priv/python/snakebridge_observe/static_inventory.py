@@ -36,7 +36,8 @@ def inventory(module, path):
             add(arg, "keyword_only", default is not None)
         if args.kwarg:
             add(args.kwarg, "var_keyword")
-        symbols.append({"identity": route, "kind": "call", "provenance": evidence,
+        symbols.append({"identity": route, "route": {"module": module, "path": [item.name]},
+                        "kind": "call", "provenance": evidence,
                         "signatures": [{"parameters": parameters, "provenance": evidence}],
                         "doc": ast.get_docstring(item) or ""})
     return {"schema": "snakebridge.observation/2", "root": module, "symbols": symbols,

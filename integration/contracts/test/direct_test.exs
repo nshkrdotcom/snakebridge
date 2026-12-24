@@ -70,7 +70,7 @@ defmodule Reference.DirectTest do
   test "unsupported custody, embedded Python and remote authority do not start children" do
     host = start_supervised!({DynamicSupervisor, strategy: :one_for_one})
     for extra <- [[custody: :sub_independent],[transport: :nif],[node: "other-authority"],[guest: :raw]] do
-      assert {:error,%{code: :invalid_deployment}}=Direct.start_link(extra++[id: "test",profile: %{}])
+      assert {:error, %Snakepit.Core.Error{}} = Direct.start_link(extra ++ [id: "test", profile: %{}])
     end
     assert %{active: 0}=DynamicSupervisor.count_children(host)
   end

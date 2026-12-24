@@ -138,6 +138,9 @@ end
         pin = language + ".pin"
         target = (releases / pin).read_text()
         shutil.copytree(releases / target, host / "generated/releases" / target)
+        binding_dir = host / "generated/releases/bindings"
+        binding_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(releases / "bindings" / (target + ".json"), binding_dir / (target + ".json"))
         shutil.copyfile(releases / pin, host / "generated/releases" / pin)
     apps = " ".join(sorted(expected))
     (host / "lib/detached.ex").write_text(f"""

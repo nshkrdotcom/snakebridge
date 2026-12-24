@@ -21,11 +21,11 @@ end
 defmodule SnakeBridge.Compiler.Symbol do
   @moduledoc "A public Python lookup route and its recorded semantic facts."
   @enforce_keys [:identity, :kind, :provenance, :signatures]
-  defstruct [:identity, :kind, :provenance, :signatures, :doc,
+  defstruct [:identity, :kind, :provenance, :signatures, :doc, :route,
              availability: :observed, effects: :unknown, resource: :unknown,
              activity: :unknown, origin: nil]
   @type t :: %__MODULE__{
-          identity: [String.t()], kind: atom(), provenance: map(),
+          identity: [String.t()], route: map() | nil, kind: atom(), provenance: map(),
           signatures: :unknown | [SnakeBridge.Compiler.Signature.t()],
           doc: nil | String.t(), availability: :observed | :stub_only | :missing | :import_error | :inspection_error,
           effects: term(), resource: term(), activity: term(), origin: term()
@@ -75,6 +75,12 @@ defmodule SnakeBridge.Compiler.Observation do
   def identifier?(value), do: is_binary(value) and byte_size(value) in 1..1024 and String.valid?(value)
   def identity?(value), do: bounded_list?(value, 32) and value != [] and Enum.all?(value, &identifier?/1)
 
+  def route?(%{"module" => module, "path" => path} = route, identity) do
+    map_size(route) == 2 and identifier?(module) and identity?(path) and
+      length(path) <= 31 and identity == [module | path]
+  end
+  def route?(_, _), do: false
+
   def bounded_list?([], _limit), do: true
   def bounded_list?([_ | tail], limit) when limit > 0, do: bounded_list?(tail, limit - 1)
   def bounded_list?(_, _), do: false
@@ -109,6 +115,7 @@ defmodule SnakeBridge.Compiler.Observation do
 
   defp symbol(%{"identity" => identity, "kind" => kind, "provenance" => provenance} = raw) do
     with true <- identity?(identity) and length(identity) >= 2,
+         true <- route?(Map.get(raw, "route"), identity),
          {:ok, operation} <- Map.fetch(@kinds, kind),
          true <- provenance?(provenance),
          {:ok, signatures} <- signatures(Map.get(raw, "signatures", "unknown")),
@@ -116,7 +123,7 @@ defmodule SnakeBridge.Compiler.Observation do
          true <- Map.get(raw, "availability", "observed") in ["observed", "stub_only"],
          true <- facts?(raw) do
       {:ok, %Symbol{
-        identity: identity, kind: operation, provenance: provenance,
+        identity: identity, route: raw["route"], kind: operation, provenance: provenance,
         signatures: signatures, doc: Map.get(raw, "doc"),
         availability: if(Map.get(raw, "availability") == "stub_only", do: :stub_only, else: :observed),
         origin: Map.get(raw, "origin"), effects: Map.get(raw, "effects", :unknown),
@@ -198,7 +205,7 @@ defmodule SnakeBridge.Compiler.Observation do
 
   defp provenance?(%{"source" => source} = value) do
     identifier?(source) and map_size(value) <= 8 and
-      Enum.all?(value, fn {key, item} -> identifier?(key) and is_binary(item) and byte_size(item) <= 4096 end)
+      Enum.all?(value, fn {key, item} -> identifier?(key) and is_binary(item) and byte_size(item) <= 4096 and String.valid?(item) end)
   end
   defp provenance?(_), do: false
   defp doc?(nil), do: true

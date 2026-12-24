@@ -66,7 +66,7 @@ defmodule SnakeBridge.AdmissionTest do
     assert %{status: :rejected, error: %{code: :unsupported_binding_abi}} =
              Runtime.invoke(custom, %{abi: "custom"}, [], %{})
 
-    refute_receive {:invoked, _}
+    refute_received {:invoked, _}
     assert %{status: :completed} = Runtime.generated(ctx, OperationRef.new("op", "if"), [1])
     assert_receive {:invoked, %{operation: %Snakepit.Core.Invocation{}}}
   end
@@ -91,7 +91,7 @@ defmodule SnakeBridge.AdmissionTest do
                :retain
              )
 
-    refute_receive {:invoked, _}
+    refute_received {:invoked, _}
   end
 
   test "invalid scope and excessive semantic values reject before the executor" do
@@ -105,7 +105,7 @@ defmodule SnakeBridge.AdmissionTest do
     assert %{status: :rejected} =
              Runtime.unary(ctx, reference, String.duplicate("x", 1_048_577), :copy)
 
-    refute_receive {:invoked, _}
+    refute_received {:invoked, _}
   end
 
   test "ref policy can be configured before scope but is checked at use" do
@@ -119,7 +119,7 @@ defmodule SnakeBridge.AdmissionTest do
     assert %{status: :rejected, error: %{code: :scope_required}} =
              Runtime.generated_python(ref_ctx, OperationRef.new("op", "if"), [], [])
 
-    refute_receive {:invoked, _}
+    refute_received {:invoked, _}
   end
 
   test "text is validated without coercing opaque bytes or foreign handle shape" do

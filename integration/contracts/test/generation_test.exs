@@ -1,7 +1,12 @@
 defmodule Reference.GenerationTest do
   use ExUnit.Case, async: true
   @moduletag :consumer
-  @moduletag :tmp_dir
+  setup do
+    dir = Path.join(System.tmp_dir!(), "sb-" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower))
+    File.mkdir!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    %{tmp_dir: dir}
+  end
   @root Path.expand("../fixtures", __DIR__)
   @sdk Path.expand("../../../native/crates/guest/src/lib.rs", __DIR__)
 

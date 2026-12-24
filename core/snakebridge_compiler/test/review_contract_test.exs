@@ -19,7 +19,8 @@ defmodule SnakeBridge.ReviewContractTest do
   test "reviewed import module and attribute path are explicit and identity-bound" do
     symbol = observation("urllib.parse", ["quote"])
     assert {:ok, [record]} = normalize(symbol)
-    assert {:ok, binding} = Compiler.project_python(record, "Reviewed.Url", "quote", nil)
+    assert {:error, :invalid_selection} = Compiler.project_python(record, "Reviewed.Url", "quote", nil)
+    assert {:ok, binding} = Compiler.project_python(record, "Reviewed.Url", "url_quote", nil)
     assert binding.ir.lowering.module == "urllib.parse"
     assert binding.ir.lowering.path == ["quote"]
     assert {:error, _} = normalize(Map.delete(symbol, "route"))

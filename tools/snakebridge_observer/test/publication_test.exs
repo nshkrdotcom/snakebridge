@@ -1,7 +1,12 @@
 defmodule SnakeBridge.PublicationTest do
   use ExUnit.Case, async: true
   alias SnakeBridge.Build
-  @moduletag :tmp_dir
+  setup do
+    dir = Path.join(System.tmp_dir!(), "sb-" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower))
+    File.mkdir!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    %{tmp_dir: dir}
+  end
 
   test "nested publication is complete and an existing destination is immutable", %{tmp_dir: dir} do
     dest = Path.join([dir, "absent", "generation"])

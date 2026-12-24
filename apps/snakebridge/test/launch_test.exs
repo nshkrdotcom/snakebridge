@@ -1,7 +1,12 @@
 defmodule SnakeBridge.LaunchTest do
   use ExUnit.Case, async: true
   alias SnakeBridge.Launch
-  @moduletag :tmp_dir
+  setup do
+    dir = Path.join(System.tmp_dir!(), "sb-" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower))
+    File.mkdir!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    %{tmp_dir: dir}
+  end
 
   defmodule Recorder do
     def launch(profile, %{owner: owner}) do

@@ -6,6 +6,7 @@ defmodule SnakeBridge.RuntimeFixture.MixProject do
       app: :snakebridge_runtime_fixture,
       version: "1.0.0",
       elixir: "~> 1.18",
+      test_elixirc_options: [docs: true],
       deps: [
         {:snakebridge_compiler, path: "../../core/snakebridge_compiler", runtime: false},
         {:snakepit_sub, path: "../../../snakepit/extensions/snakepit_sub"},

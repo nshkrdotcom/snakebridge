@@ -47,23 +47,13 @@ defmodule SnakeBridge.GeneratedBindingTest do
     assert {:ok, [artifact]} = Compiler.emit(plan)
     [{module, beam}] = Code.compile_string(artifact.source)
 
-    directory =
-      Path.join(
-        System.tmp_dir!(),
-        "snakebridge-docs-" <> Base.encode16(:crypto.strong_rand_bytes(8))
-      )
-
     on_exit(fn ->
       :code.delete(module)
       :code.purge(module)
-      File.rm_rf!(directory)
     end)
 
-    File.mkdir!(directory)
-    beam_file = Path.join(directory, Atom.to_string(module) <> ".beam")
-    File.write!(beam_file, beam)
-
-    assert {:docs_v1, _, _, _, _, _, entries} = Code.fetch_docs(beam_file)
+    assert {:ok, {^module, [{~c"Docs", docs}]}} = :beam_lib.chunks(beam, [~c"Docs"])
+    assert {:docs_v1, _, _, _, _, _, entries} = :erlang.binary_to_term(docs)
 
     assert Enum.any?(entries, fn
              {{:function, :echo, 3}, _, _, %{"en" => text}, _} ->

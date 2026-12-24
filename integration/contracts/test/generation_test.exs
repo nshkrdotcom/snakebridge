@@ -47,9 +47,8 @@ defmodule Reference.GenerationTest do
         try do
           assert {:ok, catalog} = SnakeBridge.Authority.catalog("consumer", "release", [mod])
           assert Snakepit.Core.Catalog.bindings(catalog) == mod.__snakebridge_bindings__()
-          beam_file = Path.join(path, Atom.to_string(mod) <> ".beam")
-          File.write!(beam_file, beam)
-          assert {:docs_v1, _, _, _, %{"en" => _}, _, entries} = Code.fetch_docs(beam_file)
+          assert {:ok, {^mod, [{~c"Docs", docs}]}} = :beam_lib.chunks(beam, [~c"Docs"])
+          assert {:docs_v1, _, _, _, %{"en" => _}, _, entries} = :erlang.binary_to_term(docs)
 
           visible =
             for {{:function, name, arity}, _, _, %{"en" => doc}, _} <- entries,

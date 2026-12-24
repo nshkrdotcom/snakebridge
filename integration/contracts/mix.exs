@@ -7,6 +7,7 @@ defmodule SnakeBridge.Contracts.MixProject do
       version: "0.1.0",
       elixir: "~> 1.20",
       elixirc_paths: ["generated/lib"],
+      test_elixirc_options: [docs: true],
       deps: [
         {:stream_data, "1.4.0", only: :test},
         {:snakepit_sub, path: "../../../snakepit/extensions/snakepit_sub"},

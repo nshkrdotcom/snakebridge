@@ -3,7 +3,7 @@ Code.require_file("paths.exs", __DIR__)
 File.mkdir_p!("generated/lib")
 
 rows = [
-  ~w(barrier linked_fixture barrier i64 i64),
+  ~w(barrier linked_fixture barrier string i64),
   ~w(pressure linked_fixture pressure i64 i64),
   ~w(nonfinite linked_fixture nonfinite i64 float),
   ~w(wrong_type linked_fixture wrong_type i64 i64),

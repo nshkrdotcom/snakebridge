@@ -17,16 +17,6 @@ pub fn descendant() -> i64 {
     panic!("tree custody is a Windows-only claim")
 }
 
-pub fn park(port: i64) -> bool {
-    use std::io::{Read, Write};
-    let mut peer = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
-    peer.set_read_timeout(Some(std::time::Duration::from_secs(15))).unwrap();
-    peer.write_all(b"!").unwrap();
-    let mut reply = [0];
-    peer.read_exact(&mut reply).unwrap();
-    reply == [b'+']
-}
-
 pub fn crash(marker: String) -> bool {
     use std::io::Write;
     let mut out = std::fs::OpenOptions::new().append(true).create(true).open(marker).unwrap();

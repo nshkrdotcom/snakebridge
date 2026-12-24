@@ -18,22 +18,25 @@ pub fn retain(mut bytes: Vec<u8>) -> Vec<u8> {
 pub fn size(bytes: Vec<u8>) -> i64 {
     bytes.len() as i64
 }
-pub fn barrier(port: i64) -> Result<i64, String> {
-    use std::io::{Read, Write};
-    let mut peer = std::net::TcpStream::connect((
-        "127.0.0.1",
-        u16::try_from(port).map_err(|e| e.to_string())?,
-    ))
-    .map_err(|e| e.to_string())?;
-    peer.set_read_timeout(Some(std::time::Duration::from_secs(15)))
-        .map_err(|e| e.to_string())?;
-    peer.write_all(b"!").map_err(|e| e.to_string())?;
-    let mut buf = [0u8];
-    peer.read_exact(&mut buf).map_err(|e| e.to_string())?;
-    if buf[0] == b'x' {
-        std::process::exit(71)
+// The diagnostic byte is observed through real custody. A nonempty marker
+// additionally records an effect that can be checked after guest or agent loss.
+pub fn barrier(marker: String) -> Result<i64, String> {
+    use std::io::Write;
+    if !marker.is_empty() {
+        let mut out = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(marker)
+            .map_err(|e| e.to_string())?;
+        out.write_all(b"!").map_err(|e| e.to_string())?;
+        out.sync_all().map_err(|e| e.to_string())?;
     }
-    Ok(std::process::id().into())
+    std::io::stderr().write_all(b"!").map_err(|e| e.to_string())?;
+    // This is the blocked foreign operation, not test synchronization.
+    // Bound the fixture if the controller or cleanup mechanism fails.
+    let (_hold, blocked) = std::sync::mpsc::channel::<()>();
+    let _ = blocked.recv_timeout(std::time::Duration::from_secs(15));
+    Err("barrier was not terminated".to_owned())
 }
 pub fn pressure(n: i64) -> Result<i64, String> {
     use std::io::Write;

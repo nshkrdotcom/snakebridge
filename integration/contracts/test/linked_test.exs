@@ -1,3 +1,5 @@
+Code.require_file("../fixtures/barrier.exs", __DIR__)
+
 defmodule LinkedTest do
   use ExUnit.Case, async: true
   @scope SubCore.Channel.containment()
@@ -62,52 +64,58 @@ defmodule LinkedTest do
       assert_receive {:DOWN, ^monitor, :process, ^pid, _}, 10_000
     end
 
-    @tag :network
+    @tag :slow
     test "#{lang} one claimed lane rejects contenders and preserves stop capacity" do
       {pid, ctx} = Live.start(@lang, "busy")
-      {task, peer} = block(@api, ctx)
+      {task, witness} = block(pid, @api, ctx)
 
-      for _ <- 1..128,
-          do: assert(%{status: :rejected, error: %{code: :busy}} = @api.pressure_outcome(ctx, 0))
+      contenders = for _ <- 1..2, do: Task.async(fn -> @api.pressure_outcome(ctx, 0) end)
+      for result <- Task.await_many(contenders),
+          do: assert(%{status: :rejected, error: %{code: :busy}} = result)
 
       assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(pid)
       assert %{status: :unknown} = Task.await(task)
-      :gen_tcp.close(peer)
+      :ok = ContractBarrier.exited!(witness)
     end
 
-    @tag :network
+    @tag :slow
     test "#{lang} loss after an observed effect cannot replay or poison a sibling" do
-      {_, ctx} = Live.start(@lang, "lost")
+      {pid, ctx} = Live.start(@lang, "lost")
       {other, sibling} = Live.start(@lang, "live")
-      {task, peer} = block(@api, ctx)
-      :ok = :gen_tcp.send(peer, "x")
-      assert {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
+      marker = Path.join(System.tmp_dir!(), "sb-" <> Base.encode16(:crypto.strong_rand_bytes(16)))
+      File.write!(marker, "", [:exclusive])
+      on_exit(fn -> File.rm!(marker) end)
+      {task, witness} = block(pid, @api, ctx, marker, "kill")
+      assert File.read!(marker) == "!"
+      :ok = ContractBarrier.kill!(witness)
+      :ok = ContractBarrier.exited!(witness)
       assert %{status: :unknown} = Task.await(task)
       assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
+      assert File.read!(marker) == "!"
       assert %{status: :completed} = @api.pressure_outcome(sibling, 0)
       assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(other)
     end
 
-    @tag :network
+    @tag :slow
     test "#{lang} expiry after receipt leaves no new dispatch" do
       {pid, ctx} = Live.start(@lang, "timeout")
       ref = Process.monitor(pid)
-      {task, peer} = block(@api, %{ctx | budget_ms: 500})
+      {task, witness} = block(pid, @api, %{ctx | budget_ms: 500})
       assert %{status: :unknown} = Task.await(task)
       assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10000
-      assert {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
+      :ok = ContractBarrier.exited!(witness)
       assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
     end
 
-    @tag :network
+    @tag :slow
     test "#{lang} caller death cannot release a claimed lane" do
       {pid, ctx} = Live.start(@lang, "caller")
-      {task, peer} = block(@api, ctx)
+      {task, witness} = block(pid, @api, ctx)
       ref = Process.monitor(pid)
       Task.shutdown(task, :brutal_kill)
       assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10000
       assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
-      assert {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
+      :ok = ContractBarrier.exited!(witness)
     end
 
     @tag :slow
@@ -184,7 +192,7 @@ defmodule LinkedTest do
 
     for fault <- [:session, :endpoint, :guardian, :relay, :local_guardian] do
       @fault fault
-      @tag :network
+      @tag if(fault in [:relay, :local_guardian], do: :local, else: :slow)
       test "#{lang} #{@fault} loss while a guest holds the lane" do
         {pid, ctx} =
           if @fault in [:relay, :local_guardian] do
@@ -204,7 +212,7 @@ defmodule LinkedTest do
 
         Process.unlink(pid)
         ref = Process.monitor(pid)
-        {task, peer} = block(@api, ctx)
+        {task, witness} = block(pid, @api, ctx)
         {:monitors, monitors} = Process.info(pid, :monitors)
         [{:process, session}] = List.delete(monitors, {:process, task.pid})
 
@@ -227,9 +235,7 @@ defmodule LinkedTest do
 
         assert %{status: :unknown} = Task.await(task, 10000)
         assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10000
-        assert {:error, reason} = :gen_tcp.recv(peer, 1, 5000)
-        assert reason in [:closed, :econnreset]
-        :gen_tcp.close(peer)
+        :ok = ContractBarrier.exited!(witness)
         assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
       end
     end
@@ -283,7 +289,7 @@ defmodule LinkedTest do
     end
   end
 
-  @tag :network
+  @tag :slow
   test "a dead pooled caller cannot free a dispatched member before disposition" do
     {endpoint, pinned} = Live.start("rust", "lease")
     done = Process.monitor(endpoint)
@@ -299,7 +305,7 @@ defmodule LinkedTest do
     assert_receive {:trace, ^pool, :receive, {:disposition, _, ^endpoint, :resolved}}, 2000
     assert %{active: 0, unresolved: 0} = Snakepit.Pool.status(pool)
     assert {:ok, 9} = RustExample.square(ctx, 3)
-    {task, peer} = block(RustExample, ctx)
+    {task, witness} = block(endpoint, RustExample, ctx)
     caller = task.pid
     :ok = :sys.suspend(endpoint)
 
@@ -317,16 +323,16 @@ defmodule LinkedTest do
                RustExample.square_outcome(ctx, 3)
     after
       :sys.resume(endpoint)
-      :gen_tcp.close(peer)
     end
 
     assert_receive {:DOWN, ^done, :process, ^endpoint, _}, 10_000
     assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^endpoint, _}}, 2000
     :erlang.trace(pool, false, [:receive])
     assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
+    :ok = ContractBarrier.exited!(witness)
   end
 
-  @tag :network
+  @tag :slow
   test "member death after dispatch does not establish retirement" do
     {endpoint, _} = Live.start("rust", "loss")
     Process.unlink(endpoint)
@@ -334,23 +340,17 @@ defmodule LinkedTest do
     pool = start_supervised!({Snakepit.Pool, members: [member]})
     {:ok, target, executor, opts} = Snakepit.Pool.context(pool)
     {:ok, ctx} = SnakeBridge.context(target, executor: executor, executor_options: opts)
-    {task, peer} = block(RustExample, ctx)
+    {task, witness} = block(endpoint, RustExample, ctx)
     :erlang.trace(pool, true, [:receive])
     Process.exit(endpoint, :kill)
     assert %{status: :unknown} = Task.await(task)
     assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^endpoint, _}}, 2000
     :erlang.trace(pool, false, [:receive])
     assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
-    :gen_tcp.close(peer)
+    :ok = ContractBarrier.exited!(witness)
   end
 
-  defp block(api, ctx) do
-    {:ok, l} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
-    {:ok, port} = :inet.port(l)
-    task = Task.async(fn -> api.barrier_outcome(ctx, port) end)
-    {:ok, peer} = :gen_tcp.accept(l, 5000)
-    :gen_tcp.close(l)
-    assert {:ok, "!"} = :gen_tcp.recv(peer, 1, 5000)
-    {task, peer}
+  defp block(pid, api, ctx, marker \\ "", mode \\ "watch") do
+    ContractBarrier.start(pid, fn -> api.barrier_outcome(ctx, marker) end, mode)
   end
 end

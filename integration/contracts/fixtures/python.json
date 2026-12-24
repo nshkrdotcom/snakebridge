@@ -112,24 +112,6 @@
     {
       "identity": [
         "reference_guest",
-        "park"
-      ],
-      "kind": "call",
-      "provenance": {
-        "source": "fixture"
-      },
-      "signatures": "unknown",
-      "doc": "Wait on a test barrier.",
-      "route": {
-        "module": "reference_guest",
-        "path": [
-          "park"
-        ]
-      }
-    },
-    {
-      "identity": [
-        "reference_guest",
         "encode_int"
       ],
       "kind": "call",

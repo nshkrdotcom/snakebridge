@@ -1,14 +1,17 @@
 import os
-import socket
+from threading import Event
 
 
-def barrier(port):
-    with socket.create_connection(("127.0.0.1", port), timeout=15) as peer:
-        peer.sendall(b"!")
-        command = peer.recv(1)
-        if command == b"x":
-            os._exit(71)
-        return os.getpid()
+def barrier(marker):
+    if marker:
+        with open(marker, "ab") as out:
+            out.write(b"!")
+            out.flush()
+            os.fsync(out.fileno())
+    os.write(2, b"!")
+    # A blocked foreign operation with a finite leak guard, not a test delay.
+    Event().wait(15)
+    raise TimeoutError("barrier was not terminated")
 
 
 def pressure(n):

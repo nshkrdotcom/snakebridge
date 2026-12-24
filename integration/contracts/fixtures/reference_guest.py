@@ -1,6 +1,5 @@
 import os
 from pathlib import Path
-import socket
 
 
 def describe(value="omitted"):
@@ -37,12 +36,6 @@ def descendant():
     import subprocess
     import sys
     return subprocess.Popen([sys.executable, "-I", "-c", "import threading; threading.Event().wait()"]).pid
-
-
-def park(port):
-    with socket.create_connection(("127.0.0.1", port), timeout=15) as peer:
-        peer.sendall(b"!")
-        return peer.recv(1) == b"+"
 
 
 def encode_int(value):

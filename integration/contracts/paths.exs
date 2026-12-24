@@ -7,6 +7,9 @@ defmodule ContractPaths do
   def observer, do: binary("../../native/target", "debug/snakebridge-rust-observer")
   def guest, do: binary("guest/target", "release/reviewed-guest")
 
+  def startup_fixture,
+    do: binary("../../../sub/native/target", "release/examples/startup_fixture")
+
   defp binary(root, name) do
     if @windows,
       do: Path.join(System.fetch_env!("CARGO_TARGET_DIR"), name <> ".exe"),

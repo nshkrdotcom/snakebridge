@@ -1,4 +1,5 @@
 Code.require_file("fixtures/live.exs", __DIR__)
+Code.require_file("fixtures/barrier.exs", __DIR__)
 
 defmodule Measure do
   alias Snakepit.Core.Value.Bytes
@@ -314,20 +315,13 @@ defmodule Measure do
       {pid, ctx} = Live.start(lang, "contention")
       {_, session, _, g, c} = facts({pid, ctx}, lang)
       ref = Process.monitor(pid)
-      {:ok, l} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
-      {:ok, port} = :inet.port(l)
-
       guest = os(c)
       guardian = os(g)
 
-      task =
-        Task.async(fn ->
-          :timer.tc(fn -> api.barrier_outcome(%{ctx | budget_ms: 500}, port) end)
+      {task, witness} =
+        ContractBarrier.start(pid, fn ->
+          :timer.tc(fn -> api.barrier_outcome(%{ctx | budget_ms: 500}, "") end)
         end)
-
-      {:ok, peer} = :gen_tcp.accept(l, 5000)
-      :gen_tcp.close(l)
-      {:ok, "!"} = :gen_tcp.recv(peer, 1, 5000)
 
       %{table: {table, 1}} = :sys.get_state(pid)
 
@@ -359,7 +353,7 @@ defmodule Measure do
         10000 -> raise "endpoint still active"
       end
 
-      {:error, :closed} = :gen_tcp.recv(peer, 1, 5000)
+      :ok = ContractBarrier.exited!(witness)
 
       log(%{
         language: lang,

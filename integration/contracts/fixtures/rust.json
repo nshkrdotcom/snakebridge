@@ -3,7 +3,6 @@
   "reference_guest::channel":{"args":[],"result":"String","doc":"Identify the serving request reader."},
   "reference_guest::identity":{"args":[],"result":"i64","doc":"Return the OS process ID."},
   "reference_guest::descendant":{"args":[],"result":"i64","doc":"Create a Windows cleanup witness."},
-  "reference_guest::park":{"args":["i64"],"result":"bool","doc":"Wait on a test barrier."},
   "reference_guest::crash":{"args":["String"],"result":"bool","doc":"Terminate after recording the effect."},
   "reference_guest::increment":{"args":["i64"],"result":"i64","doc":"Increment with saturation."},
   "reference_guest::echo":{"args":["String"],"result":"String","doc":"Return the value unchanged."},

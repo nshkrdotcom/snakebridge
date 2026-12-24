@@ -152,8 +152,9 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
         Process.put({:pid, lang}, pid)
 
       "cut" ->
-        [_, port] = rest
-        task = Task.async(fn -> api.barrier_outcome(ctx, String.to_integer(port)) end)
+        [_, marker] = rest
+        true = marker != ""
+        task = Task.async(fn -> api.barrier_outcome(ctx, marker) end)
         %{status: :unknown} = Task.await(task, 14000)
         %{status: :rejected} = api.pressure_outcome(ctx, 0)
         true = File.exists?(c.record)

@@ -13,8 +13,8 @@ elixir scripts/check_boundaries.exs
 scripts/prepare-linked.sh
 scripts/check_python.sh
 scripts/check_runtime.sh
-scripts/check_full.sh
 cd integration/contracts
+./run-prod.sh full.exs
 ./run-prod.sh measure.exs >_build/results.jsonl
 ```
 
@@ -24,7 +24,7 @@ The [example](direct.md) and live.exs exercise actual persistent clients. Check 
 
 ## Native Windows
 
-Run inside the [signed session](../examples/README.md). Use the pinned MSVC toolchain. For the optional doctor check, use a Visual Studio Developer PowerShell session with the x64 linker on PATH. From the Bridge root, create the project venv once with `uv venv --python 3.13 .venv`. Check each command succeeds before continuing.
+Run inside the [signed session](../examples/README.md). Use the pinned MSVC toolchain. Use a Visual Studio Developer PowerShell session with the x64 linker on PATH. From the Bridge root, create the project venv once with `uv venv --python 3.13 .venv`. Check each command succeeds before continuing.
 
 ```powershell
 uv pip install --no-deps --reinstall --python .venv/Scripts/python.exe ../snakepit/python ./python ./integration/contracts/fixtures/python
@@ -46,7 +46,7 @@ elixir.bat @paths live.exs
 elixir.bat @paths measure.exs
 ```
 
-For Full, compile `integration/runtime` in production and run `full.exs` from contracts with its generated `snakebridge_contracts/ebin` plus the runtime project's production ebin directories. See [the Linux equivalent](../scripts/check_full.sh).
+For Full, run `elixir.bat @paths full.exs` in `integration/contracts` using the production paths above. The same project supplies the generated bindings, Full and Pool dependencies.
 
 For Independent use the [same examples](../examples/README.md#independent-custody) on each target. Record the authenticated execution host, exact deployment, controller loss, original attachment epoch and physical cleanup separately. Keep all private credentials outside the checkout.
 

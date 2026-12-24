@@ -1,16 +1,20 @@
 defmodule Reference.GenerationTest do
   use ExUnit.Case, async: true
   @moduletag :consumer
-  setup do
-    dir =
-      Path.join(
-        System.tmp_dir!(),
-        "sb-" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
-      )
+  setup context do
+    if context[:scratch] do
+      dir =
+        Path.join(
+          System.tmp_dir!(),
+          "sb-" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
+        )
 
-    File.mkdir!(dir)
-    on_exit(fn -> File.rm_rf!(dir) end)
-    %{tmp_dir: dir}
+      File.mkdir!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+      %{tmp_dir: dir}
+    else
+      :ok
+    end
   end
 
   @root Path.expand("../fixtures", __DIR__)
@@ -23,7 +27,7 @@ defmodule Reference.GenerationTest do
     end
   end
 
-  @tag :slow
+  @tag :scratch
   test "B1 preferred is small, full accounts for nested exports and docs survive compilation", %{
     tmp_dir: dir
   } do
@@ -38,29 +42,34 @@ defmodule Reference.GenerationTest do
         ] do
       for path <- [preferred, full] do
         file = Path.join([path, "lib", Macro.underscore(mod) <> ".ex"])
-        run!("elixirc", ["-o", path, file], path)
-        {:module, ^mod} = :code.load_abs(String.to_charlist(Path.join(path, Atom.to_string(mod))))
-        assert {:ok, catalog} = SnakeBridge.Authority.catalog("consumer", "release", [mod])
-        assert Snakepit.Core.Catalog.bindings(catalog) == mod.__snakebridge_bindings__()
-        beam_file = Path.join(path, Atom.to_string(mod) <> ".beam")
-        assert {:docs_v1, _, _, _, %{"en" => _}, _, entries} = Code.fetch_docs(beam_file)
+        [{^mod, beam}] = Code.compile_file(file)
 
-        visible =
-          for {{:function, name, arity}, _, _, %{"en" => doc}, _} <- entries,
-              byte_size(doc) > 0,
-              do: {name, arity}
+        try do
+          assert {:ok, catalog} = SnakeBridge.Authority.catalog("consumer", "release", [mod])
+          assert Snakepit.Core.Catalog.bindings(catalog) == mod.__snakebridge_bindings__()
+          beam_file = Path.join(path, Atom.to_string(mod) <> ".beam")
+          File.write!(beam_file, beam)
+          assert {:docs_v1, _, _, _, %{"en" => _}, _, entries} = Code.fetch_docs(beam_file)
 
-        assert primary in visible
-        # Full accounts for receiver routes but cannot expose them yet.
-        supported_nested = path == full and mod == Preview.Rust
-        assert nested in visible == supported_nested
-        assert function_exported?(mod, elem(nested, 0), elem(nested, 1)) == supported_nested
-        :code.delete(mod)
-        :code.purge(mod)
+          visible =
+            for {{:function, name, arity}, _, _, %{"en" => doc}, _} <- entries,
+                byte_size(doc) > 0,
+                do: {name, arity}
+
+          assert primary in visible
+          # Full accounts for receiver routes but cannot expose them yet.
+          supported_nested = path == full and mod == Preview.Rust
+          assert nested in visible == supported_nested
+          assert function_exported?(mod, elem(nested, 0), elem(nested, 1)) == supported_nested
+        after
+          :code.delete(mod)
+          :code.purge(mod)
+        end
       end
     end
   end
 
+  @tag :scratch
   test "B1 order-independent sources and no partial publication on collision", %{tmp_dir: dir} do
     alias SnakeBridge.Compiler.Static
     rows = [~w(sqrt math sqrt i64 float), ~w(factorial math factorial i64 i64)]
@@ -325,6 +334,7 @@ defmodule Reference.GenerationTest do
     refute old["interface_id"] == new["interface_id"]
   end
 
+  @tag :scratch
   @tag :slow
   @tag timeout: 120_000
   test "B1 compile and exercise the actual Rust output with its public SDK", %{tmp_dir: dir} do

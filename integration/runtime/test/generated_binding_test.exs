@@ -16,7 +16,9 @@ defmodule SnakeBridge.GeneratedBindingTest do
     end
   end
 
-  test "ordinary generated source compiles and uses the same runtime against every target selector" do
+  test "compiled generated API preserves documentation, exports and explicit target selection" do
+    documentation = ~S|A quote """ and literal #{never_evaluated}, with Unicode λ.|
+
     raw = %{
       "schema" => "snakebridge.observation/2",
       "symbols" => [
@@ -26,7 +28,7 @@ defmodule SnakeBridge.GeneratedBindingTest do
           "kind" => "call",
           "provenance" => %{"source" => "recorded"},
           "signatures" => "unknown",
-          "doc" => ~S|Literal """ and #{not_code}.|
+          "doc" => documentation
         }
       ]
     }
@@ -43,12 +45,46 @@ defmodule SnakeBridge.GeneratedBindingTest do
              ])
 
     assert {:ok, [artifact]} = Compiler.emit(plan)
-    [{module, _beam}] = Code.compile_string(artifact.source)
+    [{module, beam}] = Code.compile_string(artifact.source)
+
+    directory =
+      Path.join(System.tmp_dir!(), "snakebridge-docs-" <> Base.encode16(:crypto.strong_rand_bytes(8)))
 
     on_exit(fn ->
-      :code.purge(module)
       :code.delete(module)
+      :code.purge(module)
+      File.rm_rf!(directory)
     end)
+
+    File.mkdir!(directory)
+    beam_file = Path.join(directory, Atom.to_string(module) <> ".beam")
+    File.write!(beam_file, beam)
+
+    assert {:docs_v1, _, _, _, _, _, entries} = Code.fetch_docs(beam_file)
+
+    assert Enum.any?(entries, fn
+             {{:function, :echo, 3}, _, _, %{"en" => text}, _} ->
+               String.contains?(text, documentation)
+
+             _ ->
+               false
+           end)
+
+    actual =
+      module.__info__(:functions)
+      |> Enum.reject(fn {name, _} ->
+        name in [
+          :__snakebridge_definitions__,
+          :__snakebridge_bindings__,
+          :__snakebridge_interfaces__,
+          :__snakebridge_exports__,
+          :__snakebridge_abi__,
+          :__snakebridge_generation__
+        ]
+      end)
+      |> Enum.map(fn {name, arity} -> {Atom.to_string(name), arity} end)
+
+    assert :ok = Compiler.verify_exports(plan, %{artifact.module => actual})
 
     trace = %Trace{trace_id: "causality-test", span_id: "binding-call"}
 
@@ -76,6 +112,16 @@ defmodule SnakeBridge.GeneratedBindingTest do
       assert payload["args"] == [nil]
       assert payload["kwargs"] == [["timeout", 4]]
     end
+
+    target = Snakepit.worker("one", authority_id: "fixture")
+
+    assert {:ok, context} =
+             SnakeBridge.context(target, executor: Snakepit.Executor, node: "another-owner")
+
+    assert context.target.node == "another-owner"
+
+    assert %Outcome{status: :rejected, error: %{code: :unsupported_placement}} =
+             apply(module, :echo_outcome, [context, [1], %{}])
   end
 
   test "composition node override is explicit and an omitted override preserves target placement" do

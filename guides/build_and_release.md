@@ -22,7 +22,7 @@ launch a Python worker.
 
 ## Consumer qualification
 
-Use `scripts/check_consumer.sh` for the mixed sibling graph, and the
+Run `mix test --warnings-as-errors` in `integration/consumer` for the mixed sibling graph, and use the
 [Markdown examples](../examples/README.md) for the live custody and transport
 combinations. Assemble releases from their production dependencies, without
 compiler, observer or development applications in the runtime closure.

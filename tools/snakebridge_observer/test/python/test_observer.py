@@ -37,7 +37,7 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(parameters[1]["default"], {"status": "literal", "value": None})
 
     def test_import_timeout_is_an_explicit_failure(self):
-        result = self.run_observer("import time\ntime.sleep(10)\n", "--symbol", "absent", "--timeout-ms", "50")
+        result = self.run_observer("import threading\nthreading.Event().wait()\n", "--symbol", "absent", "--timeout-ms", "50")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("observation_timeout", result.stderr)
 

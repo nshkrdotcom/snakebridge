@@ -16,9 +16,16 @@ from .etf import encode
 def windows_job(process):
     # No workload import until the child belongs to this private Job.
     import ctypes
-    from ctypes.wintypes import HANDLE
+    from ctypes.wintypes import BOOL, DWORD, HANDLE, LPCWSTR, LPVOID
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = [LPVOID, LPCWSTR]
     kernel.CreateJobObjectW.restype = HANDLE
+    kernel.AssignProcessToJobObject.argtypes = [HANDLE, HANDLE]
+    kernel.AssignProcessToJobObject.restype = BOOL
+    kernel.TerminateJobObject.argtypes = [HANDLE, DWORD]
+    kernel.TerminateJobObject.restype = BOOL
+    kernel.CloseHandle.argtypes = [HANDLE]
+    kernel.CloseHandle.restype = BOOL
     job = HANDLE(kernel.CreateJobObjectW(None, None))
     if not job or not kernel.AssignProcessToJobObject(job, HANDLE(process._handle)):
         error = ctypes.WinError(ctypes.get_last_error())
@@ -60,11 +67,17 @@ def capture(process, deadline, limit):
             code = process.wait(timeout=max(0, deadline - time.monotonic()))
         else:
             # Keep the leader PID reserved until the group has been killed.
-            while not (state := os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)):
-                if time.monotonic() >= deadline:
-                    raise RuntimeError("observation_timeout")
-                time.sleep(0.005)
-            code = state.si_status if state.si_code == os.CLD_EXITED else -1
+            exited = queue.SimpleQueue()
+
+            def wait_exit():
+                try:
+                    state = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+                    exited.put(state.si_status if state.si_code == os.CLD_EXITED else -1)
+                except OSError:
+                    exited.put(-1)
+
+            threading.Thread(target=wait_exit, daemon=True).start()
+            code = exited.get(timeout=max(0, deadline - time.monotonic()))
     except (queue.Empty, subprocess.TimeoutExpired):
         raise RuntimeError("observation_timeout") from None
     if code:
@@ -90,7 +103,11 @@ def run_worker(entry, arguments, timeout_ms, max_output_bytes):
     # Explicit prepared roots are inherited by the isolated contained child.
     roots = list(dict.fromkeys([root] + [p for p in sys.path if p and os.path.isabs(p)]))
     bootstrap = "import sys,runpy; sys.stdin.buffer.read(1) or sys.exit(1); n=int(sys.argv[1]); sys.path[:0]=sys.argv[2:2+n]; entry=sys.argv[2+n]; sys.argv=[entry]+sys.argv[3+n:]; runpy.run_module(entry,run_name='__main__')"
-    command = [sys.executable, "-I", "-S", "-B", "-X", "utf8", "-c", bootstrap, str(len(roots)), *roots, entry, *arguments]
+    # The Windows venv launcher can spawn its actual interpreter before we
+    # attach the launcher's process to our Job. Start the real interpreter;
+    # the explicit roots above preserve the selected environment under -I -S.
+    executable = sys._base_executable if os.name == "nt" else sys.executable
+    command = [executable, "-I", "-S", "-B", "-X", "utf8", "-c", bootstrap, str(len(roots)), *roots, entry, *arguments]
     deadline = time.monotonic() + timeout_ms / 1000
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, start_new_session=True) as process:

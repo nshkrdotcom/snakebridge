@@ -62,7 +62,7 @@ class ReviewedObserverTests(unittest.TestCase):
         rows = [["echo", "reviewed_fixture", "echo", "i64", "i64"]]
         duplicate = self.run_linked("def echo(v):\n return v\n", rows + rows)
         self.assertNotEqual(duplicate.returncode, 0)
-        blocked = self.run_linked("import time\ntime.sleep(10)\n", rows, "--timeout-ms", "50")
+        blocked = self.run_linked("import threading\nthreading.Event().wait()\n", rows, "--timeout-ms", "50")
         self.assertNotEqual(blocked.returncode, 0)
         self.assertIn("observation_timeout", blocked.stderr)
 

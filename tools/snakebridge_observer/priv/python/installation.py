@@ -39,10 +39,10 @@ def binding(launcher):
         root = Path(module.__file__).parent.resolve(strict=True)
         if root.name != name or not root.is_relative_to(prefix):
             raise ValueError("SDK outside selected prepared environment")
-        roots[name] = str(root)
-    return {"launcher": str(launcher), "program": str(program),
+        roots[name] = root.as_posix()
+    return {"launcher": launcher.as_posix(), "program": program.as_posix(),
             "environment_roots": roots,
-            "pyvenv_cfg": {"path": str(config), "sha256": hashlib.sha256(raw).hexdigest()}}
+            "pyvenv_cfg": {"path": config.as_posix(), "sha256": hashlib.sha256(raw).hexdigest()}}
 
 
 if __name__ == "__main__":

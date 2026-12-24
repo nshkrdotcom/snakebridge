@@ -7,7 +7,9 @@ defmodule SnakeBridge.Compiler.Rust do
 
   def generate(
         %{"schema" => "snakebridge.rust.observation/1", "functions" => functions} = obs,
-        selections, module: module)
+        selections,
+        module: module
+      )
       when is_map(functions) do
     with true <- Identity.valid_origin?(obs["library_origin"]),
          true <-

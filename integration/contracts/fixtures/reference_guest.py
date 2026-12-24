@@ -36,7 +36,7 @@ def crash(marker):
 def descendant():
     import subprocess
     import sys
-    return subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"]).pid
+    return subprocess.Popen([sys.executable, "-I", "-c", "import threading; threading.Event().wait()"]).pid
 
 
 def park(port):

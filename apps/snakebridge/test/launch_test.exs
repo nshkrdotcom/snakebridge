@@ -162,6 +162,11 @@ defmodule SnakeBridge.LaunchTest do
     if match?({:win32, _}, :os.type()) do
       assert resolved.env == %{"__PYVENV_LAUNCHER__" => binding["launcher"]}
       refute resolved.executable == binding["launcher"]
+      {:local, file} = p.binding
+      cfg = update_in(binding["pyvenv_cfg"]["path"], &String.replace(&1, "/", "\\"))
+      File.write!(file, JSON.encode!(cfg))
+      assert {:ok, ^resolved} = Launch.resolve(p)
+      File.write!(file, JSON.encode!(binding))
     else
       assert resolved.env == %{}
       assert resolved.executable == binding["launcher"]

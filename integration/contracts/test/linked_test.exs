@@ -62,7 +62,7 @@ defmodule LinkedTest do
       assert_receive {:DOWN, ^monitor, :process, ^pid, _}, 10_000
     end
 
-    @tag :slow
+    @tag :network
     test "#{lang} one claimed lane rejects contenders and preserves stop capacity" do
       {pid, ctx} = Live.start(@lang, "busy")
       {task, peer} = block(@api, ctx)
@@ -75,7 +75,7 @@ defmodule LinkedTest do
       :gen_tcp.close(peer)
     end
 
-    @tag :slow
+    @tag :network
     test "#{lang} loss after an observed effect cannot replay or poison a sibling" do
       {_, ctx} = Live.start(@lang, "lost")
       {other, sibling} = Live.start(@lang, "live")
@@ -88,7 +88,7 @@ defmodule LinkedTest do
       assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(other)
     end
 
-    @tag :slow
+    @tag :network
     test "#{lang} expiry after receipt leaves no new dispatch" do
       {pid, ctx} = Live.start(@lang, "timeout")
       ref = Process.monitor(pid)
@@ -99,7 +99,7 @@ defmodule LinkedTest do
       assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
     end
 
-    @tag :slow
+    @tag :network
     test "#{lang} caller death cannot release a claimed lane" do
       {pid, ctx} = Live.start(@lang, "caller")
       {task, peer} = block(@api, ctx)
@@ -202,7 +202,7 @@ defmodule LinkedTest do
 
     for fault <- [:session, :endpoint, :guardian, :relay, :local_guardian] do
       @fault fault
-      @tag if fault in [:relay, :local_guardian], do: :local, else: :slow
+      @tag :network
       test "#{lang} #{@fault} loss while a guest holds the lane" do
         {pid, ctx} =
           if @fault in [:relay, :local_guardian] do
@@ -301,7 +301,7 @@ defmodule LinkedTest do
     end
   end
 
-  @tag :slow
+  @tag :network
   test "a dead pooled caller cannot free a dispatched member before disposition" do
     {endpoint, pinned} = Live.start("rust", "lease")
     done = Process.monitor(endpoint)
@@ -344,7 +344,7 @@ defmodule LinkedTest do
     assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
   end
 
-  @tag :slow
+  @tag :network
   test "member death after dispatch does not establish retirement" do
     {endpoint, _} = Live.start("rust", "loss")
     Process.unlink(endpoint)

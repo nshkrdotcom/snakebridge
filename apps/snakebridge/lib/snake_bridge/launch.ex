@@ -36,7 +36,7 @@ defmodule SnakeBridge.Launch do
   def artifact(language, launcher) when language in ["python", "rust"] do
     with true <- absolute?(launcher),
          {:ok, program, _env} <- program(language, launcher),
-         true <- System.find_executable(program) == program,
+         :ok <- executable(program),
          {:ok, digest} <- fingerprint(program, :infinity, "executable") do
       {:ok, digest}
     else
@@ -176,7 +176,7 @@ defmodule SnakeBridge.Launch do
 
   defp executable(path),
     do:
-      if(System.find_executable(path) == path,
+      if(same_path?(System.find_executable(path), path),
         do: :ok,
         else: error(:invalid_environment, "executable")
       )
@@ -195,7 +195,7 @@ defmodule SnakeBridge.Launch do
           Enum.sort(Map.keys(roots)) == @packages and Enum.all?(Map.values(roots), &absolute?/1) and
             is_map(cfg) and Enum.sort(Map.keys(cfg)) == ~w(path sha256) and
             absolute?(cfg["path"]) and sha?(cfg["sha256"]) and
-            cfg["path"] == config_path(binding["launcher"]) and
+            same_path?(cfg["path"], config_path(binding["launcher"])) and
             Enum.all?(roots, fn {package, root} ->
               Path.basename(root) == package and inside?(root, Path.dirname(cfg["path"]))
             end)
@@ -305,13 +305,21 @@ defmodule SnakeBridge.Launch do
 
   def venv_home(_), do: error(:invalid_environment, "pyvenv_cfg")
 
+  defp same_path?(left, right) when is_binary(left) and is_binary(right) do
+    Enum.all?(Path.split(left), &(&1 not in [".", ".."])) and
+      Enum.all?(Path.split(right), &(&1 not in [".", ".."])) and
+      Path.expand(left) == Path.expand(right)
+  end
+
+  defp same_path?(_, _), do: false
+
   defp config_path(launcher), do: Path.join(Path.dirname(Path.dirname(launcher)), "pyvenv.cfg")
 
   defp inside?(path, root) do
-    relative = Path.relative_to(path, root)
-
-    Path.type(relative) == :relative and relative != path and
-      Enum.all?(Path.split(relative), &(&1 not in [".", ".."]))
+    parts = Path.split(Path.expand(path))
+    parent = Path.split(Path.expand(root))
+    length(parts) > length(parent) and Enum.take(parts, length(parent)) == parent and
+      Enum.all?(Path.split(path), &(&1 not in [".", ".."]))
   end
 
   defp export_table(entries, language) when is_list(entries) and length(entries) in 1..4096 do

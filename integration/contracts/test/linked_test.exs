@@ -70,6 +70,7 @@ defmodule LinkedTest do
       {task, witness} = block(pid, @api, ctx)
 
       contenders = for _ <- 1..2, do: Task.async(fn -> @api.pressure_outcome(ctx, 0) end)
+
       for result <- Task.await_many(contenders),
           do: assert(%{status: :rejected, error: %{code: :busy}} = result)
 

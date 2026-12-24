@@ -31,7 +31,9 @@ pub fn barrier(marker: String) -> Result<i64, String> {
         out.write_all(b"!").map_err(|e| e.to_string())?;
         out.sync_all().map_err(|e| e.to_string())?;
     }
-    std::io::stderr().write_all(b"!").map_err(|e| e.to_string())?;
+    std::io::stderr()
+        .write_all(b"!")
+        .map_err(|e| e.to_string())?;
     // This is the blocked foreign operation, not test synchronization.
     // Bound the fixture if the controller or cleanup mechanism fails.
     let (_hold, blocked) = std::sync::mpsc::channel::<()>();

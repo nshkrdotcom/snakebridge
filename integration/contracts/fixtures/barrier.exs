@@ -1,6 +1,7 @@
 # Local fault witnesses share the existing native process-handle and
 # notification helpers. No listener, foreign polling or runtime test hook.
 Code.require_file("../../../../sub/core/sub_core/test_support/signals.exs", __DIR__)
+
 Code.require_file(
   "../../../../sub/integration/port_only/lib/sub_port_consumer/witness.ex",
   __DIR__
@@ -23,6 +24,7 @@ defmodule ContractBarrier do
 
     try do
       "ready" = Witness.line!(port, 5_000)
+
       if identity do
         {helper, original} = identity
         ^original = Witness.identity!(helper, os_pid)

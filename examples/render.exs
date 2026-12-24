@@ -5,8 +5,11 @@ if Application.get_env(:markdown_examples, :custody),
 
 Code.require_file("render.ex", __DIR__)
 [route | cases] = System.argv()
-channel = case route do
-  "stdio" -> :stdio
-  "local" -> {:local, MarkdownPaths.relay()}
-end
+
+channel =
+  case route do
+    "stdio" -> :stdio
+    "local" -> {:local, MarkdownPaths.relay()}
+  end
+
 Render.main(cases, channel)

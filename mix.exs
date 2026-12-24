@@ -10,18 +10,11 @@ defmodule SnakeBridge.Workspace.MixProject do
       elixirc_paths: [],
       build_path: Path.join([__DIR__, "_build", "tooling"]),
       deps_path: Path.join([__DIR__, "deps", "tooling"]),
-      deps: [
-        {:blitz, "== 0.5.0", only: [:dev, :test], runtime: false},
-        {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
-      ],
+      deps: [{:blitz, "== 0.5.0", only: [:dev, :test], runtime: false}],
       aliases: [
         setup: ["deps.get", "blitz.workspace deps_get"],
         test: ["blitz.workspace test"],
-        ci: [
-          "blitz.workspace deps_get",
-          "blitz.workspace compile",
-          "blitz.workspace test"
-        ],
+        ci: ["blitz.workspace deps_get", "blitz.workspace test"],
         docs: &docs/1
       ],
       blitz_workspace: [
@@ -29,7 +22,6 @@ defmodule SnakeBridge.Workspace.MixProject do
         projects: ["apps/*", "core/*", "tools/*"],
         tasks: [
           deps_get: [args: ["deps.get"], preflight?: false],
-          compile: [args: ["compile", "--warnings-as-errors"]],
           test: [
             args: ["test", "--warnings-as-errors"],
             mix_env: "test"
@@ -42,21 +34,18 @@ defmodule SnakeBridge.Workspace.MixProject do
   defp docs(args) do
     Mix.Task.run("deps.loadpaths")
 
-    stages =
-      for argv <- [["deps.get"], ["docs", "--warnings-as-errors" | args]] do
-        %{
-          commands: [
-            Blitz.command(
-              id: "snakebridge-docs",
-              command: "mix",
-              args: argv,
-              cd: Path.join(__DIR__, "apps/snakebridge"),
-              env: %{"MIX_ENV" => "dev"}
-            )
-          ]
-        }
-      end
-
-    Blitz.run!(stages)
+    Blitz.run!([
+      %{
+        commands: [
+          Blitz.command(
+            id: "snakebridge-docs",
+            command: "mix",
+            args: ["docs", "--warnings-as-errors" | args],
+            cd: Path.join(__DIR__, "apps/snakebridge"),
+            env: %{"MIX_ENV" => "dev"}
+          )
+        ]
+      }
+    ])
   end
 end

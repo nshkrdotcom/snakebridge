@@ -24,10 +24,12 @@ The [example](direct.md) and live.exs exercise actual persistent clients. Check 
 
 ## Native Windows
 
-Run inside the [signed session](../examples/README.md). Use the pinned MSVC toolchain. Use a Visual Studio Developer PowerShell session with the x64 linker on PATH. From the Bridge root, create the project venv once with `uv venv --python 3.13 .venv`. Check each command succeeds before continuing.
+Run inside the [signed session](../examples/README.md). Use the pinned MSVC toolchain. Use a Visual Studio Developer PowerShell session with the x64 linker on PATH. From the Bridge root, sync the locked contract guest environment into `.venv`. Check each command succeeds before continuing.
 
 ```powershell
-uv pip install --no-deps --reinstall --python .venv/Scripts/python.exe ../snakepit/python ./python ./integration/contracts/fixtures/python
+$env:UV_PROJECT_ENVIRONMENT = Join-Path $PWD.Path '.venv'
+uv sync --project integration/contracts --locked --python 3.13
+Remove-Item Env:UV_PROJECT_ENVIRONMENT
 uv pip check --python .venv/Scripts/python.exe
 .venv/Scripts/python.exe -I -m unittest discover -s ../snakepit/python/tests -v
 .venv/Scripts/python.exe -I -m unittest discover -s core/snakebridge_runtime/test/python -v

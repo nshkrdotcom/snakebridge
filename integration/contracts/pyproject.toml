@@ -1,0 +1,10 @@
+[project]
+name = "snakebridge-contracts"
+version = "0.1.0"
+requires-python = "==3.13.*"
+dependencies = ["linked-fixture", "snakebridge-guest", "snakepit-guest"]
+
+[tool.uv.sources]
+linked-fixture = { path = "fixtures/python" }
+snakebridge-guest = { path = "../../python" }
+snakepit-guest = { path = "../../../snakepit/python" }

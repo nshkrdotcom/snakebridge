@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ ! -x .venv/bin/python ]]; then uv venv --python 3.13 .venv; fi
-uv pip install --python .venv/bin/python --no-deps --reinstall ../snakepit/python ./python ./integration/contracts/fixtures/python
+UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --project integration/contracts --locked --python 3.13
 uv pip check --python .venv/bin/python
 (cd native && cargo build --locked -p snakebridge-rust-observer)
 cd integration/contracts

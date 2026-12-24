@@ -11,14 +11,14 @@ Use sibling repositories named `snakepit` and `snakebridge`:
 scripts/check.sh
 ```
 
-The script resolves tooling and component dependencies, compiles and tests all
-source projects via Blitz, runs the offline downstream compiler/Docs
-fixture, builds composition docs, then checks formatting. Individual projects
-retain `mix deps.get`, `mix compile` and `mix test`. Run `mix format` explicitly
-when applying formatting; the qualification script does not edit sources.
-The root `mix docs` alias runs `mix deps.get` before the composition's real
-ExDoc task. Neither normal compilation nor offline compiler tests need to
-launch a Python worker.
+The script resolves tooling and component dependencies once, then runs each
+component's `mix test --warnings-as-errors` via Blitz. Mix compiles in the test
+environment; there is no separate development compile. The script also runs the
+offline downstream compiler/Docs fixture, builds composition docs and checks
+formatting. The owning application builds its own docs; the root `mix docs`
+alias assumes dependencies are prepared (`mix setup` on a new checkout).
+Individual projects retain ordinary Mix commands. Neither normal compilation
+nor offline compiler tests launch a Python worker.
 
 ## Consumer qualification
 

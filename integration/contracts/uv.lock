@@ -1,0 +1,48 @@
+version = 1
+revision = 3
+requires-python = "==3.13.*"
+
+[[package]]
+name = "linked-fixture"
+version = "1.0.0"
+source = { directory = "fixtures/python" }
+
+[[package]]
+name = "snakebridge-contracts"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "linked-fixture" },
+    { name = "snakebridge-guest" },
+    { name = "snakepit-guest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "linked-fixture", directory = "fixtures/python" },
+    { name = "snakebridge-guest", directory = "../../python" },
+    { name = "snakepit-guest", directory = "../../../snakepit/python" },
+]
+
+[[package]]
+name = "snakebridge-guest"
+version = "1.0.0"
+source = { directory = "../../python" }
+dependencies = [
+    { name = "snakepit-guest" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "snakepit-guest", specifier = "==1.0.0" }]
+
+[[package]]
+name = "snakepit-guest"
+version = "1.0.0"
+source = { directory = "../../../snakepit/python" }
+
+[package.metadata]
+requires-dist = [
+    { name = "grpcio", marker = "extra == 'grpc'", specifier = "==1.85.4" },
+    { name = "protobuf", marker = "extra == 'grpc'", specifier = "==7.36.2" },
+]
+provides-extras = ["grpc"]

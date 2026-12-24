@@ -318,6 +318,7 @@ defmodule SnakeBridge.Launch do
   defp inside?(path, root) do
     parts = Path.split(Path.expand(path))
     parent = Path.split(Path.expand(root))
+
     length(parts) > length(parent) and Enum.take(parts, length(parent)) == parent and
       Enum.all?(Path.split(path), &(&1 not in [".", ".."]))
   end

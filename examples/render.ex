@@ -158,6 +158,7 @@ defmodule Render do
     else
       value ->
         scope = if linked, do: SubCore.Channel.containment(), else: custody.containment
+
         {:ok, %{cleanup: {:confirmed, ^scope}, termination_reason: :natural, root_exit: exit}} =
           Direct.stop(pid)
 

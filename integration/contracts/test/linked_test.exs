@@ -149,12 +149,14 @@ defmodule LinkedTest do
 
         for invalid <- [[first, first], invalid_last, mixed_fence] do
           assert %{status: :rejected} = release.(invalid)
-          # Every original resource remains physically readable after refusal.
-          for handle <- handles, do: assert({:ok, 1} = @api.size(scoped, handle))
-
-          assert %{status: :rejected, error: %{code: :handle_capacity}} =
-                   @api.retain_outcome(scoped, %Snakepit.Core.Value.Bytes{data: "a"})
         end
+
+        # No intervening mutation can repair a partially released batch.
+        # Check the entire inventory and its capacity once after the refusals.
+        for handle <- handles, do: assert({:ok, 1} = @api.size(scoped, handle))
+
+        assert %{status: :rejected, error: %{code: :handle_capacity}} =
+                 @api.retain_outcome(scoped, %Snakepit.Core.Value.Bytes{data: "a"})
 
         assert {:ok, _} = @api.pressure(scoped, 0)
         assert %{status: :completed, error: nil} = SnakeBridge.Runtime.release(scoped, first)

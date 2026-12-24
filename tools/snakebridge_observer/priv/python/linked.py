@@ -34,7 +34,9 @@ def observe(row, accepted):
         # introspection. The explicit review option cannot override it.
         signature.bind(object())
         status = "observed"
-    source = getattr(module, "__file__", None) or sys.executable
+    source = getattr(module, "__file__", None) or (
+        sys._base_executable if sys.platform == "win32" else sys.executable
+    )
     return {"source_sha256": digest(source),
             "callable": {"module": library, "path": [symbol]},
             "declared": {"input": arg, "output": result},

@@ -179,11 +179,11 @@ class Handler:
             raise ValueError("exports must be strictly ordered")
         for row in rows:
             module = importlib.import_module(row["library"])
-            source = getattr(module, "__file__", None) or sys.executable
-            if (
-                file_digest(source) != row["source_sha256"]
-            ):
-                raise ValueError("changed library")
+            source = getattr(module, "__file__", None) or (
+                sys._base_executable if sys.platform == "win32" else sys.executable
+            )
+            if file_digest(source) != row["source_sha256"]:
+                raise ValueError(f"changed library: {row['library']}")
             func = getattr(module, row["symbol"])
             if not callable(func):
                 raise ValueError("export is not callable")

@@ -1,5 +1,6 @@
 """Review evidence and bounded acquisition through the production observer."""
 import importlib.util
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2] / "priv/python"
 SPEC = importlib.util.spec_from_file_location("linked_observer", ROOT / "linked.py")
@@ -42,6 +44,16 @@ class ReviewedObserverTests(unittest.TestCase):
         self.assertFalse(json.loads(unavailable.stdout)["retain"]["accepted"])
         reviewed = self.run_linked("", rows, "--accept-unavailable", "retain")
         self.assertTrue(json.loads(reviewed.stdout)["retain"]["accepted"])
+        with tempfile.TemporaryDirectory() as directory:
+            base, launcher = Path(directory, "base.exe"), Path(directory, "launcher.exe")
+            base.write_bytes(b"interpreter")
+            launcher.write_bytes(b"redirector")
+            expected = hashlib.sha256(base.read_bytes()).hexdigest()
+            with patch.object(sys, "platform", "win32"), \
+                    patch.object(sys, "executable", str(launcher)), \
+                    patch.object(sys, "_base_executable", str(base)):
+                evidence = linked.observe(rows[0], ["retain"])
+            self.assertEqual(evidence["source_sha256"], expected)
         bad = self.run_linked("def echo(first, second):\n return first\n",
                               [["echo", "reviewed_fixture", "echo", "i64", "i64"]],
                               "--accept-unavailable", "echo")

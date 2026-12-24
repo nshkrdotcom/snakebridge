@@ -8,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "python" / "src"))
@@ -109,7 +110,7 @@ class LinkedFailureTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.call(handler(), exiting)
 
-    def test_static_row_combination_rejected_before_import(self):
+    def test_static_rows_and_interpreter_identity_are_verified(self):
         row = dict(name="bad", language="python", library="no_such_module", symbol="bad",
                    input="handle", output="handle", source_sha256="a" * 64,
                    binding_id="b" * 64, ref=dict(operation_id="c" * 64, interface_id="d" * 64))
@@ -118,6 +119,22 @@ class LinkedFailureTests(unittest.TestCase):
             path.write_text(json.dumps([row]))
             with self.assertRaisesRegex(ValueError, "ownership|policy|export"):
                 linked.Handler(path, "e" * 64)
+
+            # Windows venv redirectors are not the running interpreter.
+            base, launcher = Path(directory, "base.exe"), Path(directory, "launcher.exe")
+            base.write_bytes(b"interpreter")
+            launcher.write_bytes(b"redirector")
+            row.update(name="retain", library="builtins", symbol="bytearray", input="bytes",
+                       source_sha256=linked.file_digest(base))
+            path.write_text(json.dumps([row]))
+            with patch.object(sys, "platform", "win32"), \
+                    patch.object(sys, "executable", str(launcher)), \
+                    patch.object(sys, "_base_executable", str(base)):
+                h = linked.Handler(path, "e" * 64)
+                self.assertIs(h.exports["retain"][1], bytearray)
+                base.write_bytes(b"changed interpreter")
+                with self.assertRaisesRegex(ValueError, "changed library"):
+                    linked.Handler(path, "e" * 64)
 
 
 class LinkedReleaseTests(unittest.TestCase):

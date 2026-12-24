@@ -310,26 +310,30 @@ defmodule LinkedTest do
     caller = task.pid
     :ok = :sys.suspend(endpoint)
 
-    try do
-      assert %{active: 1} = Snakepit.Pool.status(pool)
-      assert %{status: :rejected, error: %{code: :busy}} = RustExample.square_outcome(pinned, 3)
-      Task.shutdown(task, :brutal_kill)
-      assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^caller, _}}, 2000
-      assert %{active: 1} = Snakepit.Pool.status(pool)
-      [ticket] = Map.keys(:sys.get_state(pool).jobs)
-      send(pool, {:unresponsive, ticket, endpoint})
-      assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
+    ticket =
+      try do
+        assert %{active: 1} = Snakepit.Pool.status(pool)
+        assert %{status: :rejected, error: %{code: :busy}} = RustExample.square_outcome(pinned, 3)
+        Task.shutdown(task, :brutal_kill)
+        assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^caller, _}}, 2000
+        assert %{active: 1} = Snakepit.Pool.status(pool)
+        [ticket] = Map.keys(:sys.get_state(pool).jobs)
+        send(pool, {:unresponsive, ticket, endpoint})
+        assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
 
-      assert %{status: :rejected, error: %{code: :queue_full}} =
-               RustExample.square_outcome(ctx, 3)
-    after
-      :sys.resume(endpoint)
-    end
+        assert %{status: :rejected, error: %{code: :queue_full}} =
+                 RustExample.square_outcome(ctx, 3)
+
+        ticket
+      after
+        :sys.resume(endpoint)
+      end
 
     assert_receive {:DOWN, ^done, :process, ^endpoint, _}, 10_000
+    assert_receive {:trace, ^pool, :receive, {:disposition, ^ticket, ^endpoint, :retired}}, 2000
     assert_receive {:trace, ^pool, :receive, {:DOWN, _, :process, ^endpoint, _}}, 2000
     :erlang.trace(pool, false, [:receive])
-    assert %{active: 0, excluded: 1, unresolved: 1} = Snakepit.Pool.status(pool)
+    assert %{active: 0, excluded: 1, unresolved: 0} = Snakepit.Pool.status(pool)
     :ok = ContractBarrier.exited!(witness)
   end
 

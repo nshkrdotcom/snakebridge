@@ -1,6 +1,6 @@
 # Explicit configuration and environment compatibility
 
-No project-specific OS environment variables configure this product, its source/publication graph, or integration profiles. Use arguments, validated keyword options, explicit records, manifests and ordinary host runtime configuration where genuinely application-wide. Do not replace process-environment dependencies with global application-environment lookups. Direct runs an explicitly prepared guest with a closed launch profile. Never activate an environment or install packages during a call.
+Product APIs use arguments, validated keyword options, explicit records and manifests. Host configuration belongs to the application that owns it. Direct runs an explicitly prepared guest with a closed launch profile; calls never activate an environment or install packages. The example runner passes its selected custody configuration file to a separate child VM through `MARKDOWN_CUSTODY`; only `examples/config/runtime.exs` consumes that private runner input. Mix, Cargo, uv and the signed Sub development session retain their own build controls. None selects a deployment implicitly during a generated call.
 
 ## Environment resolution
 
@@ -18,7 +18,7 @@ Source and publication selection are explicit build operations, not runtime sett
 |---|---|
 | Context | Explicit target/executor; `budget_ms: 5_000` (1–86400000); `result_policy: :copy`, optional scope, parent trace, requirements and executor options. Each invocation gets a fresh child span. |
 | Env | Explicit interpreter or provider; absolute resolved executable and distinct child overrides. Python import-policy variables are rejected. |
-| Linked guest | Trusted profile with language, executable, exports, digest and artifact. See [Direct](direct.md). |
+| Linked guest | Exact launch profile with `language`, `digest`, `manifest`, `manifest_sha256`, `exports` and tagged local or remote `binding`. Resolution supplies the verified executable and arguments. See [Direct](direct.md). |
 | Compiler / Build | Strict missing and stub-only policies; explicit namespace and reserved inventory for publication. ABI 2 and versioned plan encoding contribute to generation identity. |
 | Observer | Explicit interpreter and module/symbol selection; CLI `timeout_ms: 10000` (1–300000), `max_output_bytes: 1048576` (1024–16777216). |
 

@@ -19,7 +19,7 @@ The runtime returns Core outcomes unchanged when they validate against the reque
 
 ## Tracing through every path
 
-Context owns the caller-supplied trace. If omitted, runtime composition creates one once for the context. Each invocation has new request and attempt IDs. The same trace, current span/parent and bounded metadata pass through the generated wrapper, Python lowering, target selection, endpoint, gRPC envelope, guest operation and outcome. The trace also survives rejected and unknown outcomes.
+Context retains an optional caller-supplied parent trace. Each invocation gets a new child span, request ID and attempt ID; without a parent, that invocation starts a new trace. The resulting trace, span/parent and bounded metadata pass through the generated wrapper, language lowering, target selection, selected carrier, guest operation and outcome. The trace also survives rejected and unknown outcomes.
 
 The caller sends the request to the reserved member directly. The endpoint verifies caller identity independently of trace data. An owner-down cleanup carries its cause trace. The lifecycle custodian receives causal metadata when owned reclamation follows uncertainty. A later telemetry exporter can create child spans; it cannot make a new root trace at every layer or become an execution-state authority.
 

@@ -53,7 +53,7 @@ The [Direct consumer](guides/direct.md) exercises reviewed unary functions, incl
 | Local Independent | A private record and renewable custody let a replacement controller reclaim the original process after loss. |
 | Remote Independent | An authenticated native agent runs an approved guest on the target host. The execution authority stays on the controller. |
 
-The same generated API runs across all three. [Independent custody](examples/README.md#independent-custody) has been exercised locally and between Windows and WSL in both directions. Reclaiming a process cannot restore an interrupted result or a previous guest's handles.
+The same generated API runs across all three. Qualify [Independent custody](examples/README.md#independent-custody) for each controller-to-target direction. Historical forward-route and Windows-loopback results do not establish the reverse cross-host route, which remains an explicit qualification gate. Reclaiming a process cannot restore an interrupted result or a previous guest's handles.
 
 ## Direction
 

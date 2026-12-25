@@ -18,7 +18,7 @@ Use the same --full choice on both commands. Substitute the returned id. A misma
 
 Surface.plan/2 returns coverage, selection reasons, blockers, operation contracts and evidence references. Each library may exclude exact routes. Unknown or contradictory rules fail. Empty preferred input never widens. The starter budgets are 64 preferred or 1,024 full exports per library. Split a large inventory into explicit scopes. A full plan accounts for every supplied candidate including unsupported shapes. Narrow or correct a blocked plan before emission.
 
-For Python, source reads top-level functions from one module with the standard AST library. Live imports require explicit runtime_observation approval and the POSIX launcher. Use recorded evidence on Windows until live containment qualifies. Python defaults to `Client.Math.isqrt(ctx, [144], %{})`. A reviewed positional projection can yield `Client.Math.isqrt(ctx, 144)`. The default Guest requires a generated `snakebridge.python.exports/2` table from an authenticated release. It restricts reflective module routes. Receiver operations require the separate scoped profile and are denied under this table. This filter does not sandbox trusted Python code.
+For Python, source reads top-level functions from one module with the standard AST library. Live imports require explicit `runtime_observation` approval and the bounded observer, which contains the import worker in a POSIX process group or a native Windows Job. Recorded evidence remains an explicit alternative on either host. Python defaults to `Client.Math.isqrt(ctx, [144], %{})`. A reviewed positional projection can yield `Client.Math.isqrt(ctx, 144)`. The default Guest requires a generated `snakebridge.python.exports/2` table from an authenticated release. It restricts reflective module routes. Generated receiver operations remain blocked until a reviewed receiver profile exists. Trusted dynamic receivers are a separate profile. This filter does not sandbox trusted Python code.
 
 The Rust observer reports syntax for one module. The [recorded Cargo workflow](../native/README.md) adds resolution evidence to the plan. Use Cargo resolution and concrete compiler checks before claiming an export works. Keep generics behind explicit specializations and resource-heavy libraries behind reviewed facades. See the [binding design](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/20261219/generation.md) for release gates and deferred work.
 
@@ -60,8 +60,8 @@ a fresh destination. Example trusted build input follows.
 
 Set executable per entry to a selected interpreter or built Rust observer
 if not on PATH. Input paths resolve from the manifest. Alternatively supply
-inventory instead of package and source to read recorded JSON, including
-on Windows where the current isolated Python observer cannot run. Live
+inventory instead of package and source to read recorded JSON on either
+supported host. Live
 observation executes trusted build tools. It never installs dependencies.
 System.cmd here is a build-time launcher only. Runtime custody belongs to Sub.
 

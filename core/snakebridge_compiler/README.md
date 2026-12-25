@@ -67,8 +67,9 @@ the same plan; none are fabricated here.
 Run `mix test` from this project. The tests cover deterministic selection,
 unknown versus empty shape, disjoint overloads, omission, receiver semantics,
 collisions, invalid parameter order, literal source emission and export checks.
-The composition integration fixture separately compiles a generated file and
-checks actual `Code.fetch_docs/1` output and generated runtime calls.
+The composition integration fixture separately compiles generated source with
+documentation enabled, reads the resulting BEAM binary's `Docs` chunk and
+checks generated runtime calls.
 
 See the [generated consumer](../../guides/contract_development.md) for the linked unary compiler and live qualification commands.
 

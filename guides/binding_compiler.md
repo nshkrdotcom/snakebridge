@@ -20,7 +20,7 @@ The compiler's public pipeline is `normalize → plan → emit`, with `verify_ex
 
 These structs and bounded validation rules are in `snakebridge_compiler`. The language-specific observer must describe the callable **after actual descriptor binding**. It must not drop a parameter by spelling, treat `None` as missing, replace unknown shape with arity zero, or reduce class calling to `__init__` alone.
 
-A single Plan owns output naming, collision detection and export verification. Emitted documentation is a properly escaped literal. Tests compile emitted source to a real BEAM file before inspecting its Docs chunk; a transient in-memory binary is not treated as evidence that a Docs chunk was retained.
+A single Plan owns output naming, collision detection and export verification. Emitted documentation is a properly escaped literal. Consumer tests enable documentation during compilation and inspect the actual `Docs` chunk in the BEAM binary returned by the compiler. They also compare compiled exports and invoke the generated functions; inspecting source text alone does not establish that documentation survived compilation.
 
 ## Explicit selection
 

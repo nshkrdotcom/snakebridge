@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
-//! Library surface for the paired generated adapter. No transport, OS or async runtime.
+//! Library surface for the paired generated adapter. No transport or async runtime.
+//! The linked handler uses OS randomness for scoped resource identities.
 //! Only a trusted host can accept a deployment and grant an operation. Matching
 //! an export below checks the local table and never issues such a grant.
 

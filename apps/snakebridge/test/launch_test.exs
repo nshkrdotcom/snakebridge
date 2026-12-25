@@ -361,17 +361,27 @@ defmodule SnakeBridge.LaunchTest do
             | "files" => Map.put(manifest["files"], "../outside", String.duplicate("a", 64))
           },
           %{manifest | "environment" => %{"../outside.py" => String.duplicate("a", 64)}},
-          %{manifest | "schema" => 2}
+          %{manifest | "schema" => 2},
+          %{manifest | "schema" => 1.0}
         ] do
       bytes = JSON.encode!(changed)
       File.write!(p.manifest, bytes)
 
+      profile = %{
+        p
+        | manifest_sha256: sha(bytes),
+          binding: {:remote, "/target/exports.json"}
+      }
+
+      assert {:error, %{code: :invalid_manifest}} = Launch.resolve(profile)
+
       assert {:error, %{code: :invalid_manifest}} =
-               Launch.resolve(%{
-                 p
-                 | manifest_sha256: sha(bytes),
-                   binding: {:remote, "/target/exports.json"}
-               })
+               SnakeBridge.Direct.start_link(
+                 profile: profile,
+                 custody: %{provider: Recorder, owner: self()}
+               )
+
+      refute_received {:acquire, _}
     end
 
     bytes = String.replace(JSON.encode!(manifest), "\"schema\":1", "\"schema\":1,\"schema\":1")

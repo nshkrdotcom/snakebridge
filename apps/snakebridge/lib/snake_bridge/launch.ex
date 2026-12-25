@@ -104,7 +104,7 @@ defmodule SnakeBridge.Launch do
   defp manifest_shape(m, p) when is_map(m) do
     valid =
       Enum.sort(Map.keys(m)) == ~w(environment executable_sha256 files language schema target) and
-        m["schema"] == 1 and m["language"] == p.language and identifier?(m["target"], 256) and
+        m["schema"] === 1 and m["language"] == p.language and identifier?(m["target"], 256) and
         sha?(m["executable_sha256"]) and is_map(m["files"]) and
         Enum.sort(Map.keys(m["files"])) == ~w(exports.json wrapper.ex) and
         Enum.all?(Map.values(m["files"]), &sha?/1) and m["files"]["exports.json"] == p.digest and

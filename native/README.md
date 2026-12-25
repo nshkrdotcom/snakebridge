@@ -2,8 +2,9 @@
 
 Build the development observer with the pinned Rust toolchain and `cargo build --locked -p snakebridge-rust-observer` here. The [Markdown crate](../examples/rust) shows the separate guest build.
 
-The observer runs only at build time. The guest crate provides a transport-free
-dispatch table. Include each generated file in its own module and register its
+The observer runs only at build time. The guest crate provides the General
+dispatch table and the feature-gated `linked` handler (enabled by default).
+Neither owns a transport. Include each General generated file in its own module and register its
 `EXPORTS` table once. A consumer owns its own Cargo workspace, Cargo.lock, feature and
 target pins. Commit the resolved lock with the workspace and verify builds using `--locked`.
 
@@ -14,11 +15,11 @@ Keep generated modules outside vendor. Stage executables outside target/.
 
 ## Dependency and ownership rules
 
-The [native architecture](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/native-rust.md) governs the workspace. Keep `guest` free of observer, transport, language runtime and OS dependencies. Keep parsing in the observer library. Its CLI owns file and console effects. Workspace dependency versions and safety lints apply to both crates. The integration consumer compiles one concrete facade separately. Feature additions must compose when several generated libraries share a host.
+The [native architecture](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/native-rust.md) governs the workspace. Keep observation, transport and language-runtime ownership outside `guest`. The linked handler uses the neutral `snakepit-wire` contract, JSON values and OS randomness for fresh resource identities; it does not launch processes or select a transport. Keep parsing in the observer library. Its CLI owns file and console effects. Workspace dependency versions and safety lints apply to both crates. The integration consumer compiles one concrete facade separately. Feature additions must compose when several generated libraries share a host.
 
 The paired guest SDK exposes constructors, read-only accessors and `invoke`. The driver authenticates the launch, bounds input and checks deployment. `invoke` matches exactly one operation/interface pair, ABI and remaining budget. Only then can a generated private adapter consume `Matched`, check argument types and call an ordinary Rust function. This is an internal build interface shared with the generator. Neither crate is a published ABI.
 
-The private `protocol` and `native` modules are design shapes. No driver or native resource capability ships here. Share immutable exports. Create each thread-affine domain on its owning lane, send bounded commands and explicitly confirm cleanup. Keep callbacks, reentrant dispatch, implicit bulk copies and cross-lane pointer access disabled. A future NIF or C adapter must live outside these safe crates, with reviewed scheduling, allocation and unwind rules.
+The private `native` module preserves design shapes for a future in-process resource domain. That adapter is not implemented. The separate `linked` module already owns the external guest's scoped buffer table, staged publication and release. The neutral Pit guest owns its serving loop. Share immutable exports and preserve one serial lane per active domain. Keep callbacks, reentrant dispatch and cross-lane pointer access disabled. A future NIF or C adapter must live outside these safe crates, with reviewed scheduling, allocation and unwind rules.
 
 ## Recorded Cargo input
 

@@ -18,10 +18,14 @@ cd integration/contracts
 ./run-prod.sh measure.exs >_build/results.jsonl
 ```
 
-`full.exs` checks the `pool: false` facade, its process and port bounds, two
-explicit pooled members, scoped resources and pinned reuse after the pool
-stops. Its correctness checks do not repeat timed scalar trials. Use
-`measure.exs` for latency, throughput and runtime census evidence.
+`full.exs` checks the ordinary Linked stdio `pool: false` facade after application
+startup: readiness and real Python/Rust calls add two persistent BEAM processes
+(endpoint and session) and one Port. This delta excludes the application
+baseline, transient tasks and native processes; it is not a count for
+Independent or the local relay. The consumer also checks two explicit pooled
+members, scoped resources and pinned reuse after the pool stops. Its correctness
+checks do not repeat timed scalar trials. Use `measure.exs` for latency,
+throughput and runtime census evidence.
 
 Preparation installs both local SDKs and the fixture in .venv, observes reviewed inputs, generates Elixir and Rust, builds the locked consumer executable and publishes a content-addressed target with a manifest pin and separate trusted installation binding. The seal uses exact portable inventory bytes; copy its manifest, wrapper and exports together for remote review. Update approved agent argv to the final target manifest pin. Detached local consumers copy that pin and the trusted local binding explicitly; neither runtime nor package installation rediscovers the environment. Review generate.exs and fixtures before running trusted code. The Sub compiler shares the selected Cargo target directory and stages the selected guardian. Keep the running BEAM and its binding owner alive for the entire linked session.
 

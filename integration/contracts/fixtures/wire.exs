@@ -60,7 +60,7 @@ defmodule WireTrial do
           Enum.count(Enum.chunk_every(frames, 2, 1, :discard), fn
             [{:event_ack, e, a, _}, {kind, e, b, _}]
             when kind in [:credit, :ack, :write, :op_status] ->
-              b - a in 0..1_000_000
+              (b - a) in 0..1_000_000
 
             _ ->
               false

@@ -10,7 +10,7 @@ import secrets
 from snakepit_guest.driver import serve
 
 MAX_BYTES = 1_048_576
-MAX_ITEMS = 9_999
+MAX_NODES = 10_000
 _HANDLE_LIMIT = 32
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _MODULE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\Z", re.ASCII)
@@ -18,12 +18,18 @@ _SYMBOL = re.compile(r"[a-z][a-z0-9_]*\Z", re.ASCII)
 _TYPES = {"i64", "float", "boolean", "bytes", "string", "list", "handle", "json"}
 
 
+class ConversionLimit(ValueError):
+    """A completed copy cannot be represented in the declared portable domain."""
+
+
 def text(value, limit=MAX_BYTES):
-    if type(value) is not str or len(value) > limit:
+    if type(value) is not str:
         raise ValueError("invalid text")
+    if len(value) > limit:
+        raise ConversionLimit("text limit")
     encoded = value.encode("utf-8")
     if len(encoded) > limit:
-        raise ValueError("text limit")
+        raise ConversionLimit("text limit")
     return value
 
 
@@ -83,7 +89,7 @@ def unique_pairs(pairs):
 
 def check(kind, value):
     if kind == "list":
-        if type(value) is not list or len(value) > MAX_ITEMS:
+        if type(value) is not list or len(value) >= MAX_NODES:
             raise ValueError("list limit")
         for item in value:
             check("i64", item)
@@ -100,16 +106,16 @@ def check(kind, value):
     elif kind == "string":
         text(value)
     elif kind == "bytes" and len(value) > MAX_BYTES:
-        raise ValueError("bytes limit")
+        raise ConversionLimit("bytes limit")
     return value
 
 
 def json_value(value, *, encode, depth=0, budget=None):
     if budget is None:
-        budget = [MAX_ITEMS, MAX_BYTES]
+        budget = [MAX_NODES, MAX_BYTES]
     budget[0] -= 1
     if depth > 32 or budget[0] < 0:
-        raise ValueError("JSON structure limit")
+        raise ConversionLimit("JSON structure limit")
 
     def child(item):
         return json_value(item, encode=encode, depth=depth + 1, budget=budget)
@@ -119,11 +125,17 @@ def json_value(value, *, encode, depth=0, budget=None):
         budget[1] -= len(item.encode())
         return item
 
+    def key(item):
+        budget[0] -= 1
+        if budget[0] < 0:
+            raise ConversionLimit("JSON structure limit")
+        return string(item)
+
     if encode:
         if value is None:
             return dict(type="null")
         if type(value) is dict:
-            return dict(type="map", value=[[string(k), child(v)] for k, v in sorted(value.items())])
+            return dict(type="map", value=[[key(k), child(v)] for k, v in sorted(value.items())])
         if type(value) is list:
             return dict(type="list", value=[child(v) for v in value])
         if type(value) is str:
@@ -131,6 +143,12 @@ def json_value(value, *, encode, depth=0, budget=None):
         kind = {str: "string", bool: "boolean", float: "float", int: "i64"}.get(type(value))
         if kind is None:
             raise ValueError("JSON scalar")
+        if kind == "i64" and not -(2**63) <= value < 2**63:
+            raise ConversionLimit("integer range")
+        if kind != "string":
+            budget[1] -= 8 if kind == "float" else 1 if kind == "boolean" else len(str(value))
+            if budget[1] < 0:
+                raise ConversionLimit("JSON byte limit")
         return dump(value, kind)
     if value == {"type": "null"}:
         return None
@@ -138,7 +156,7 @@ def json_value(value, *, encode, depth=0, budget=None):
         raise ValueError("JSON value")
     tag, data = value["type"], value["value"]
     if tag == "map" and type(data) is list:
-        return unique_pairs((string(k), child(v)) for k, v in data)
+        return unique_pairs((key(k), child(v)) for k, v in data)
     if tag == "list" and type(data) is list:
         return [child(v) for v in data]
     if tag not in ("string", "integer", "boolean", "float"):
@@ -307,6 +325,8 @@ class Handler:
                     raise ValueError("expected a bounded buffer result")
             else:
                 converted = dump(result, row["output"])
+        except ConversionLimit as error:
+            return failure("foreign_error", error, foreign=True)
         except (ValueError, TypeError, OverflowError) as error:
             return failure("invalid_foreign_result", error)
         if row["output"] == "handle":

@@ -69,6 +69,45 @@ defmodule Render do
   end
 
   defp media("python", api, ctx) do
+    for n <- [9_998, 9_999] do
+      items = List.duplicate(nil, n)
+      {:ok, encoded} = api.dumps(ctx, items)
+      {:ok, ^items} = api.loads(ctx, encoded)
+    end
+
+    {:error, _} = api.dumps(ctx, List.duplicate(nil, 10_000))
+
+    for n <- [-9_223_372_036_854_775_808, 9_223_372_036_854_775_807] do
+      {:ok, encoded} = api.dumps(ctx, n)
+      {:ok, ^n} = api.loads(ctx, encoded)
+      outside = if n < 0, do: n - 1, else: n + 1
+      {:error, _} = api.dumps(ctx, outside)
+
+      parsed = api.loads_outcome(ctx, %Bytes{data: Integer.to_string(outside)})
+
+      if outside > 0 do
+        %{status: :completed, error: %{code: "foreign_error"}} = parsed
+      else
+        # orjson promotes integers below i64::MIN to double before conversion.
+        %{status: :completed, value: value} = parsed
+        true = value === outside * 1.0
+      end
+    end
+
+    %{status: :completed, error: %{code: "foreign_error"}} =
+      api.loads_outcome(ctx, %Bytes{data: JSON.encode!(List.duplicate(nil, 10_000))})
+
+    %{status: :completed, error: %{code: "foreign_error"}} =
+      api.render_outcome(ctx, String.duplicate("& ", 180_000))
+
+    %{status: :completed, error: %{code: "foreign_error"}} =
+      api.loads_outcome(ctx, %Bytes{data: JSON.encode!(String.duplicate("x", 1_048_574))})
+
+    noise = for n <- 1..32_768, into: "", do: :crypto.hash(:sha256, <<n::32>>)
+
+    %{status: :completed, error: %{code: "foreign_error"}} =
+      api.compress_outcome(ctx, %Bytes{data: noise})
+
     data = %{"a" => "東京", "z" => [true, nil, 42]}
     {:ok, %Bytes{data: encoded}} = api.dumps(ctx, data)
     ^data = JSON.decode!(encoded)

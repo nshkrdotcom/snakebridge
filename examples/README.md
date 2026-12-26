@@ -49,24 +49,36 @@ Deployment stays with the host. To launch a guest select `snakebridge` and
 `snakepit_sub` as in [mix.exs](mix.exs). [render.ex](render.ex) shows acquisition,
 readiness, reuse, and cleanup even on failure.
 
-Both APIs accept explicit binary values for the media operations.
+## Discover and review bindings
+
+[The manifest](libraries.json) names packages, Rust source modules and conversion policies. [The generator](generate.exs) uses the same linked frontend as `mix snakebridge.bind`. The runner writes each inventory and review to `generated/python.review.json` or `generated/rust.review.json`. Inspect selected routes, unsupported reasons and the plan ID before approving a deployment. The runner accepts individual pins in `SNAKEBRIDGE_PYTHON_PLAN` and `SNAKEBRIDGE_RUST_PLAN`. A changed plan fails emission.
+
+To review both languages as a single build after preparation, work from `examples`. Put the prepared interpreter and Rust observer on PATH or give each manifest entry its own `executable` path relative to the manifest. On Linux the default tools live in `.venv/bin` and `../native/target/debug`. Windows uses `.venv/Scripts` and the signed Cargo target’s `debug` directory.
+
+```sh
+mix snakebridge.bind libraries.json --full --plan
+mix snakebridge.bind libraries.json new_output --full --expect-plan "$REVIEWED_ID"
+```
+
+Use the combined plan’s `id` for `REVIEWED_ID`. The destination must be new. It receives Elixir modules, native export tables, the Rust guest entry point and an inventory. Compilation and sealing remain separate. A pin checks drift. Only run observation on trusted packages and tools.
+
+| Library | Generated calls exercised by the runner |
+|---|---|
+| orjson | `loads` and `dumps` exchange bytes and nested JSON values. The installed stub supplies type alternatives. The manifest narrows `Any` to JSON with string keys, finite numbers and signed 64-bit integers. |
+| gzip | `compress` uses a bytes policy because the observed signature lacks type annotations. The guest omits defaulted arguments. Unbounded decompression is excluded by the lack of a safe projection. |
+| Pillow | `PIL.Image.getmodebands` and `getmodebase` describe a pixel mode. |
+| serde_json | `from_slice` and `from_str` parse into a concrete Value and return JSON text. |
+| flate2 | `gz_encoder_new`, `gz_decoder_new` and `multi_gz_decoder_new` read the constructed reader into at most 256 KiB. Overflow is a foreign error. |
+| image | `guess_format` returns a MIME type from a signature. It does not decode pixels. |
 
 ```elixir
 alias Snakepit.Core.Value.Bytes
-{:ok, packed} = PythonExamples.compress(ctx, %Bytes{data: <<0, 255>>})
-{:ok, %Bytes{data: <<0, 255>>}} = PythonExamples.decompress(ctx, packed)
+{:ok, %Bytes{data: archive}} = PythonExamples.compress(ctx, %Bytes{data: <<0, 255>>})
+<<0, 255>> = :zlib.gunzip(archive)
+{:ok, 4} = PythonExamples.getmodebands(ctx, "RGBA")
 ```
 
-| Operation | Reviewed contract |
-|---|---|
-| `compact_json` | Parse UTF-8 JSON and emit compact sorted keys. Input and output are limited to 256 KiB. Use unique keys and shared numeric ranges for portable comparisons. Each library retains its own numeric, depth and duplicate-key semantics. |
-| `compress`, `decompress` | Gzip with a 256 KiB plain-data limit. Decompression reads at most one extra output byte to detect overflow. Compare decoded bytes across implementations. |
-| `thumbnail` | Bottom-up uncompressed RGB24 BMP with a 40-byte information header, pixel offset 54, no palette, dimensions 1–512 and padded rows. Returns exactly 32×32 packed RGB pixels using nearest-neighbor resize. |
-
-The normal portable byte budget also applies. Malformed content can produce a completed
-foreign error. Use the generated `*_outcome` function for the original receipt.
-Only the reviewed methods are callable. The Python gzip example exercises class
-and static method binding without passing live objects.
+Use the generated `*_outcome` function for the original receipt. See the [compiler scope](../core/snakebridge_compiler/README.md#linked-discovery) for limits.
 
 ## Read the output
 
@@ -79,7 +91,7 @@ Python Markdown / Basic · 1 guest · 1 call
 
 Each **Concurrent** example starts three Elixir tasks, each with its own guest. Rows are grouped by Direct client ID. Call 2 uses the same guest as call 1. Compare the first calls across guests to see how they overlap.
 
-Start and end times are microseconds from the first call, measured around the generated Elixir API. Peak overlap counts calls in flight, including time waiting for replies. It can vary between runs. A full run checks 14 Markdown results plus the byte operations and prints six PASS lines after confirmed Linux process-group or Windows Job cleanup.
+Start and end times are microseconds from the first call, measured around the generated Elixir API. Peak overlap counts calls in flight, including time waiting for replies. It can vary between runs. A full run checks 14 Markdown results plus the upstream calls and prints six PASS lines after confirmed Linux process-group or Windows Job cleanup.
 
 ## Follow a call
 
@@ -93,7 +105,7 @@ Use trusted local source and build outputs. The examples run the code you just b
 
 Run `elixir examples/run.exs independent /absolute/path/to/config.json` in the same build environment. This selects a separate Mix build with Managed, SubInd and OTP SSL. All six cases still call the same generated operations. A failed route or missing credential fails the run.
 
-For local custody, provision a private, persistent directory for exclusive controller records and a separate empty private namespace named with 32 lowercase hex digits. Use mode 0700 on Linux and an owner-only ACL on Windows. Supply absolute paths outside your checkout. For example
+On Linux keep the full namespace path plus `/<32-hex-session-id>/socket` below 108 bytes. For local custody, provision a private, persistent directory for exclusive controller records and a separate empty private namespace named with 32 lowercase hex digits. Use mode 0700 on Linux and an owner-only ACL on Windows. Supply absolute paths outside your checkout. For example
 
 ```json
 {"route":"local","namespace":"/private/0123456789abcdef0123456789abcdef","records":"/private/records"}

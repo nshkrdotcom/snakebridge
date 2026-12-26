@@ -23,7 +23,7 @@ From the SnakeBridge root on Linux or WSL, run
 
 On native Windows, run `elixir.bat examples/run.exs` in the [signed development session](examples/README.md#prerequisites).
 
-The Elixir runner prepares locked dependencies, generates both clients and builds the guests. [Python Markdown and Rust pulldown-cmark](examples/README.md) each render one document, then three independently started clients render two documents each. The runner also checks JSON, gzip and BMP thumbnails in both languages and verifies guest cleanup. Run `elixir examples/run.exs python basic` to start with one library.
+The Elixir runner prepares locked dependencies, generates both clients and builds the guests. [Python Markdown and Rust pulldown-cmark](examples/README.md) each render one document, then three independently started clients render two documents each. The runner also checks generated calls for JSON, gzip and image metadata in both languages and verifies guest cleanup. Run `elixir examples/run.exs python basic` to start with one library.
 
 ## How a call works
 

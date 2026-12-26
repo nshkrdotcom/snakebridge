@@ -73,7 +73,7 @@ checks generated runtime calls.
 
 See the [generated consumer](../../guides/contract_development.md) for the linked unary compiler and live qualification commands.
 
-## Reviewed unary evidence
+## Explicit unary contracts
 
 `SnakeBridge.Observer.Linked.python/3` runs selected imports through the bounded
 observer. It records each callable route, declared input/output, source digest
@@ -83,13 +83,19 @@ fails. An unavailable signature requires explicit
 review assertion, not fabricated introspection. The compiler checks the evidence
 against the exact selected row; no symbol receives an implicit exemption.
 
-A reviewed Python symbol can also be a class or static method such as
-`Archive.compress`. Observation checks the actual bound signature. Both
-observer and guest reject instance methods on this route.
-
 The linked Rust projection supports its declared owned unary types and
 the fallible outputs `Result<i64,String>` and `Result<Vec<u8>,String>`. It preserves the actual `Err` text as a completed foreign
 error. Other Result shapes, pointers, nested types and borrowed ABIs remain
 unsupported. Resource policies are copy, retain or borrow; one export cannot
 combine handle input and handle output. Qualified Rust paths own source
 evidence, and public leaf export collisions fail.
+
+## Linked discovery
+
+Use the [linked manifest](../../examples/libraries.json) with [the CLI or build API](../../examples/README.md#discover-and-review-bindings). Observer.Linked acquires inputs. LinkedFrontend classifies every candidate and builds OperationIR. Surface reviews the selection, checks a supplied plan ID and checks the emitter’s exported functions, interfaces and binding IDs. Static emits linked wrappers and guest tables. No dependency discovery runs during a call.
+
+Python observes public module members in the selected interpreter. The linked profile requires a synchronous module function with one positional input and no other required arguments. Primitive annotations provide types. A colocated stub can narrow an untyped live signature using ordered per-module alternatives. A type policy can cover an unannotated function. Neither can add a callable. JSON conversion bounds structure to depth 32 and 9,999 nodes, with a 1 MiB string budget and the ordinary transport limits.
+
+Rust resolves direct dependency names and source evidence through locked Cargo metadata. Each configured public namespace is paired with a source file relative to its package. The observer records public top-level functions and inherent methods before selection. It does not expand macros, traverse the whole module graph or prove re-exports. Explicit conversion policies specialize deserialization to the crate’s Value, drain compatible readers, or convert image formats to MIME strings. A selected signature still has to compile against the actual crate. Unsupported signatures remain in the review.
+
+The linked manifest exposes all supported candidates with `--full`, subject to exclusions. Review the set before use. Prefer a pinned selection for deployment. In preferred mode use `preferred` routes for a subset. The example’s Python Markdown rename and local Rust Markdown function preserve the separate rendering demonstration.

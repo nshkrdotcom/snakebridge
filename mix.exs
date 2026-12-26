@@ -17,7 +17,13 @@ defmodule SnakeBridge.Workspace.MixProject do
       ],
       blitz_workspace: [
         root: __DIR__,
-        projects: ["apps/*", "core/*", "tools/*"],
+        projects: [
+          "apps/snakebridge",
+          "core/snakebridge_compiler",
+          "core/snakebridge_runtime",
+          "tools/snakebridge_env",
+          "tools/snakebridge_observer"
+        ],
         tasks: [
           deps_get: [args: ["deps.get"], preflight?: false],
           test: [

@@ -12,7 +12,7 @@ defmodule SnakeBridge.Compiler.Environment do
     valid =
       keys?(value, ~w(schema observer python modules manifest_sha256 stubs)) and
         observer?(value["observer"]) and python?(value["python"]) and modules?(value["modules"]) and
-        digest?(value["manifest_sha256"]) and value["stubs"] == "not_observed"
+        digest?(value["manifest_sha256"]) and value["stubs"] in ["not_observed", "observed"]
 
     if valid, do: {:ok, value}, else: {:error, :invalid_environment}
   end
@@ -34,7 +34,7 @@ defmodule SnakeBridge.Compiler.Environment do
       Enum.all?(values, fn value ->
         keys?(value, ~w(identity origin content_sha256)) and
           match?([_], value["identity"]) and Observation.identity?(value["identity"]) and
-          value["origin"] in ["file", "built-in", "frozen", "unknown"] and
+          value["origin"] in ["file", "native", "built-in", "frozen", "unknown"] and
           digest?(value["content_sha256"])
       end) and Enum.uniq_by(values, & &1["identity"]) == values
   end

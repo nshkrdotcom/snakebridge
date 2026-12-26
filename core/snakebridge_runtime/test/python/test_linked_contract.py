@@ -38,7 +38,7 @@ def value_handle(h, key):
 
 class LinkedFailureTests(unittest.TestCase):
     def call(self, h, function, output="i64"):
-        return h.invoke((({"output": output}, function), 1, h.scope), 1000)
+        return h.invoke((({"input": "i64", "output": output}, function), 1, h.scope), 1000)
 
     def test_foreign_message_type_and_followup_are_preserved(self):
         h = handler()
@@ -65,7 +65,7 @@ class LinkedFailureTests(unittest.TestCase):
             self.assertTrue(result["message"])
             self.assertIsNone(staged)
 
-    def test_conversion_failures_are_terminal_and_never_stage_resources(self):
+    def test_only_declared_copy_limits_are_recoverable_and_never_stage_resources(self):
         for output, bad in [("i64", "bad"), ("float", float("inf")),
                             ("float", float("nan")), ("string", "\ud800"),
                             ("bytes", b"x" * 1_048_577), ("list", [1] * 10_000),
@@ -75,7 +75,7 @@ class LinkedFailureTests(unittest.TestCase):
                 h = handler()
                 value, error, staged = self.call(h, lambda _, bad=bad: bad, output)
                 self.assertEqual(value, {"type": "null"})
-                self.assertEqual(error["code"], "invalid_foreign_result")
+                self.assertEqual(error["code"], "foreign_error" if output in ("bytes", "list") else "invalid_foreign_result")
                 self.assertIsNone(staged)
                 self.assertEqual(h.objects, {})
 

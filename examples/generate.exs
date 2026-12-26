@@ -15,7 +15,8 @@ for language <- System.argv() do
 
   spec = Observer.library(entry, tool, __DIR__)
   inventory = spec.observation["modules"]
-  {:ok, plan} = Surface.plan([spec], :full)
+  mode = if Map.has_key?(spec, :preferred), do: :preferred, else: :full
+  {:ok, plan} = Surface.plan([spec], mode)
   review = Surface.review(plan)
 
   Observer.publish(

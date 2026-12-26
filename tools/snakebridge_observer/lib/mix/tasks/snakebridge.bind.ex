@@ -60,12 +60,7 @@ defmodule Mix.Tasks.Snakebridge.Bind do
         "rust" -> "snakebridge-rust-observer"
       end
 
-    spec = SnakeBridge.Observer.Linked.library(entry, executable(entry, tool, root), root)
-
-    Enum.reduce([:preferred, :exclude, :public_api], spec, fn key, acc ->
-      field = Atom.to_string(key)
-      if Map.has_key?(entry, field), do: Map.put(acc, key, entry[field]), else: acc
-    end)
+    SnakeBridge.Observer.Linked.library(entry, executable(entry, tool, root), root)
   end
 
   defp library(%{"language" => language, "module" => module} = entry, root, mode) do

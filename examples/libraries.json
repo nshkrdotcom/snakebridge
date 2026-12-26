@@ -5,9 +5,9 @@
     "profile": "linked",
     "runtime_observation": true,
     "modules": ["markdown", "orjson", "gzip", "PIL.Image"],
-    "rename": {"markdown.markdown": "render"},
+    "rename": {"markdown.markdown": "render", "PIL.Image.open": "dimensions", "gzip.open": "decompress"},
     "alternatives": {"orjson": [["bytes", "bytes"], ["Any", "json"]]},
-    "types": {"gzip.compress": ["bytes", "bytes"]}
+    "conversions": {"gzip": "compression", "PIL.Image": "image"}
   },
   {
     "language": "rust",
@@ -15,6 +15,6 @@
     "profile": "linked",
     "manifest": "rust/Cargo.toml",
     "modules": ["example_api", "serde_json", "flate2::read", "image"],
-    "conversions": {"serde_json": "deserialize_json", "flate2::read": "reader", "image": "mime_type"}
+    "conversions": {"serde_json": "deserialize_json", "flate2::read": "reader", "image": "image"}
   }
 ]

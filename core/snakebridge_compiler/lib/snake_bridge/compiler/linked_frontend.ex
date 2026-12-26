@@ -17,13 +17,30 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         if(language == :rust,
           do:
             Enum.map(modules, fn m ->
-              Map.merge(m["resolution"], Map.take(m, ~w(namespace sources unprojected_imports)))
+              exports =
+                for source <- m["unprojected_imports"] || [] do
+                  name = List.last(String.split(source, "::"))
+
+                  public =
+                    if Regex.match?(~r/^[A-Za-z_][A-Za-z0-9_]*$/, name),
+                      do: m["namespace"] <> "::" <> name
+
+                  %{
+                    public_path: public,
+                    source: source,
+                    kind: "unknown",
+                    reason: "unresolved_public_import"
+                  }
+                end
+
+              Map.merge(m["resolution"], Map.take(m, ~w(namespace sources)))
+              |> Map.put("unresolved", exports)
             end),
-          else: "runtime_observation"
+          else: Enum.map(modules, &Map.take(&1, ~w(root environment)))
         ),
       "coverage" =>
         if(language == :python,
-          do: "module_preferred",
+          do: "module_linked",
           else: "public_namespace_and_named_crate_imports"
         )
     }
@@ -38,14 +55,34 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   @impl true
   def inventory(%{"language" => language, "modules" => modules, "policy" => policy}, _) do
-    rows = Enum.flat_map(modules, &candidates(language, &1, policy))
+    rows =
+      modules
+      |> Enum.flat_map(&candidates(language, &1, policy))
+      |> Enum.group_by(& &1.route)
+      |> Enum.map(fn
+        {_, [row]} ->
+          row
+
+        {_, [row | _] = variants} ->
+          %{
+            row
+            | projection: nil,
+              reason: "ambiguous_declarations",
+              provenance: Enum.map(variants, & &1.provenance)
+          }
+      end)
+
     routes = MapSet.new(rows, & &1.route)
     overrides = Map.keys(Map.get(policy, :types, %{})) ++ Map.keys(Map.get(policy, :rename, %{}))
 
     scopes =
       if language == :rust,
         do: Map.keys(policy),
-        else: Map.keys(Map.get(policy, :alternatives, %{}))
+        else:
+          Enum.uniq(
+            Map.keys(Map.get(policy, :alternatives, %{})) ++
+              Map.keys(Map.get(policy, :conversions, %{}))
+          )
 
     names = Enum.map(modules, &(&1["namespace"] || &1["root"]))
 
@@ -58,6 +95,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   def emit(module, rows, id), do: Static.emit_plan(module, rows, id)
 
   @python %{
+    "text" => "string",
+    "integer" => "i64",
+    "boolean" => "boolean",
     "str" => "string",
     "bytes" => "bytes",
     "int" => "i64",
@@ -79,7 +119,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     for item <- symbols do
       route = item["identity"]
-      name = Map.get(Map.get(policy, :rename, %{}), route, List.last(route))
+      name = Map.get(Map.get(policy, :rename, %{}), route, Macro.underscore(List.last(route)))
 
       shape =
         case item do
@@ -90,12 +130,15 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             "signatures" => [sig]
           } ->
             if Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/, lib) and
-                 Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, symbol) do
-              types =
-                get_in(policy, [:types, route]) ||
-                  stub_types(stubs[route], sig, get_in(policy, [:alternatives, lib]))
+                 Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*\z/, symbol) do
+              stub = stub_types(stubs[route], sig, get_in(policy, [:alternatives, lib]) || [])
 
-              python_shape(sig, types)
+              python_shape(
+                sig,
+                get_in(policy, [:types, route]),
+                stub,
+                get_in(policy, [:conversions, lib])
+              )
             else
               "unsupported_identifier"
             end
@@ -104,7 +147,23 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             "requires_sync_module_function"
         end
 
-      row(:python, lib, List.last(route), route, name, digest, item, shape)
+      origin = List.first(item["origin"] || [lib])
+
+      sources =
+        for %{"identity" => [id]} = m <- env["modules"],
+            id != lib,
+            id == origin or m["origin"] == "native",
+            into: %{},
+            do: {id, m["content_sha256"]}
+
+      if is_tuple(shape) and
+           (digest == "unknown" or "unknown" in Map.values(sources) or
+              (origin != lib and not Map.has_key?(sources, origin))),
+         do: raise(ArgumentError, "unverified source for #{lib}.#{List.last(route)}")
+
+      row(:python, lib, List.last(route), route, name, digest, item, shape, %{
+        "sources" => sources
+      })
     end
   end
 
@@ -158,7 +217,10 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     if compatible do
       choose = fn choices ->
-        Enum.find_value(preferences, fn {name, type} -> if name in choices, do: type end)
+        case choices do
+          [single] when is_map_key(@python, single) -> @python[single]
+          _ -> Enum.find_value(preferences, fn {name, type} -> if name in choices, do: type end)
+        end
       end
 
       {choose.(first["alternatives"]), choose.(out)}
@@ -167,35 +229,88 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp stub_types(_, _, _), do: nil
 
-  defp python_shape(%{"parameters" => [first | rest], "returns" => out}, hint) do
+  defp python_shape(%{"parameters" => [first | rest], "returns" => out}, hint, stub, conversion) do
     optional =
       Enum.all?(
         rest,
-        &(&1["kind"] in ["var_keyword", "var_positional"] or &1["default"]["status"] == "literal")
+        &(&1["kind"] in ["var_keyword", "var_positional"] or
+            &1["default"]["status"] in ["literal", "present_unknown"])
       )
 
-    inferred = {python_type(first["type"]), python_type(out)}
-    {input, output} = hint || inferred
+    {a, b} = hint || {nil, nil}
+    {x, y} = stub || {nil, nil}
+    input = resolve(first["type"], x, a)
+    output = resolve(out, y, b)
 
     cond do
       first["kind"] not in ["positional_only", "positional_or_keyword"] or not optional ->
         "requires_one_positional_argument"
 
+      :conflict in [input, output] ->
+        "conflicting_type_policy"
+
+      conversion == "compression" or (conversion == "image" and input == :unsupported) ->
+        specialize(conversion, [first | rest], out)
+
+      input == "bytes" and (output == "bytes" or (first["type"] == "unknown" and x == nil)) ->
+        "requires_reviewed_byte_conversion"
+
       input not in ~w(string bytes boolean float i64 json) or
           output not in ~w(string bytes boolean float i64 json) ->
         "unsupported_or_missing_type"
-
-      hint && (first["type"] != "unknown" or out != "unknown") ->
-        "conflicting_type_policy"
 
       true ->
         {input, output, :direct}
     end
   end
 
-  defp python_shape(_, _), do: "requires_one_positional_argument"
-  defp python_type(%{"kind" => "python", "identity" => [type]}), do: @python[type]
-  defp python_type(_), do: nil
+  defp python_shape(_, _, _, _), do: "requires_one_positional_argument"
+
+  # A policy selects a family of call shapes, never a symbol.
+  defp specialize(
+         "compression",
+         [
+           %{"name" => "data", "type" => "unknown"},
+           %{"name" => "compresslevel", "kind" => "positional_or_keyword"},
+           %{"name" => "mtime", "kind" => "keyword_only"}
+         ],
+         "unknown"
+       ),
+       do: {"compression", "bytes", :compression}
+
+  defp specialize(
+         "compression",
+         [%{"name" => "filename"}, %{"name" => "mode", "default" => %{"value" => "rb"}} | _],
+         "unknown"
+       ),
+       do: {"reader", "bytes", :reader}
+
+  defp specialize(
+         "image",
+         [
+           %{"type" => %{"identity" => ["StrOrBytesPath | IO[bytes]"]}},
+           %{"name" => "mode"},
+           %{"name" => "formats", "kind" => "positional_or_keyword"}
+         ],
+         %{"identity" => ["ImageFile.ImageFile"]}
+       ),
+       do: {"bmp", "list", :dimensions}
+
+  defp specialize(_, _, _), do: "unsupported_conversion_signature"
+
+  defp resolve(live, stub, hint) do
+    case [python_type(live), stub, hint] |> Enum.reject(&is_nil/1) |> Enum.uniq() do
+      [type] -> type
+      [] -> nil
+      _ -> :conflict
+    end
+  end
+
+  defp python_type(%{"kind" => "python", "identity" => [type]}),
+    do: Map.get(@python, type, :unsupported)
+
+  defp python_type("unknown"), do: nil
+  defp python_type(type), do: Map.get(@python, type, :unsupported)
 
   defp rust_shape(
          %{"owner" => nil, "args" => [input], "result" => "Result<T>", "generic" => true},
@@ -212,7 +327,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
            "result" => "ImageResult<ImageFormat>",
            "generic" => false
          },
-         :mime_type
+         :image
        ),
        do: {"bytes", "string", :mime_type}
 
@@ -227,6 +342,17 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       else: "unsupported_reader"
   end
 
+  defp rust_shape(
+         %{
+           "owner" => "ImageReader<R>",
+           "args" => ["self"],
+           "result" => "ImageResult<(u32,u32)>",
+           "generic" => false
+         },
+         :image
+       ),
+       do: {"bmp", "list", :dimensions}
+
   defp rust_shape(%{"owner" => nil, "args" => [arg], "result" => out, "generic" => false}, _) do
     case Static.owned_types(arg, out) do
       nil -> "unsupported_owned_types"
@@ -236,11 +362,12 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp rust_shape(_, _), do: "unsupported_native_signature"
 
-  defp row(lang, lib, symbol, route, name, digest, item, shape) do
+  defp row(lang, lib, symbol, route, name, digest, item, shape, evidence \\ %{}) do
     shape =
-      if Compiler.name?(name) and byte_size(lib) <= 256 and byte_size(symbol) <= 256,
-        do: shape,
-        else: "unsupported_identifier"
+      if is_binary(shape) or
+           (Compiler.name?(name) and byte_size(lib) <= 256 and byte_size(symbol) <= 256),
+         do: shape,
+         else: "unsupported_identifier"
 
     base = %{
       route: route,
@@ -284,7 +411,15 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
         Map.merge(base, %{
           reason: nil,
-          projection: %{ir: ir, source: digest, name: name, arity: 2, fixed: ["arg"]}
+          projection: %{
+            doc: base.doc,
+            evidence: evidence,
+            ir: ir,
+            source: digest,
+            name: name,
+            arity: 2,
+            fixed: ["arg"]
+          }
         })
 
       reason ->

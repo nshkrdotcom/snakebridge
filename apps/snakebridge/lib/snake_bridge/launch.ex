@@ -4,7 +4,6 @@ defmodule SnakeBridge.Launch do
   @metadata_limit 1_048_576
   @source_limit 16_777_216
   @packages ~w(snakebridge_guest snakepit_guest)
-  @types ~w(i64 boolean float bytes string list handle json)
   @profile_keys [:binding, :digest, :exports, :language, :manifest, :manifest_sha256]
 
   @doc "Select a prepared local deployment. Runtime never installs or discovers packages."
@@ -363,21 +362,22 @@ defmodule SnakeBridge.Launch do
   defp export_table(_, _), do: error(:invalid_exports)
 
   defp export?(row, language) when is_map(row) do
-    Enum.sort(Map.keys(row)) ==
-      ~w(binding_id input language library name output ref source_sha256 symbol) and
+    sources = Map.get(row, "sources", %{})
+
+    (language == "python" or not Map.has_key?(row, "sources")) and is_map(sources) and
+      Enum.all?(sources, fn {k, v} ->
+        identifier?(k, 256) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_.]*\z/, k) and sha?(v)
+      end) and
+      Enum.sort(Map.keys(Map.delete(row, "sources"))) ==
+        ~w(binding_id input language library name output ref source_sha256 symbol) and
       row["language"] == language and export_name?(row["name"]) and
       library?(language, row["library"]) and callable?(language, row["symbol"]) and
-      export_types?(row) and
+      SnakeBridge.Linked.supported?(row) and
       sha?(row["source_sha256"]) and sha?(row["binding_id"]) and
       export_ref?(row)
   end
 
   defp export?(_, _), do: false
-
-  defp export_types?(row) do
-    row["input"] in @types and row["output"] in @types and
-      not (row["input"] == "handle" and row["output"] == "handle")
-  end
 
   defp export_ref?(row) do
     is_map(row["ref"]) and Enum.sort(Map.keys(row["ref"])) == ~w(interface_id operation_id) and
@@ -387,7 +387,8 @@ defmodule SnakeBridge.Launch do
   defp export_name?(name),
     do: identifier?(name, 120) and Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, name)
 
-  defp callable?("python", name), do: symbol?(name)
+  defp callable?("python", name),
+    do: identifier?(name, 256) and Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*\z/, name)
 
   defp callable?("rust", name),
     do:

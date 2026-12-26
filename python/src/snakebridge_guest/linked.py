@@ -1,5 +1,6 @@
 """Reviewed single-argument Python exports for the linked serial profile."""
 
+import io
 import hashlib
 import importlib
 import json
@@ -14,7 +15,7 @@ MAX_NODES = 10_000
 _HANDLE_LIMIT = 32
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _MODULE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\Z", re.ASCII)
-_SYMBOL = re.compile(r"[a-z][a-z0-9_]*\Z", re.ASCII)
+_SYMBOL = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z", re.ASCII)
 _TYPES = {"i64", "float", "boolean", "bytes", "string", "list", "handle", "json"}
 
 
@@ -61,15 +62,22 @@ def file_digest(path):
 
 def export_row(row):
     fields = {"name", "source_sha256", "library", "symbol", "input", "output", "language", "binding_id", "ref"}
-    if type(row) is not dict or set(row) != fields:
+    if type(row) is not dict or set(row) - {"sources"} != fields:
         raise ValueError("invalid export")
     if (row["language"] != "python" or not text(row["name"], 256)
             or type(row["library"]) is not str or len(row["library"]) > 256 or not _MODULE.fullmatch(row["library"])
             or type(row["symbol"]) is not str or len(row["symbol"]) > 256 or not _SYMBOL.fullmatch(row["symbol"])
             or type(row["input"]) is not str or type(row["output"]) is not str
-            or row["input"] not in _TYPES or row["output"] not in _TYPES
+            or not ((row["input"] in _TYPES and row["output"] in _TYPES)
+                    or (row["input"], row["output"]) in {
+                        ("reader", "bytes"), ("compression", "bytes"), ("bmp", "list")})
             or row["input"] == row["output"] == "handle"):
         raise ValueError("invalid export ownership policy")
+    sources = row.get("sources", {})
+    if type(sources) is not dict or not all(
+            re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", k, re.ASCII) and type(v) is str and _DIGEST.fullmatch(v)
+            for k, v in sources.items()):
+        raise ValueError("invalid source evidence")
     ref = row["ref"]
     if (any(type(row[k]) is not str or not _DIGEST.fullmatch(row[k]) for k in ("source_sha256", "binding_id"))
             or type(ref) is not dict or set(ref) != {"operation_id", "interface_id"}
@@ -89,8 +97,10 @@ def unique_pairs(pairs):
 
 def check(kind, value):
     if kind == "list":
-        if type(value) is not list or len(value) >= MAX_NODES:
-            raise ValueError("list limit")
+        if type(value) is not list:
+            raise ValueError("expected list")
+        if len(value) >= MAX_NODES:
+            raise ConversionLimit("list limit")
         for item in value:
             check("i64", item)
         if sum(len(str(item)) for item in value) > MAX_BYTES:
@@ -243,13 +253,17 @@ class Handler:
         rows = [export_row(row) for row in rows]
         if any(a["name"] >= b["name"] for a, b in zip(rows, rows[1:])):
             raise ValueError("exports must be strictly ordered")
+        verified = {}
         for row in rows:
             module = importlib.import_module(row["library"])
-            source = getattr(module, "__file__", None) or (
-                sys._base_executable if sys.platform == "win32" else sys.executable
-            )
-            if file_digest(source) != row["source_sha256"]:
-                raise ValueError(f"changed library: {row['library']}")
+            for name, expected in {**row.get("sources", {}), row["library"]: row["source_sha256"]}.items():
+                if name not in verified:
+                    origin = sys.modules[name].__spec__.origin
+                    if origin in ("built-in", "frozen"):
+                        origin = sys._base_executable if sys.platform == "win32" else sys.executable
+                    verified[name] = file_digest(origin)
+                if verified[name] != expected:
+                    raise ValueError(f"changed library: {name}")
             func = getattr(module, row["symbol"])
             if not callable(func):
                 raise ValueError("export is not callable")
@@ -280,7 +294,14 @@ class Handler:
                 raise ValueError("handle required")
             arg = self.buffer(payload["value"])
         else:
-            arg = load(payload, row["input"])
+            kind = row["input"]
+            if kind == "compression" and payload["type"] == "map":
+                arg = unique_pairs((k, None if v == {"type": "null"} else load(v))
+                                   for k, v in payload["value"])
+                if "data" not in arg or arg.keys() - {"data", "compresslevel", "mtime"}:
+                    raise ValueError("unknown compression arguments")
+            else:
+                arg = load(payload, "bytes" if kind in ("compression", "reader", "bmp") else kind)
         if row["output"] == "handle" and (
             scope is None or self.scope != scope or len(self.objects) >= 32
         ):
@@ -316,7 +337,18 @@ class Handler:
             raise ValueError("unknown control")
         row, func = binding
         try:
-            result = func(arg)
+            if row["input"] == "reader":
+                with func(io.BytesIO(arg)) as reader:
+                    result = reader.read(262_145)
+                    if len(result) > 262_144:
+                        raise ConversionLimit("reader output limit")
+            elif row["input"] == "compression" and type(arg) is dict:
+                result = func(arg.pop("data"), **arg)
+            elif row["input"] == "bmp":
+                with func(io.BytesIO(arg), formats=["BMP"]) as image:
+                    result = list(image.size)
+            else:
+                result = func(arg)
         except Exception as error:
             return failure("foreign_error", error, foreign=True)
         try:

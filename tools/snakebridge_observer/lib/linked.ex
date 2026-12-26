@@ -3,23 +3,33 @@ defmodule SnakeBridge.Observer.Linked do
   alias SnakeBridge.Compiler.LinkedFrontend
 
   @doc "Build the linked Surface input from a trusted library manifest and a prepared tool."
-  def library(
-        %{
-          "language" => "python",
-          "runtime_observation" => true,
-          "module" => module,
-          "modules" => modules
-        } = entry,
-        exe,
-        _root
-      )
-      when is_list(modules) and length(modules) in 1..128 do
+  def library(entry, exe, root) do
+    spec = acquire(entry, exe, root)
+
+    Enum.reduce([:preferred, :exclude, :public_api], spec, fn key, acc ->
+      field = Atom.to_string(key)
+      if Map.has_key?(entry, field), do: Map.put(acc, key, entry[field]), else: acc
+    end)
+  end
+
+  defp acquire(
+         %{
+           "language" => "python",
+           "runtime_observation" => true,
+           "module" => module,
+           "modules" => modules
+         } = entry,
+         exe,
+         _root
+       )
+       when is_list(modules) and length(modules) in 1..128 do
     route = fn name ->
       [leaf | parts] = name |> String.split(".") |> Enum.reverse()
       [Enum.reverse(parts) |> Enum.join("."), leaf]
     end
 
     policy = %{
+      conversions: Map.get(entry, "conversions", %{}),
       rename: Map.new(entry["rename"] || %{}, fn {k, v} -> {route.(k), v} end),
       types: Map.new(entry["types"] || %{}, fn {k, [a, b]} -> {route.(k), {a, b}} end),
       alternatives:
@@ -28,20 +38,38 @@ defmodule SnakeBridge.Observer.Linked do
         end)
     }
 
-    LinkedFrontend.library(:python, module, python_inventory(exe, modules), policy)
+    unless Enum.all?(policy.conversions, fn {_, v} -> v in ["compression", "image"] end),
+      do: raise(ArgumentError, "unsupported Python conversion")
+
+    inventory = python_inventory(exe, modules)
+
+    for observed <- inventory,
+        expected = entry["python_version"],
+        expected != observed["environment"]["python"]["version"] do
+      observation_error(
+        :version,
+        observed["root"],
+        exe,
+        {expected, observed["environment"]["python"]["version"]}
+      )
+    end
+
+    LinkedFrontend.library(:python, module, inventory, policy)
   end
 
-  def library(
-        %{"language" => "rust", "module" => module, "modules" => modules, "manifest" => manifest} =
-          entry,
-        exe,
-        root
-      )
-      when is_list(modules) and length(modules) in 1..128 do
+  defp acquire(
+         %{"language" => "rust", "module" => module, "modules" => modules, "manifest" => manifest} =
+           entry,
+         exe,
+         root
+       )
+       when is_list(modules) and length(modules) in 1..128 do
+    if Map.has_key?(entry, "rename"), do: raise(ArgumentError, "use public_api for Rust names")
+
     adapters = %{
       "deserialize_json" => :deserialize_json,
       "reader" => :reader,
-      "mime_type" => :mime_type
+      "image" => :image
     }
 
     policy =
@@ -55,7 +83,7 @@ defmodule SnakeBridge.Observer.Linked do
     )
   end
 
-  def library(_, _, _),
+  defp acquire(_, _, _),
     do: raise(ArgumentError, "invalid linked library or missing runtime observation approval")
 
   def python_inventory(exe, modules) do
@@ -70,25 +98,47 @@ defmodule SnakeBridge.Observer.Linked do
           "linked"
         ])
 
-      {data, 0} = System.cmd(exe, args)
-      %{"root" => ^module} = JSON.decode!(data)
+      case command(exe, args, module) do
+        {data, 0} when byte_size(data) <= 16_777_216 ->
+          case JSON.decode(data) do
+            {:ok, %{"root" => ^module, "failures" => []} = inventory} -> inventory
+            {:ok, %{"failures" => errors}} -> observation_error(:inspect, module, exe, errors)
+            _ -> observation_error(:decode, module, exe, :invalid_inventory)
+          end
+
+        {_, status} ->
+          observation_error(:observe, module, exe, {:exit_or_limit, status})
+      end
     end
+  end
+
+  defp command(exe, args, module) do
+    System.cmd(exe, args)
+  rescue
+    error in ErlangError -> observation_error(:start, module, exe, error.original)
+  end
+
+  defp observation_error(stage, module, exe, reason) do
+    raise ArgumentError,
+          inspect(%{stage: stage, module: module, interpreter: exe, reason: reason})
   end
 
   @doc "Resolve public namespaces and their crate-local re-exports from locked Cargo library targets."
   def rust_inventory(observer, manifest, modules) do
+    {rustc, 0} = System.cmd("rustc", ["-vV"])
+    [_, host] = Regex.run(~r/^host: (\S+)/m, rustc)
+
     {data, 0} =
       System.cmd("cargo", [
         "metadata",
+        "--filter-platform",
+        host,
         "--format-version",
         "1",
         "--locked",
         "--manifest-path",
         manifest
       ])
-
-    {rustc, 0} = System.cmd("rustc", ["-vV"])
-    [_, host] = Regex.run(~r/^host: (\S+)/m, rustc)
 
     %{"packages" => packages, "resolve" => %{"root" => root, "nodes" => nodes}} =
       metadata =
@@ -104,7 +154,11 @@ defmodule SnakeBridge.Observer.Linked do
       id =
         if crate == project["name"],
           do: root,
-          else: Enum.find(node["deps"], &(&1["name"] == crate)) |> Map.fetch!("pkg")
+          else:
+            (case Enum.filter(node["deps"], &(&1["name"] == crate)) do
+               [%{"pkg" => pkg}] -> pkg
+               _ -> raise ArgumentError, "missing or ambiguous host dependency #{crate}"
+             end)
 
       {:ok, _, path, resolution} =
         SnakeBridge.Observer.Cargo.resolve(

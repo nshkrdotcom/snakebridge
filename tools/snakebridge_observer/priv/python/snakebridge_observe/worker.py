@@ -4,6 +4,7 @@ from pathlib import Path
 import contextlib
 import hashlib
 import importlib
+import importlib.machinery
 import inspect
 import json
 import math
@@ -25,7 +26,7 @@ _PARAMETERS = {
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 
 
-def _content_digest(path, budget):
+def _content_digest(path, budget, limit=16_777_216):
     """Hash a bounded regular file inside this already time-bounded child.
 
     Origin paths select bytes locally; only their digest leaves this process.
@@ -45,7 +46,7 @@ def _content_digest(path, budget):
         else:
             descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         before = os.fstat(descriptor)
-        if not stat.S_ISREG(before.st_mode) or before.st_size > min(16_777_216, budget[0]):
+        if not stat.S_ISREG(before.st_mode) or before.st_size > min(limit, budget[0]):
             return "unknown"
         digest = hashlib.sha256()
         remaining = before.st_size
@@ -71,16 +72,27 @@ def environment_evidence(module, observations, manifest_sha256=None):
         raise ValueError("invalid_manifest_digest")
     names = {module.__name__}
     names.update(item["origin"][0] for item in observations if item.get("origin"))
+    # Some bindings report their public package as __module__ even when
+    # the implementation lives in a private native extension (e.g. orjson).
+    package = module.__name__.split(".")[0] + "."
+    native = {name for name, item in tuple(sys.modules.items())
+              if name.startswith(package) and type(item) is types.ModuleType
+              and isinstance(vars(item).get("__loader__"), importlib.machinery.ExtensionFileLoader)}
+    names.update(native)
     budget = [67_108_864]
     modules = []
+    interpreter = None
     for name in sorted(names):
         observed = sys.modules.get(name)
         spec = vars(observed).get("__spec__") if type(observed) is types.ModuleType else None
         origin = getattr(spec, "origin", None)
         if type(origin) is str and origin in ("built-in", "frozen"):
-            kind, digest = origin, "unknown"
+            if interpreter is None:
+                program = sys._base_executable if os.name == "nt" else sys.executable
+                interpreter = _content_digest(os.path.realpath(program), budget, budget[0])
+            kind, digest = origin, interpreter
         elif type(origin) is str:
-            kind, digest = "file", _content_digest(origin, budget)
+            kind, digest = "native" if name in native else "file", _content_digest(origin, budget)
         else:
             kind, digest = "unknown", "unknown"
         modules.append({"identity": [name], "origin": kind, "content_sha256": digest})
@@ -249,6 +261,7 @@ def main():
         path = source.with_name(source.name.split(".")[0] + ".pyi")
         if path.is_file():
             extra["stub"] = inventory(options.module, path, stub=True)
+            environment["stubs"] = "observed"
     json.dump({**extra, "schema": "snakebridge.observation/2", "root": options.module,
                "coverage": "explicit" if options.symbol else "module_" + options.surface, "symbols": observations, "failures": failures,
                "environment": environment},

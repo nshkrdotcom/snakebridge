@@ -37,7 +37,9 @@ defmodule SnakeBridge.Compiler.PublicAPI do
     end
   end
 
-  defp shape(%{ir: %{language: :python}} = p, "args_kwargs"),
+  defp shape(%{ir: %{abi: "owned/1"}} = p, "positional"), do: {:ok, p}
+
+  defp shape(%{ir: %{language: :python}, symbol: _} = p, "args_kwargs"),
     do: {:ok, %{p | fixed: nil, arity: 3}}
 
   defp shape(%{ir: %{language: :python}, symbol: symbol} = p, "positional") do

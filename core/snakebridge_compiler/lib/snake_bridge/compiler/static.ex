@@ -136,7 +136,7 @@ defmodule SnakeBridge.Compiler.Static do
 
   defp emit(module, language, plan) do
     entries =
-      for %{name: name, ir: ir, source: digest} <- plan do
+      for %{name: name, ir: ir, source: digest} = projection <- plan do
         identity = OperationIR.identity(ir)
 
         %{
@@ -150,28 +150,37 @@ defmodule SnakeBridge.Compiler.Static do
           "binding_id" => identity.binding_id,
           "ref" => Compiler.reference(identity)
         }
+        |> Map.merge(Map.get(projection, :evidence, %{}))
       end
 
     exports = JSON.encode!(entries)
 
-    render = fn %{entry: e} ->
+    render = fn %{entry: e, doc: doc} ->
       mode = if e["output"] == "handle", do: :retain, else: :copy
 
       Compiler.wrapper(
         e["name"],
         "ctx, arg",
-        ", " <> Map.fetch!(@types, e["input"]),
+        ", " <> input_type(e["input"]),
         Map.fetch!(@types, e["output"]),
-        "Call #{e["library"]}.#{e["symbol"]}.",
+        String.trim("Call #{e["library"]}.#{e["symbol"]}.\n\n" <> doc),
         "SnakeBridge.Runtime.unary(ctx, #{inspect(e["ref"])}, arg, #{inspect(mode)})"
       )
     end
 
-    rows = Enum.map(entries, &%{name: &1["name"], arity: 2, entry: &1})
+    rows =
+      Enum.zip_with(entries, plan, fn entry, p ->
+        %{name: entry["name"], arity: 2, entry: entry, doc: Map.get(p, :doc, "")}
+      end)
+
     header = "def digest(), do: " <> inspect(hash(exports))
     artifact = Compiler.artifact(module, rows, header, render)
     {%{artifact | source: IO.iodata_to_binary(Code.format_string!(artifact.source))}, exports}
   end
+
+  defp input_type("compression"), do: "Snakepit.Core.Value.Bytes.t() | map()"
+  defp input_type(type) when type in ["reader", "bmp"], do: @types["bytes"]
+  defp input_type(type), do: Map.fetch!(@types, type)
 
   defp hash(data), do: Base.encode16(:crypto.hash(:sha256, data), case: :lower)
 
@@ -300,6 +309,17 @@ defmodule SnakeBridge.Compiler.Static do
     owned = if input == "string", do: "String", else: "Vec<u8>"
     [crate | _] = String.split(path, "::")
     "#{path}::<#{crate}::Value>(&<#{owned}>::read(v,b)?)#{@foreign}.to_string().write()"
+  end
+
+  defp call(path, %{"adapter" => :dimensions}, _) do
+    """
+    {
+      let data = Vec::<u8>::read(v,b)?;
+      let reader = image::ImageReader::with_format(std::io::Cursor::new(data),image::ImageFormat::Bmp);
+      let (width,height) = #{path}(reader)#{@foreign};
+      vec![i64::from(width),i64::from(height)].write()
+    }
+    """
   end
 
   defp call(path, %{"adapter" => :mime_type}, _) do

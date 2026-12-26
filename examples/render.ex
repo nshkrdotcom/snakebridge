@@ -119,13 +119,27 @@ defmodule Render do
     bytes = <<0, 255, 128, 42>>
     {:ok, %Bytes{data: compressed}} = api.compress(ctx, %Bytes{data: bytes})
     ^bytes = :zlib.gunzip(compressed)
+
+    {:ok, %Bytes{data: packed}} =
+      api.compress(ctx, %{"data" => %Bytes{data: bytes}, "compresslevel" => 1, "mtime" => nil})
+
+    ^bytes = :zlib.gunzip(packed)
+
+    for bad <- ["invalid", :zlib.gzip(:binary.copy("x", 262_145))] do
+      %{status: :completed, error: %{code: "foreign_error"}} =
+        api.decompress_outcome(ctx, %Bytes{data: bad})
+    end
+
+    limit = :binary.copy("x", 262_144)
+    {:ok, %Bytes{data: ^limit}} = api.decompress(ctx, %Bytes{data: :zlib.gzip(limit)})
+    dimensions(&api.dimensions/2, ctx)
     {:ok, 4} = api.getmodebands(ctx, "RGBA")
     {:ok, "RGB"} = api.getmodebase(ctx, "RGBA")
     {:ok, "L"} = api.getmodetype(ctx, "RGBA")
     {:ok, %Bytes{data: <<1, 2, 3, 4>>}} = api.o32be(ctx, 0x01020304)
     {:ok, %Bytes{data: <<4, 3, 2, 1>>} = little} = api.o32le(ctx, 0x01020304)
     {:ok, 0x01020304} = api.i32le(ctx, little)
-    IO.puts("  orjson values · gzip compression · Pillow mode metadata")
+    IO.puts("  orjson values · bounded gzip · Pillow dimensions")
   end
 
   defp media("rust", api, ctx) do
@@ -155,9 +169,19 @@ defmodule Render do
         api.gz_decoder_new(ctx, %Bytes{data: bad})
     end
 
+    dimensions(&api.image_reader_into_dimensions/2, ctx)
     {:ok, "image/bmp"} = api.guess_format(ctx, %Bytes{data: "BM"})
     {:error, %SnakeBridge.Error{kind: :foreign_error}} = api.guess_format(ctx, %Bytes{data: "?"})
-    IO.puts("  serde_json parsing · flate2 bounded readers · image format detection")
+    IO.puts("  serde_json parsing · flate2 bounded readers · image format and dimensions")
+  end
+
+  defp dimensions(read, ctx) do
+    bmp =
+      <<"BM", 62::little-32, 0::32, 54::little-32, 40::little-32, 2::little-32, 1::little-32,
+        1::little-16, 24::little-16, 0::32, 8::little-32, 0::128, 255, 0, 0, 0, 255, 0, 0, 0>>
+
+    {:error, _} = read.(ctx, %Bytes{data: binary_part(bmp, 0, 61)})
+    {:ok, [2, 1]} = read.(ctx, %Bytes{data: bmp})
   end
 
   defp both({deployment, _, channel} = profile, api, name) do

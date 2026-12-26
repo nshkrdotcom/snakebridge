@@ -147,7 +147,7 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
     let mut record = |owner: Option<&Type>,
                       sig: &syn::Signature,
                       attrs: &[syn::Attribute],
-                      conditional: bool| {
+                      owner_attrs: &[syn::Attribute]| {
         let tokens = |ty: &Type| ty.to_token_stream().to_string().replace(' ', "");
         let args: Vec<_> = sig
             .inputs
@@ -165,7 +165,13 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
             ReturnType::Default => "()".into(),
             ReturnType::Type(_, ty) => tokens(ty),
         };
-        let restricted = conditional
+        let conditions: Vec<_> = owner_attrs
+            .iter()
+            .chain(attrs)
+            .filter(|a| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr"))
+            .map(|a| a.meta.to_token_stream().to_string())
+            .collect();
+        let restricted = !conditions.is_empty()
             || sig.unsafety.is_some()
             || sig.asyncness.is_some()
             || sig.abi.is_some()
@@ -183,6 +189,7 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
             "signature": sig.to_token_stream().to_string(),
             "args": args,
             "result": result,
+            "conditions": conditions,
             "restricted": restricted,
             "generic": !sig.generics.params.is_empty()
         }));
@@ -190,17 +197,13 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
     for item in items {
         match item {
             Item::Fn(f) if matches!(f.vis, Visibility::Public(_)) => {
-                record(None, &f.sig, &f.attrs, false)
+                record(None, &f.sig, &f.attrs, &[])
             }
             Item::Impl(i) if i.trait_.is_none() => {
-                let conditional = i
-                    .attrs
-                    .iter()
-                    .any(|a| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr"));
                 for member in &i.items {
                     if let syn::ImplItem::Fn(f) = member {
                         if matches!(f.vis, Visibility::Public(_)) {
-                            record(Some(&i.self_ty), &f.sig, &f.attrs, conditional);
+                            record(Some(&i.self_ty), &f.sig, &f.attrs, &i.attrs);
                         }
                     }
                 }

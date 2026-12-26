@@ -4,49 +4,37 @@ use serde_json::{json, Map, Value};
 
 use syn::{FnArg, Item, ReturnType, Type, Visibility};
 
-fn scalar(ty: &Type) -> Result<String, String> {
-    if let Type::Path(path) = ty {
-        if path.qself.is_none() {
-            if path.path.segments.len() == 1 && path.path.leading_colon.is_none() {
-                let segment = &path.path.segments[0];
-                if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
-                    let types = args
-                        .args
-                        .iter()
-                        .map(|arg| match arg {
-                            syn::GenericArgument::Type(Type::Path(p)) if p.qself.is_none() => {
-                                p.path.get_ident().map(|i| i.to_string()).or_else(|| {
-                                    if segment.ident == "Result"
-                                        && p.path.segments.len() == 1
-                                        && p.path.segments[0].ident == "Vec"
-                                    {
-                                        scalar(&Type::Path(p.clone())).ok()
-                                    } else {
-                                        None
-                                    }
-                                })
-                            }
-                            _ => None,
-                        })
-                        .collect::<Option<Vec<_>>>()
-                        .ok_or("unsupported type")?;
-                    let signature = format!("{}<{}>", segment.ident, types.join(","));
-                    if matches!(
-                        signature.as_str(),
-                        "Vec<u8>" | "Vec<i64>" | "Result<i64,String>" | "Result<Vec<u8>,String>"
-                    ) {
-                        return Ok(signature);
-                    }
-                }
-            }
-            for name in ["String", "bool", "i64", "f64"] {
-                if path.path.is_ident(name) {
-                    return Ok(name.into());
-                }
-            }
-        }
+// Only walk the two supported container levels (Result around Vec).
+fn shape(ty: &Type, depth: usize) -> Option<String> {
+    let Type::Path(path) = ty else { return None };
+    if path.qself.is_some() || path.path.leading_colon.is_some() || path.path.segments.len() != 1 {
+        return None;
     }
-    Err("unsupported owned Rust type".into())
+    let segment = path.path.segments.first()?;
+    match &segment.arguments {
+        syn::PathArguments::None => Some(segment.ident.to_string()),
+        syn::PathArguments::AngleBracketed(args) if depth > 0 && args.args.len() <= 2 => {
+            let items = args
+                .args
+                .iter()
+                .map(|item| match item {
+                    syn::GenericArgument::Type(t) => shape(t, depth - 1),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(format!("{}<{}>", segment.ident, items.join(",")))
+        }
+        _ => None,
+    }
+}
+
+fn owned(ty: &Type, output: bool) -> Result<String, String> {
+    let signature = shape(ty, 2).ok_or("unsupported type")?;
+    match signature.as_str() {
+        "String" | "bool" | "i64" | "f64" | "Vec<u8>" | "Vec<i64>" => Ok(signature),
+        "Result<i64,String>" | "Result<Vec<u8>,String>" if output => Ok(signature),
+        _ => Err("unsupported owned Rust type".into()),
+    }
 }
 
 fn describe(f: &syn::ItemFn) -> Result<Value, String> {
@@ -65,7 +53,7 @@ fn describe(f: &syn::ItemFn) -> Result<Value, String> {
         let FnArg::Typed(arg) = input else {
             return Err("receiver".into());
         };
-        inputs.push(scalar(&arg.ty)?);
+        inputs.push(owned(&arg.ty, false)?);
     }
     let ReturnType::Type(_, out) = &sig.output else {
         return Err("missing result".into());
@@ -98,7 +86,7 @@ fn describe(f: &syn::ItemFn) -> Result<Value, String> {
         }
     }
     Ok(
-        json!({"args": inputs, "result": scalar(out)?, "hidden": hidden, "deprecated": deprecated, "doc": docs.join("\n")}),
+        json!({"args": inputs, "result": owned(out, true)?, "hidden": hidden, "deprecated": deprecated, "doc": docs.join("\n")}),
     )
 }
 
@@ -158,13 +146,15 @@ mod tests {
 
     #[test]
     fn supported_fallible_result_remains_explicit() {
-        let source = "pub fn check(v: i64) -> Result<i64, String> { Ok(v) }";
-        let recorded = inventory("fixture", source, BTreeSet::from(["check".into()])).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&recorded).unwrap();
-        assert_eq!(
-            value["functions"]["fixture::check"]["result"],
-            "Result<i64,String>"
-        );
+        for ty in ["i64", "Vec<u8>"] {
+            let source = format!("pub fn check(v: {ty}) -> Result<{ty}, String> {{ Ok(v) }}");
+            let recorded = inventory("fixture", &source, BTreeSet::from(["check".into()])).unwrap();
+            let value: serde_json::Value = serde_json::from_str(&recorded).unwrap();
+            assert_eq!(
+                value["functions"]["fixture::check"]["result"],
+                format!("Result<{ty},String>")
+            );
+        }
     }
 
     #[test]

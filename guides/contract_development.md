@@ -52,7 +52,9 @@ mix.bat run --no-start prepare.exs
 mix.bat test --seed 41 --warnings-as-errors
 $env:MIX_ENV = "prod"
 mix.bat compile --warnings-as-errors
-$paths = @(Get-ChildItem "_build/prod/lib/*/ebin" -Directory | Where-Object { $_.Parent.Name -ne "boundary" } | ForEach-Object { "-pa"; $_.FullName })
+# Match run-prod.sh. Stale build directories may contain duplicate modules.
+$apps = 'snakebridge_contracts','snakebridge','snakebridge_runtime','snakepit','snakepit_core','snakepit_pool','snakepit_sub','sub','sub_core','telemetry'
+$paths = foreach ($app in $apps) { '-pa'; (Get-Item ('_build/prod/lib/' + $app + '/ebin')).FullName }
 elixir.bat @paths live.exs
 elixir.bat @paths measure.exs
 ```

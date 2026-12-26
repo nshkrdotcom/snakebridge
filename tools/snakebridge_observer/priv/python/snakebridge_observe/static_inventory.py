@@ -3,7 +3,15 @@ import ast
 import hashlib
 
 
-def inventory(module, path):
+def annotation(node):
+    if isinstance(node, ast.Name):
+        return [node.id]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return annotation(node.left) + annotation(node.right)
+    return []
+
+
+def inventory(module, path, *, stub=False):
     with open(path, "rb") as source:
         raw = source.read(4_194_305)
     if len(raw) > 4_194_304:
@@ -26,6 +34,9 @@ def inventory(module, path):
             parameters.append({"name": arg.arg, "kind": kind,
                                "default": {"status": "present_unknown" if optional else "missing"}})
 
+            if stub:
+                parameters[-1]["alternatives"] = annotation(arg.annotation)
+
         positional = args.posonlyargs + args.args
         for i, arg in enumerate(positional):
             add(arg, "positional_only" if i < len(args.posonlyargs) else "positional_or_keyword",
@@ -40,5 +51,7 @@ def inventory(module, path):
                         "kind": "call", "provenance": evidence,
                         "signatures": [{"parameters": parameters, "provenance": evidence}],
                         "doc": ast.get_docstring(item) or ""})
+        if stub:
+            symbols[-1]["signatures"][0]["alternatives"] = annotation(item.returns)
     return {"schema": "snakebridge.observation/2", "root": module, "symbols": symbols,
             "failures": failures, "coverage": "source_module_public_functions"}

@@ -53,6 +53,21 @@ defmodule Mix.Tasks.Snakebridge.Bind do
     Enum.map(libraries, &library(&1, Path.dirname(manifest), mode))
   end
 
+  defp library(%{"profile" => "linked", "language" => language} = entry, root, _) do
+    tool =
+      case language do
+        "python" -> "python3"
+        "rust" -> "snakebridge-rust-observer"
+      end
+
+    spec = SnakeBridge.Observer.Linked.library(entry, executable(entry, tool, root), root)
+
+    Enum.reduce([:preferred, :exclude, :public_api], spec, fn key, acc ->
+      field = Atom.to_string(key)
+      if Map.has_key?(entry, field), do: Map.put(acc, key, entry[field]), else: acc
+    end)
+  end
+
   defp library(%{"language" => language, "module" => module} = entry, root, mode) do
     lang =
       case language do

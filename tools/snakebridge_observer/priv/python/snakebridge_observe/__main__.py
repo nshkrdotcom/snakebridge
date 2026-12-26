@@ -142,7 +142,7 @@ def main():
     parser.add_argument("--accept-unavailable", action="append", default=[])
     parser.add_argument("--source")
     parser.add_argument("--symbol", action="append", default=[])
-    parser.add_argument("--surface", choices=("preferred", "full"), default="preferred")
+    parser.add_argument("--surface", choices=("preferred", "full", "linked"), default="preferred")
     parser.add_argument("--timeout-ms", type=int, default=10_000)
     parser.add_argument("--max-output-bytes", type=int, default=1_048_576)
     parser.add_argument("--format", choices=["json", "etf"], default="json")

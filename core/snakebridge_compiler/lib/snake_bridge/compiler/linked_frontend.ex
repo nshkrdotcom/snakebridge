@@ -6,13 +6,18 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   """
   @behaviour SnakeBridge.Compiler.Frontend
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Static, Surface, OperationIR}
+  alias SnakeBridge.Compiler.{Static, OperationIR}
 
-  def plan(language, module, modules, policy \\ %{}) when language in [:python, :rust] do
+  def library(language, module, modules, policy \\ %{}) when language in [:python, :rust] do
     obs = %{
       "language" => language,
       "modules" => modules,
       "policy" => policy,
+      "resolution" =>
+        if(language == :rust,
+          do: Enum.map(modules, & &1["resolution"]),
+          else: "runtime_observation"
+        ),
       "coverage" =>
         if(language == :python,
           do: "module_preferred",
@@ -20,21 +25,12 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         )
     }
 
-    Surface.plan(
-      [
-        %{
-          language: language,
-          module: module,
-          observation: obs,
-          frontend: %{
-            language: language,
-            module: __MODULE__,
-            exports: __MODULE__.__info__(:functions)
-          }
-        }
-      ],
-      :full
-    )
+    %{
+      language: language,
+      module: module,
+      observation: obs,
+      frontend: %{language: language, module: __MODULE__, exports: [inventory: 2, emit: 3]}
+    }
   end
 
   @impl true
@@ -43,7 +39,14 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     routes = MapSet.new(rows, & &1.route)
     overrides = Map.keys(Map.get(policy, :types, %{})) ++ Map.keys(Map.get(policy, :rename, %{}))
 
-    if Enum.all?(overrides, &MapSet.member?(routes, &1)),
+    scopes =
+      if language == :rust,
+        do: Map.keys(policy),
+        else: Map.keys(Map.get(policy, :alternatives, %{}))
+
+    names = Enum.map(modules, &(&1["namespace"] || &1["root"]))
+
+    if scopes -- names == [] and Enum.all?(overrides, &MapSet.member?(routes, &1)),
       do: {:ok, rows},
       else: {:error, :unknown_override}
   end
@@ -60,13 +63,16 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   }
   defp candidates(
          :python,
-         %{"root" => lib, "symbols" => symbols, "environment" => env, "failures" => failures},
+         %{"root" => lib, "symbols" => symbols, "environment" => env, "failures" => failures} =
+           observed,
          policy
        ) do
     %{"content_sha256" => digest} = Enum.find(env["modules"], &(&1["identity"] == [lib]))
 
     if failures != [],
       do: raise(ArgumentError, "incomplete observation of #{lib}: #{inspect(failures)}")
+
+    stubs = Enum.group_by(get_in(observed, ["stub", "symbols"]) || [], & &1["identity"])
 
     for item <- symbols do
       route = item["identity"]
@@ -82,7 +88,11 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           } ->
             if Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/, lib) and
                  Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, symbol) do
-              python_shape(sig, get_in(policy, [:types, route]))
+              types =
+                get_in(policy, [:types, route]) ||
+                  stub_types(stubs[route], sig, get_in(policy, [:alternatives, lib]))
+
+              python_shape(sig, types)
             else
               "unsupported_identifier"
             end
@@ -128,6 +138,32 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end
   end
 
+  # A stub may narrow an untyped live callable. It never contributes a route.
+  defp stub_types(
+         [%{"signatures" => [%{"parameters" => [first | rest], "alternatives" => out}]}],
+         %{"parameters" => [_ | runtime]},
+         preferences
+       )
+       when is_list(preferences) and length(rest) == length(runtime) do
+    compatible =
+      first["kind"] in ["positional_only", "positional_or_keyword"] and
+        Enum.all?(
+          rest,
+          &(&1["kind"] in ["var_keyword", "var_positional"] or
+              &1["default"]["status"] == "present_unknown")
+        )
+
+    if compatible do
+      choose = fn choices ->
+        Enum.find_value(preferences, fn {name, type} -> if name in choices, do: type end)
+      end
+
+      {choose.(first["alternatives"]), choose.(out)}
+    end
+  end
+
+  defp stub_types(_, _, _), do: nil
+
   defp python_shape(%{"parameters" => [first | rest], "returns" => out}, hint) do
     optional =
       Enum.all?(
@@ -146,7 +182,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           output not in ~w(string bytes boolean float i64 json) ->
         "unsupported_or_missing_type"
 
-      hint && inferred != {nil, nil} ->
+      hint && (first["type"] != "unknown" or out != "unknown") ->
         "conflicting_type_policy"
 
       true ->
@@ -174,7 +210,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
            "generic" => false
          },
          :mime_type
-       ), do: {"bytes", "string", :mime_type}
+       ),
+       do: {"bytes", "string", :mime_type}
 
   defp rust_shape(
          %{"owner" => owner, "result" => owner, "args" => args, "generic" => false},

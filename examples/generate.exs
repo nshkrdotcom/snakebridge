@@ -1,41 +1,21 @@
 Code.require_file("paths.exs", __DIR__)
-alias SnakeBridge.Compiler.{LinkedFrontend, Surface}
+alias SnakeBridge.Compiler.Surface
 alias SnakeBridge.Observer.Linked, as: Observer
 
+libraries = JSON.decode!(File.read!("libraries.json"))
+
 for language <- System.argv() do
-  {kind, module, inventory, policy} =
+  entry = Enum.find(libraries, &(&1["language"] == language))
+
+  tool =
     case language do
-      "python" ->
-        modules =
-          Observer.python_inventory(
-            Path.expand(ExamplePaths.python()),
-            ~w(markdown orjson gzip PIL.Image)
-          )
-
-        {:python, "PythonExamples", modules,
-         %{
-           rename: %{["markdown", "markdown"] => "render"},
-           types: %{
-             ["orjson", "loads"] => {"bytes", "json"},
-             ["orjson", "dumps"] => {"json", "bytes"},
-             ["gzip", "compress"] => {"bytes", "bytes"}
-           }
-         }}
-
-      "rust" ->
-        modules =
-          Observer.rust_inventory(ExamplePaths.observer(), "rust/Cargo.toml", %{
-            "example_api" => "src/lib.rs",
-            "serde_json" => "src/de.rs",
-            "flate2::read" => "src/gz/read.rs",
-            "image" => "src/io/free_functions.rs"
-          })
-
-        {:rust, "RustExamples", modules,
-         %{"serde_json" => :deserialize_json, "flate2::read" => :reader, "image" => :mime_type}}
+      "python" -> Path.expand(ExamplePaths.python())
+      "rust" -> ExamplePaths.observer()
     end
 
-  {:ok, plan} = LinkedFrontend.plan(kind, module, inventory, policy)
+  spec = Observer.library(entry, tool, __DIR__)
+  inventory = spec.observation["modules"]
+  {:ok, plan} = Surface.plan([spec], :full)
   review = Surface.review(plan)
 
   Observer.publish(

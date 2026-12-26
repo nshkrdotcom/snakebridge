@@ -1,0 +1,25 @@
+[
+  {
+    "language": "python",
+    "module": "PythonExamples",
+    "profile": "linked",
+    "runtime_observation": true,
+    "modules": ["markdown", "orjson", "gzip", "PIL.Image"],
+    "rename": {"markdown.markdown": "render"},
+    "alternatives": {"orjson": [["bytes", "bytes"], ["Any", "json"]]},
+    "types": {"gzip.compress": ["bytes", "bytes"]}
+  },
+  {
+    "language": "rust",
+    "module": "RustExamples",
+    "profile": "linked",
+    "manifest": "rust/Cargo.toml",
+    "modules": {
+      "example_api": "src/lib.rs",
+      "serde_json": "src/de.rs",
+      "flate2::read": "src/gz/read.rs",
+      "image": "src/io/free_functions.rs"
+    },
+    "conversions": {"serde_json": "deserialize_json", "flate2::read": "reader", "image": "mime_type"}
+  }
+]

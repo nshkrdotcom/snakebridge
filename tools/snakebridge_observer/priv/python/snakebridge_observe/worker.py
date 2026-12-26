@@ -1,5 +1,6 @@
 """One isolated runtime-observation pass over an explicit list of public paths."""
 import argparse
+from pathlib import Path
 import contextlib
 import hashlib
 import importlib
@@ -206,7 +207,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--module", required=True)
     parser.add_argument("--symbol", action="append", default=[])
-    parser.add_argument("--surface", choices=("preferred", "full"), default="preferred")
+    parser.add_argument("--surface", choices=("preferred", "full", "linked"), default="preferred")
     parser.add_argument("--manifest-sha256")
     options = parser.parse_args()
     if len(options.symbol) > 256:
@@ -241,7 +242,14 @@ def main():
                                  "reason": type(error).__name__,
                                  "availability": "missing" if str(error) == "missing_symbol" else "inspection_error"})
         environment = environment_evidence(module, observations, options.manifest_sha256)
-    json.dump({"schema": "snakebridge.observation/2", "root": options.module,
+    extra = {}
+    if options.surface == "linked" and getattr(module, "__file__", None):
+        from .static_inventory import inventory
+        source = Path(module.__file__)
+        path = source.with_name(source.name.split(".")[0] + ".pyi")
+        if path.is_file():
+            extra["stub"] = inventory(options.module, path, stub=True)
+    json.dump({**extra, "schema": "snakebridge.observation/2", "root": options.module,
                "coverage": "explicit" if options.symbol else "module_" + options.surface, "symbols": observations, "failures": failures,
                "environment": environment},
               protocol, ensure_ascii=False, allow_nan=False, separators=(",", ":"))

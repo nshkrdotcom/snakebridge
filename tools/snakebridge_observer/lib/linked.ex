@@ -1,5 +1,63 @@
 defmodule SnakeBridge.Observer.Linked do
   @moduledoc "Acquire module inventories and selected source evidence with the prepared observer."
+  alias SnakeBridge.Compiler.LinkedFrontend
+
+  @doc "Build the linked Surface input from a trusted library manifest and a prepared tool."
+  def library(
+        %{
+          "language" => "python",
+          "runtime_observation" => true,
+          "module" => module,
+          "modules" => modules
+        } = entry,
+        exe,
+        _root
+      )
+      when is_list(modules) and length(modules) in 1..128 do
+    route = fn name ->
+      [leaf | parts] = name |> String.split(".") |> Enum.reverse()
+      [Enum.reverse(parts) |> Enum.join("."), leaf]
+    end
+
+    policy = %{
+      rename: Map.new(entry["rename"] || %{}, fn {k, v} -> {route.(k), v} end),
+      types: Map.new(entry["types"] || %{}, fn {k, [a, b]} -> {route.(k), {a, b}} end),
+      alternatives:
+        Map.new(entry["alternatives"] || %{}, fn {lib, pairs} ->
+          {lib, Enum.map(pairs, fn [key, val] -> {key, val} end)}
+        end)
+    }
+
+    LinkedFrontend.library(:python, module, python_inventory(exe, modules), policy)
+  end
+
+  def library(
+        %{"language" => "rust", "module" => module, "modules" => modules, "manifest" => manifest} =
+          entry,
+        exe,
+        root
+      )
+      when is_map(modules) and map_size(modules) in 1..128 do
+    adapters = %{
+      "deserialize_json" => :deserialize_json,
+      "reader" => :reader,
+      "mime_type" => :mime_type
+    }
+
+    policy =
+      Map.new(entry["conversions"] || %{}, fn {ns, name} -> {ns, Map.fetch!(adapters, name)} end)
+
+    LinkedFrontend.library(
+      :rust,
+      module,
+      rust_inventory(exe, Path.expand(manifest, root), modules),
+      policy
+    )
+  end
+
+  def library(_, _, _),
+    do: raise(ArgumentError, "invalid linked library or missing runtime observation approval")
+
   def python_inventory(exe, modules) do
     {:ok, root} = SnakeBridge.Observer.python_path()
 
@@ -9,7 +67,7 @@ defmodule SnakeBridge.Observer.Linked do
           "--module",
           module,
           "--surface",
-          "preferred"
+          "linked"
         ])
 
       {data, 0} = System.cmd(exe, args)
@@ -29,9 +87,14 @@ defmodule SnakeBridge.Observer.Linked do
         manifest
       ])
 
+    {rustc, 0} = System.cmd("rustc", ["-vV"])
+    [_, host] = Regex.run(~r/^host: (\S+)/m, rustc)
+
     %{"packages" => packages, "resolve" => %{"root" => root, "nodes" => nodes}} =
+      metadata =
       JSON.decode!(data)
 
+    lock = Path.join(metadata["workspace_root"], "Cargo.lock")
     project = Enum.find(packages, &(&1["id"] == root))
     node = Enum.find(nodes, &(&1["id"] == root))
 
@@ -42,6 +105,18 @@ defmodule SnakeBridge.Observer.Linked do
         if crate == project["name"],
           do: root,
           else: Enum.find(node["deps"], &(&1["name"] == crate)) |> Map.fetch!("pkg")
+
+      {:ok, _, _, resolution} =
+        SnakeBridge.Observer.Cargo.resolve(
+          metadata,
+          %{
+            "package_id" => id,
+            "target" => host,
+            "toolchain" => String.trim(rustc),
+            "lockfile" => lock
+          },
+          Path.dirname(manifest)
+        )
 
       package = Enum.find(packages, &(&1["id"] == id))
 
@@ -55,7 +130,7 @@ defmodule SnakeBridge.Observer.Linked do
 
       %{
         "namespace" => namespace,
-        "version" => package["version"],
+        "resolution" => resolution,
         "file" => relative,
         "source_sha256" => digest(source),
         "items" => JSON.decode!(json)

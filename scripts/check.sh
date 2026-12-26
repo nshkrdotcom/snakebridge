@@ -6,6 +6,4 @@ export MIX_ENV=dev
 elixir scripts/check_boundaries.exs
 mix deps.get
 mix ci
-scripts/check_runtime.sh --offline
 (cd apps/snakebridge && mix docs --warnings-as-errors)
-mix format --check-formatted

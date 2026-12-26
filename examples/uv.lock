@@ -43,10 +43,3 @@ requires-dist = [{ name = "snakepit-guest", specifier = "==1.0.0" }]
 name = "snakepit-guest"
 version = "1.0.0"
 source = { directory = "../../snakepit/python" }
-
-[package.metadata]
-requires-dist = [
-    { name = "grpcio", marker = "extra == 'grpc'", specifier = "==1.85.4" },
-    { name = "protobuf", marker = "extra == 'grpc'", specifier = "==7.36.2" },
-]
-provides-extras = ["grpc"]

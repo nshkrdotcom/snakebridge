@@ -112,24 +112,6 @@
     {
       "identity": [
         "reference_guest",
-        "encode_int"
-      ],
-      "kind": "call",
-      "provenance": {
-        "source": "fixture"
-      },
-      "signatures": "unknown",
-      "doc": "Serialize a protobuf Int64Value.",
-      "route": {
-        "module": "reference_guest",
-        "path": [
-          "encode_int"
-        ]
-      }
-    },
-    {
-      "identity": [
-        "reference_guest",
         "record"
       ],
       "kind": "call",

@@ -1,4 +1,4 @@
-"""Guest resource and Python semantic contracts, independent of grpcio."""
+"""Guest resource and Python semantic contracts."""
 import dataclasses
 import importlib.util
 import pathlib

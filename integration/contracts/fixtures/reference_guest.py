@@ -38,11 +38,6 @@ def descendant():
     return subprocess.Popen([sys.executable, "-I", "-c", "import threading; threading.Event().wait()"]).pid
 
 
-def encode_int(value):
-    from google.protobuf.wrappers_pb2 import Int64Value
-    return Int64Value(value=value).SerializeToString()
-
-
 def numbers():
     return iter([7, 8])
 

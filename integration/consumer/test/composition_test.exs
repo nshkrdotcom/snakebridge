@@ -1,7 +1,7 @@
 defmodule SnakeConsumer.CompositionTest do
   use ExUnit.Case, async: true
 
-  test "Full includes Direct without mandatory Jobs storage or tooling" do
+  test "Full includes Direct without optional runtime or build tooling" do
     apps = ~w(snakepit_core snakepit snakebridge_runtime snakebridge)a
     modules = Enum.flat_map(apps, fn app -> assert [_ | _] = Application.spec(app, :modules) end)
     assert Enum.uniq(modules) == modules
@@ -19,8 +19,6 @@ defmodule SnakeConsumer.CompositionTest do
                :sub,
                :sub_ind,
                :snakebridge_env,
-               :exqlite,
-               :snakepit_jobs,
                :snakebridge_compiler,
                :snakebridge_observer,
                :pythonx

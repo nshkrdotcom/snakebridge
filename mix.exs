@@ -13,19 +13,31 @@ defmodule SnakeBridge.Workspace.MixProject do
       aliases: [
         setup: ["deps.get", "blitz.workspace deps_get"],
         test: ["blitz.workspace test"],
-        ci: ["blitz.workspace deps_get", "blitz.workspace test"]
+        ci: [
+          "blitz.workspace deps_get",
+          "format --check-formatted",
+          "blitz.workspace format",
+          "blitz.workspace test"
+        ]
       ],
       blitz_workspace: [
         root: __DIR__,
+        # Active qualification-only consumers: integration/contracts, examples.
+        # No future Mix projects are selected.
         projects: [
           "apps/snakebridge",
           "core/snakebridge_compiler",
           "core/snakebridge_runtime",
           "tools/snakebridge_env",
-          "tools/snakebridge_observer"
+          "tools/snakebridge_observer",
+          "integration/consumer",
+          "integration/runtime"
         ],
         tasks: [
           deps_get: [args: ["deps.get"], preflight?: false],
+          format: [
+            args: ["format", "--check-formatted", "mix.exs", "{config,lib,test}/**/*.{ex,exs}"]
+          ],
           test: [
             args: ["test", "--warnings-as-errors"],
             mix_env: "test"

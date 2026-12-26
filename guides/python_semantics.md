@@ -34,7 +34,7 @@ Python callable execution can itself have side effects during import, descriptor
 
 One result is traversed under the serial guest lock. New resources are staged provisionally; repeated objects within the result retain one alias identity where applicable. The full encoded response envelope must pass depth, item, byte and frame limits before table entries commit. A failed result conversion rolls back new entries while preserving earlier live resources.
 
-Only after commit may bytes be returned to gRPC. If delivery fails after that point, the caller sees uncertainty and the guest may retain those bounded entries until scope/session cleanup. Neither side can infer that the other did not receive the response.
+Only after commit may result bytes be returned to the carrier. If delivery fails after that point, the caller sees uncertainty and the guest may retain those bounded entries until scope/session cleanup. Neither side can infer that the other did not receive the response.
 
 ## Cursors, closure and finalizers
 

@@ -1,12 +1,25 @@
 Mix.start()
 
-expected = [
-  snakebridge_runtime: [:snakepit_core],
-  snakebridge_env: [],
-  snakebridge_compiler: [],
-  snakebridge_observer: [:snakebridge_env, :snakebridge_compiler],
-  snakebridge: [:snakebridge_runtime, :snakepit_core, :snakepit]
-]
+expected = %{
+  "core/snakebridge_runtime" => {:snakebridge_runtime, [:snakepit_core]},
+  "tools/snakebridge_env" => {:snakebridge_env, []},
+  "core/snakebridge_compiler" => {:snakebridge_compiler, []},
+  "tools/snakebridge_observer" =>
+    {:snakebridge_observer, [:snakebridge_env, :snakebridge_compiler]},
+  "apps/snakebridge" => {:snakebridge, [:snakebridge_runtime, :snakepit_core, :snakepit]},
+  "integration/consumer" => {:snake_consumer, [:snakebridge]},
+  "integration/runtime" =>
+    {:snakebridge_runtime_fixture,
+     [
+       :snakebridge_compiler,
+       :snakepit_sub,
+       :sub_core,
+       :snakepit_pool,
+       :snakepit_runtime,
+       :snakebridge,
+       :snakepit
+     ]}
+}
 
 optional = %{}
 
@@ -17,12 +30,10 @@ paths =
     Mix.Project.config()[:blitz_workspace][:projects]
   end)
 
-true =
-  Enum.sort(Enum.map(paths, &Path.basename/1)) ==
-    Enum.sort(Enum.map(Keyword.keys(expected), &Atom.to_string/1))
+true = Enum.sort(paths) == Enum.sort(Map.keys(expected))
 
-for {app, required} <- expected do
-  [path] = Enum.filter(paths, &(Path.basename(&1) == Atom.to_string(app)))
+for path <- paths do
+  {app, required} = Map.fetch!(expected, path)
 
   Mix.Project.in_project(app, Path.join(root, path), fn _ ->
     config = Mix.Project.config()

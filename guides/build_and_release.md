@@ -11,11 +11,11 @@ Use sibling repositories named `snakepit` and `snakebridge`:
 scripts/check.sh
 ```
 
-The script resolves tooling and component dependencies once, then runs each
-component's `mix test --warnings-as-errors` via Blitz. Mix compiles in the test
-environment; there is no separate development compile. The script also runs the
-offline downstream compiler/Docs fixture, builds composition docs and checks
-formatting. To generate only the documentation, run
+The script resolves tooling and component dependencies once, checks formatting,
+and runs `mix test --warnings-as-errors` through the root Blitz selection,
+including the offline downstream compiler/Docs and composition fixtures. Mix
+compiles in the test environment; there is no separate development compile.
+The script also builds composition docs. To generate only the documentation, run
 `mix docs --warnings-as-errors` in `apps/snakebridge` after its development
 dependencies are prepared.
 Individual projects retain ordinary Mix commands. Neither normal compilation
@@ -23,7 +23,7 @@ nor offline compiler tests launch a Python worker.
 
 ## Consumer qualification
 
-Run `mix test --warnings-as-errors` in `integration/consumer` for the mixed sibling graph, and use the
+For a focused rerun of the mixed sibling graph, run `mix test --warnings-as-errors` in `integration/consumer`. Use the
 [Markdown examples](../examples/README.md) for the live custody and transport
 combinations. Assemble releases from their production dependencies, without
 compiler, observer or development applications in the runtime closure.

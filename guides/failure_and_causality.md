@@ -27,7 +27,7 @@ The default constructors use conventional hexadecimal trace/span identifiers; Co
 
 ## Reconnect and retry are different decisions
 
-A gRPC connection can recover while the guest's old operation remains unresolved. New Hello/session and incarnation evidence are required; old handles do not become valid because a TCP socket reopened. The initial profile refuses same-incarnation recovery after endpoint uncertainty. An attached worker remains the external operator's process. An owned endpoint renews its custody pair before accepting a replacement.
+Reopening a transport can leave the guest's old operation unresolved. New Hello/session and incarnation evidence are required; old handles do not become valid because a transport reopened. The initial profile refuses same-incarnation recovery after endpoint uncertainty. An attached worker remains the external operator's process. An owned endpoint renews its custody pair before accepting a replacement.
 
 Only the application can decide whether a new attempt is safe after unknown execution. Side-effect deduplication must live at the actual effect boundary if exactly-once behavior is required. Durable jobs, persisted results, resource migration and cluster failover are outside this synchronous invocation contract.
 

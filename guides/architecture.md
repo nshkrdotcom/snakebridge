@@ -28,7 +28,7 @@ For a pinned client the host starts the selected provider through SnakeBridge.Di
 | Scheduling | Add snakepit_pool explicitly |
 | Offline observation and emission | snakebridge_observer, snakebridge_env and snakebridge_compiler outside the deployed closure |
 
-The host provisions the selected guest, workload and approved target separately. [Detached consumer qualification](build_and_release.md#consumer-qualification) checks a selected runtime closure without paths into sibling checkouts. This source or release check does not establish signed registry installation. The [live consumer](contract_development.md) covers pinned and pooled execution. A local gRPC dependency supplies no Python or Rust guest service by itself.
+The host provisions the selected guest, workload and approved target separately. [Detached consumer qualification](build_and_release.md#consumer-qualification) checks a selected runtime closure without paths into sibling checkouts. This source or release check does not establish signed registry installation. The [live consumer](contract_development.md) covers pinned and pooled execution. The future standalone Snakepit gRPC extension is not required by these consumers.
 
 ## From selection to settlement
 

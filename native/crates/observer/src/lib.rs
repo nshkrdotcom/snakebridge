@@ -156,7 +156,11 @@ pub fn api(source: &str) -> Result<Value, String> {
             .inputs
             .iter()
             .map(|arg| match arg {
-                FnArg::Typed(p) => tokens(&p.ty),
+                // A borrow lasts only for this call. Keep the exact lifetime in signature.
+                FnArg::Typed(p) => match &*p.ty {
+                    Type::Reference(r) if r.mutability.is_none() => format!("&{}", tokens(&r.elem)),
+                    ty => tokens(ty),
+                },
                 FnArg::Receiver(_) => "self".into(),
             })
             .collect();
@@ -176,7 +180,15 @@ pub fn api(source: &str) -> Result<Value, String> {
                     || (a.path().is_ident("doc")
                         && a.meta.to_token_stream().to_string().contains("(hidden)"))
             });
-        rows.push(json!({"owner":owner.map(tokens),"name":sig.ident.to_string(),"signature":sig.to_token_stream().to_string(),"args":args,"result":result,"restricted":restricted,"generic":!sig.generics.params.is_empty()}));
+        rows.push(json!({
+            "owner": owner.map(tokens),
+            "name": sig.ident.to_string(),
+            "signature": sig.to_token_stream().to_string(),
+            "args": args,
+            "result": result,
+            "restricted": restricted,
+            "generic": !sig.generics.params.is_empty()
+        }));
     };
     for item in &file.items {
         match item {

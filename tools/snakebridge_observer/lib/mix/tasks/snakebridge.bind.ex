@@ -56,7 +56,7 @@ defmodule Mix.Tasks.Snakebridge.Bind do
   defp library(%{"profile" => "linked", "language" => language} = entry, root, _) do
     tool =
       case language do
-        "python" -> "python3"
+        "python" -> if(match?({:win32, _}, :os.type()), do: "python.exe", else: "python3")
         "rust" -> "snakebridge-rust-observer"
       end
 

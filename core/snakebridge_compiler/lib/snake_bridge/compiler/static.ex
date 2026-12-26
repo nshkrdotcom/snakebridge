@@ -239,7 +239,8 @@ defmodule SnakeBridge.Compiler.Static do
 
   @doc false
   def owned_types(arg, out) do
-    if (not fallible?(arg) and @rust[arg]) && @rust[out], do: {@rust[arg], @rust[out]}
+    if not fallible?(arg) and Map.has_key?(@rust, arg) and Map.has_key?(@rust, out),
+      do: {@rust[arg], @rust[out]}
   end
 
   @doc false
@@ -257,6 +258,7 @@ defmodule SnakeBridge.Compiler.Static do
              %{
                "args" => ir.lowering.args,
                "result" => ir.lowering.result,
+               "limit" => ir.semantic[:output_limit],
                "adapter" => ir.lowering.adapter
              }}
           end)
@@ -279,7 +281,7 @@ defmodule SnakeBridge.Compiler.Static do
   end
 
   @foreign ".map_err(|e|snakepit_guest::HandlerError::Foreign(e.to_string()))?"
-  defp call(path, %{"adapter" => :reader, "args" => args}, _) do
+  defp call(path, %{"adapter" => :reader, "args" => args, "limit" => limit}, _) do
     level = if length(args) == 2, do: ", Default::default()", else: ""
 
     """
@@ -287,8 +289,8 @@ defmodule SnakeBridge.Compiler.Static do
       let data = Vec::<u8>::read(v,b)?;
       let reader = #{path}(data.as_slice()#{level});
       let mut out = Vec::new();
-      std::io::Read::read_to_end(&mut std::io::Read::take(reader,262145),&mut out)#{@foreign};
-      if out.len()>262144 {return Err(snakepit_guest::HandlerError::Foreign("reader output limit".into()));}
+      std::io::Read::read_to_end(&mut std::io::Read::take(reader,#{limit + 1}),&mut out)#{@foreign};
+      if out.len()>#{limit} {return Err(snakepit_guest::HandlerError::Foreign("reader output limit".into()));}
       out.write()
     }
     """

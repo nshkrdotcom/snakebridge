@@ -198,8 +198,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
          %{"owner" => nil, "args" => [input], "result" => "Result<T>", "generic" => true},
          :deserialize_json
        )
-       when input in ["&'a[u8]", "&'astr"] do
-    {if(input == "&'astr", do: "string", else: "bytes"), "string", :deserialize_json}
+       when input in ["&[u8]", "&str"] do
+    {if(input == "&str", do: "string", else: "bytes"), "string", :deserialize_json}
   end
 
   defp rust_shape(
@@ -257,6 +257,11 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             true -> :infallible
           end
 
+        semantics = %{input: input, output: output, errors: errors, conversion: adapter}
+
+        semantics =
+          if adapter == :reader, do: Map.put(semantics, :output_limit, 262_144), else: semantics
+
         ir = %OperationIR{
           language: lang,
           origin: %{status: :declared, family: lib},
@@ -264,7 +269,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           projection: "unary",
           kind: :call,
           abi: "owned/1",
-          semantic: %{input: input, output: output, errors: errors, conversion: adapter},
+          semantic: semantics,
           lowering: %{
             adapter: adapter,
             args: item["args"],

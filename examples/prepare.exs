@@ -3,8 +3,8 @@ Code.require_file("paths.exs", __DIR__)
 for lang <- System.argv() do
   exe =
     case lang do
-      "python" -> MarkdownPaths.python()
-      "rust" -> MarkdownPaths.guest()
+      "python" -> ExamplePaths.python()
+      "rust" -> ExamplePaths.guest()
     end
 
   digest = SnakeBridge.Launch.artifact!(lang, exe)

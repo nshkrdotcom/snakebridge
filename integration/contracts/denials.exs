@@ -1,5 +1,5 @@
 Code.require_file("custody.exs")
-s = Application.fetch_env!(:markdown_examples, :custody)
+s = Application.fetch_env!(:snakebridge_examples, :custody)
 dir = s["records"]
 alias SubInd, as: I
 alias SubInd.Transport.Agent
@@ -67,7 +67,7 @@ for lang <- ["python", "rust"] do
   export = Path.join(dir, lang <> ".json")
 
   {p, c} =
-    MarkdownCustody.resolve(s, %{
+    ExampleCustody.resolve(s, %{
       language: lang,
       exports: export,
       digest: Witness.hex(:crypto.hash(:sha256, File.read!(export)))

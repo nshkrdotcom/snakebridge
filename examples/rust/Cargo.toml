@@ -1,11 +1,11 @@
 [package]
-name = "markdown_api"
+name = "example_api"
 version = "0.1.0"
 edition = "2021"
 publish = false
 
 [[bin]]
-name = "markdown-guest"
+name = "example-guest"
 path = "generated/main.rs"
 
 [dependencies]

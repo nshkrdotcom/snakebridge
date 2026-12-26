@@ -3,11 +3,11 @@ defmodule PooledConsumer do
   alias SnakeBridge.Direct
 
   def verify do
-    settings = Application.fetch_env!(:markdown_examples, :custody)
+    settings = Application.fetch_env!(:snakebridge_examples, :custody)
 
     for {lang, api} <- [{"rust", RustExamples}, {"python", PythonExamples}] do
       {:ok, profile} = SnakeBridge.Launch.profile("generated/releases", lang, api.digest())
-      {^profile, custody} = MarkdownCustody.resolve(settings, profile)
+      {^profile, custody} = ExampleCustody.resolve(settings, profile)
 
       verify_pair(profile, custody, lang, api)
 

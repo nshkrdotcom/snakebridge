@@ -1,11 +1,11 @@
 defmodule Render do
   @moduledoc false
-  @compile {:no_warn_undefined, MarkdownCustody}
+  @compile {:no_warn_undefined, ExampleCustody}
   alias SnakeBridge.Direct
   alias Snakepit.Core.Value.Bytes
 
   def main(args, channel) do
-    settings = Application.get_env(:markdown_examples, :custody)
+    settings = Application.get_env(:snakebridge_examples, :custody)
 
     case settings do
       nil -> IO.puts("Direct · Linked · local")
@@ -127,12 +127,12 @@ defmodule Render do
   defp deployment(settings, profile, lang, api) do
     case settings do
       %{"route" => "agent"} ->
-        MarkdownCustody.resolve(settings, profile)
+        ExampleCustody.resolve(settings, profile)
 
       _ ->
         {:ok, local} = SnakeBridge.Launch.profile("generated/releases", lang, api.digest())
 
-        if settings, do: MarkdownCustody.resolve(settings, local), else: {local, :linked}
+        if settings, do: ExampleCustody.resolve(settings, local), else: {local, :linked}
     end
   end
 

@@ -1,9 +1,9 @@
 import Config
 
 if config_env() in [:independent, :both] do
-  file = System.fetch_env!("MARKDOWN_CUSTODY")
+  file = System.fetch_env!("SNAKEBRIDGE_EXAMPLE_CUSTODY")
   settings = JSON.decode!(File.read!(file))
-  config :markdown_examples, custody: settings
+  config :snakebridge_examples, custody: settings
 
   if settings["route"] == "local" do
     priv = Application.app_dir(:sub_ind, "priv")

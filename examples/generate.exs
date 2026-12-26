@@ -12,7 +12,7 @@ if "python" in System.argv() do
     ~w(thumbnail media_api thumbnail bytes bytes)
   ]
 
-  evidence = Observer.python(Path.expand(MarkdownPaths.python()), rows)
+  evidence = Observer.python(Path.expand(ExamplePaths.python()), rows)
   {source, exports} = Compiler.python("PythonExamples", rows, evidence)
   Observer.publish("generated/lib/python.ex", source)
   Observer.publish("generated/python.json", exports)
@@ -21,9 +21,9 @@ end
 if "rust" in System.argv() do
   functions =
     Observer.rust(
-      MarkdownPaths.observer(),
+      ExamplePaths.observer(),
       "rust/src/lib.rs",
-      "markdown_api",
+      "example_api",
       ~w(render compact_json compress decompress thumbnail)
     )
 

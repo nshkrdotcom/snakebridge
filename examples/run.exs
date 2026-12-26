@@ -36,7 +36,7 @@ defmodule Examples do
         not File.regular?(path),
         do: fail("Missing #{path}. Check out snakepit and sub beside snakebridge")
 
-    tools = ~w(mix rustup cargo rustc) ++ if(MarkdownPaths.windows?(), do: [], else: ["cc"])
+    tools = ~w(mix rustup cargo rustc) ++ if(ExamplePaths.windows?(), do: [], else: ["cc"])
 
     for tool <- tools ++ if("python" in languages, do: ["uv"], else: []) do
       System.find_executable(tool) || fail("Missing #{tool} on PATH. See examples/README.md")
@@ -52,7 +52,7 @@ defmodule Examples do
   end
 
   defp check_runtime do
-    unless (:os.type() == {:unix, :linux} or MarkdownPaths.windows?()) and
+    unless (:os.type() == {:unix, :linux} or ExamplePaths.windows?()) and
              System.otp_release() == "29" and
              Version.match?(System.version(), "~> 1.20.0"),
            do: fail("Use Linux or Windows with Elixir 1.20 on OTP 29")
@@ -104,7 +104,7 @@ defmodule Examples do
 
   defp command(tool, args, opts \\ []) do
     env = [
-      {"MARKDOWN_CUSTODY", opts[:config]},
+      {"SNAKEBRIDGE_EXAMPLE_CUSTODY", opts[:config]},
       {"MIX_ENV", Keyword.get(opts, :env, "dev")} | @env
     ]
 

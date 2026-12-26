@@ -48,6 +48,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "example_api"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "image",
+ "pulldown-cmark",
+ "serde_json",
+ "snakebridge-guest",
+ "snakepit-guest",
+]
+
+[[package]]
 name = "flate2"
 version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -92,18 +104,6 @@ name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
-
-[[package]]
-name = "markdown_api"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "image",
- "pulldown-cmark",
- "serde_json",
- "snakebridge-guest",
- "snakepit-guest",
-]
 
 [[package]]
 name = "memchr"

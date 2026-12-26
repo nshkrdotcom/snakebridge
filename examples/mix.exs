@@ -1,11 +1,11 @@
-defmodule MarkdownExamples.MixProject do
+defmodule SnakeBridgeExamples.MixProject do
   use Mix.Project
 
   def application, do: [extra_applications: if(Mix.env() == :independent, do: [:ssl], else: [])]
 
   def project do
     [
-      app: :markdown_examples,
+      app: :snakebridge_examples,
       version: "0.1.0",
       elixir: "~> 1.20",
       elixirc_paths:

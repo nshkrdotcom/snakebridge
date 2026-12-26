@@ -1,6 +1,6 @@
 # Explicit configuration and environment compatibility
 
-Product APIs use arguments, validated keyword options, explicit records and manifests. Host configuration belongs to the application that owns it. Direct runs an explicitly prepared guest with a closed launch profile; calls never activate an environment or install packages. The example runner passes its selected custody configuration file to a separate child VM through `MARKDOWN_CUSTODY`; only `examples/config/runtime.exs` consumes that private runner input. Mix, Cargo, uv and the signed Sub development session retain their own build controls. None selects a deployment implicitly during a generated call.
+Product APIs use arguments, validated keyword options, explicit records and manifests. Host configuration belongs to the application that owns it. Direct runs an explicitly prepared guest with a closed launch profile; calls never activate an environment or install packages. The example runner passes its selected custody configuration file to a separate child VM through `SNAKEBRIDGE_EXAMPLE_CUSTODY`; only `examples/config/runtime.exs` consumes that private runner input. Mix, Cargo, uv and the signed Sub development session retain their own build controls. None selects a deployment implicitly during a generated call.
 
 ## Environment resolution
 

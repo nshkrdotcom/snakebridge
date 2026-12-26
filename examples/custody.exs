@@ -1,4 +1,4 @@
-defmodule MarkdownCustody do
+defmodule ExampleCustody do
   def resolve(%{"route" => "local"} = s, p) do
     {:ok, c} = SubInd.Client.new(route: :local)
 

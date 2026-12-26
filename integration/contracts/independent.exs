@@ -1,5 +1,5 @@
 Code.require_file("custody.exs")
-s = Application.fetch_env!(:markdown_examples, :custody)
+s = Application.fetch_env!(:snakebridge_examples, :custody)
 File.cd!("../integration/contracts")
 remote = s["route"] == "agent"
 root = if remote, do: s["records"], else: Path.expand("generated")
@@ -81,7 +81,7 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
       do: %{language: lang, exports: Path.join(root, lang <> ".json"), digest: api.digest()},
       else: Live.profile(lang)
 
-  {profile, c} = MarkdownCustody.resolve(s, base)
+  {profile, c} = ExampleCustody.resolve(s, base)
 
   c =
     Map.merge(c, %{

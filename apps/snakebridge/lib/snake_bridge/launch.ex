@@ -366,7 +366,7 @@ defmodule SnakeBridge.Launch do
     Enum.sort(Map.keys(row)) ==
       ~w(binding_id input language library name output ref source_sha256 symbol) and
       row["language"] == language and export_name?(row["name"]) and
-      symbol?(row["library"]) and symbol?(row["symbol"]) and
+      symbol?(row["library"]) and callable?(language, row["symbol"]) and
       export_types?(row) and
       sha?(row["source_sha256"]) and sha?(row["binding_id"]) and
       export_ref?(row)
@@ -386,6 +386,13 @@ defmodule SnakeBridge.Launch do
 
   defp export_name?(name),
     do: identifier?(name, 120) and Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, name)
+
+  defp callable?("python", name),
+    do:
+      identifier?(name, 256) and
+        Regex.match?(~r/\A(?:[A-Z][A-Za-z0-9_]*\.)?[a-z][a-z0-9_]*\z/, name)
+
+  defp callable?("rust", name), do: symbol?(name)
 
   defp symbol?(name), do: identifier?(name, 256) and Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, name)
 

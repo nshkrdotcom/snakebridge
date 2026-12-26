@@ -2,7 +2,7 @@ Code.require_file("paths.exs", __DIR__)
 
 defmodule Examples do
   @languages ~w(python rust)
-  @samples ~w(basic concurrent)
+  @samples ~w(basic concurrent media)
   @env [
     {"CARGO_TERM_QUIET", "true"},
     {"UV_PROJECT_ENVIRONMENT", Path.join(__DIR__, ".venv")},
@@ -26,7 +26,7 @@ defmodule Examples do
   def main(_),
     do:
       fail(
-        "Usage: elixir examples/run.exs [check | local [independent CONFIG] | python|rust basic|concurrent | independent CONFIG | both CONFIG]"
+        "Usage: elixir examples/run.exs [check | local [independent CONFIG] | python|rust basic|concurrent|media | independent CONFIG | both CONFIG]"
       )
 
   defp preflight(languages, versions) do
@@ -59,11 +59,11 @@ defmodule Examples do
   end
 
   defp run(languages, samples, config \\ nil, channel \\ :stdio) do
-    IO.puts("SnakeBridge · Markdown from Elixir")
+    IO.puts("SnakeBridge · Generated Python and Rust clients")
     preflight(languages, false)
     IO.puts("Preparing locked dependencies and generated clients…")
     command("mix", ~w(deps.get --check-locked))
-    if "python" in languages, do: command("uv", ~w(sync --locked --python 3.13))
+    if "python" in languages, do: command("uv", ~w(sync --locked --no-editable --python 3.13))
 
     if "rust" in languages do
       command(

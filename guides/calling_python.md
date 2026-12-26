@@ -25,7 +25,7 @@ Python positionals are a list and kwargs are a string-key map. They never share 
 
 `call` invokes a selected module path; `construct` invokes the class object using Python's actual class-call behavior. `get` obtains a module attribute, including an existing value of `None`. `method`, `attr`, and `set_attr` use an explicit receiver handle. The compiler records descriptor binding; it never removes a parameter solely because it is named `self` or `cls`.
 
-Linked wrappers take the context and one typed argument, for example `PythonMarkdown.render(ctx, text)`. General wrappers can expose fixed positionals or explicit arguments and keywords. Check the generated signature for the selected operation. Both forms have a matching raw receipt function such as `render_outcome/2`.
+Linked wrappers take the context and one typed argument, for example `PythonExamples.render(ctx, text)`. General wrappers can expose fixed positionals or explicit arguments and keywords. Check the generated signature for the selected operation. Both forms have a matching raw receipt function such as `render_outcome/2`.
 
 ## Scopes and async host code
 

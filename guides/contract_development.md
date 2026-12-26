@@ -4,7 +4,7 @@ Use the [architecture boundaries](architecture.md) and [verification gates](veri
 
 Define observable results and failure cases first. Keep ExUnit cases async and isolated. Use observed effects, local event barriers and pinned process-death witnesses. An unavailable prerequisite fails the run. Keep credentials out of artifacts. Never replay an uncertain request.
 
-Run `./examples/run_all.sh` first for the [four end-to-end Markdown examples](../examples/README.md). Use the following consumer for the wider contract and fault matrix.
+Run `./examples/run_all.sh` first for the [end-to-end examples](../examples/README.md). Use the following consumer for the wider contract and fault matrix.
 
 Use Linux with OTP 29, matching Elixir 1.20, Hex, uv with Python 3.13, Cargo and the pinned Rust toolchain. Clone snakepit and sub alongside snakebridge. From the Bridge root run
 

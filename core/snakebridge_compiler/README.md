@@ -83,8 +83,12 @@ fails. An unavailable signature requires explicit
 review assertion, not fabricated introspection. The compiler checks the evidence
 against the exact selected row; no symbol receives an implicit exemption.
 
+A reviewed Python symbol can also be a class or static method such as
+`Archive.compress`. Observation checks the actual bound signature. Both
+observer and guest reject instance methods on this route.
+
 The linked Rust projection supports its declared owned unary types and
-`Result<i64,String>`. It preserves the actual `Err` text as a completed foreign
+the fallible outputs `Result<i64,String>` and `Result<Vec<u8>,String>`. It preserves the actual `Err` text as a completed foreign
 error. Other Result shapes, pointers, nested types and borrowed ABIs remain
 unsupported. Resource policies are copy, retain or borrow; one export cannot
 combine handle input and handle output. Qualified Rust paths own source

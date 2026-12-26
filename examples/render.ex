@@ -2,6 +2,7 @@ defmodule Render do
   @moduledoc false
   @compile {:no_warn_undefined, MarkdownCustody}
   alias SnakeBridge.Direct
+  alias Snakepit.Core.Value.Bytes
 
   def main(args, channel) do
     settings = Application.get_env(:markdown_examples, :custody)
@@ -21,10 +22,10 @@ defmodule Render do
     {name, api} =
       case lang do
         "python" ->
-          {"Python Markdown", PythonMarkdown}
+          {"Python Markdown", PythonExamples}
 
         "rust" ->
-          {"Rust pulldown-cmark", RustMarkdown}
+          {"Rust pulldown-cmark", RustExamples}
       end
 
     profile = %{
@@ -41,6 +42,10 @@ defmodule Render do
         {^deployment, %{client: %{route: :local}}, ^channel} = profile
 
         both(profile, api, name)
+
+      "media" ->
+        IO.puts("\n#{lang} / JSON, gzip and BMP · 1 guest")
+        with_clients(profile, 1, fn [ctx] -> media(api, ctx) end)
 
       "basic" ->
         IO.puts("\n#{name} / Basic · 1 guest · 1 call")
@@ -61,6 +66,37 @@ defmodule Render do
     end
 
     IO.puts("PASS · results checked and guest cleanup confirmed")
+  end
+
+  defp media(api, ctx) do
+    document = %Bytes{data: ~s({"z": [true,null], "a": "東京"})}
+    {:ok, %Bytes{data: ~s({"a":"東京","z":[true,null]})}} = api.compact_json(ctx, document)
+
+    %{status: :completed, error: %{code: "foreign_error"}} =
+      api.compact_json_outcome(ctx, %Bytes{data: "["})
+
+    bytes = <<0, 255, 128, 42>>
+    {:ok, %Bytes{data: compressed}} = api.compress(ctx, %Bytes{data: bytes})
+    ^bytes = :zlib.gunzip(compressed)
+    {:ok, %Bytes{data: ^bytes}} = api.decompress(ctx, %Bytes{data: :zlib.gzip(bytes)})
+
+    for bad <- ["invalid", :zlib.gzip(:binary.copy("x", 262_145))] do
+      {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} =
+        api.decompress(ctx, %Bytes{data: bad})
+    end
+
+    # A 1x1 red pixel with row padding, stored as BGR on disk.
+    bmp =
+      <<"BM", 58::little-32, 0::32, 54::little-32, 40::little-32, 1::little-32, 1::little-32,
+        1::little-16, 24::little-16, 0::32, 4::little-32, 0::128, 0, 0, 255, 0>>
+
+    red = :binary.copy(<<255, 0, 0>>, 32 * 32)
+    {:ok, %Bytes{data: ^red}} = api.thumbnail(ctx, %Bytes{data: bmp})
+
+    {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} =
+      api.thumbnail(ctx, %Bytes{data: binary_part(bmp, 0, 54)})
+
+    IO.puts("  UTF-8 JSON · binary gzip interoperability · 32×32 RGB · invalid inputs rejected")
   end
 
   defp both({deployment, _, channel} = profile, api, name) do
@@ -105,7 +141,7 @@ defmodule Render do
     {:ok, html} = api.render(ctx, markdown)
     finish = System.monotonic_time(:microsecond)
     # pulldown-cmark terminates block elements with a newline.
-    ^html = if api == RustMarkdown, do: expected <> "\n", else: expected
+    ^html = if api == RustExamples, do: expected <> "\n", else: expected
     {start, finish, "#{markdown} → #{String.trim_trailing(html)}"}
   end
 

@@ -8,6 +8,7 @@ import re
 import sys
 
 _SYMBOL = re.compile(r"[a-z][a-z0-9_]*\Z", re.ASCII)
+_CALLABLE = re.compile(r"(?:[A-Z][A-Za-z0-9_]*\.)?[a-z][a-z0-9_]*\Z", re.ASCII)
 _TYPES = {"i64", "float", "boolean", "bytes", "string", "list", "handle"}
 
 
@@ -22,7 +23,15 @@ def digest(path):
 def observe(row, accepted):
     name, library, symbol, arg, result = row
     module = importlib.import_module(library)
-    func = getattr(module, symbol)
+    path = symbol.split(".")
+    owner = module
+    if len(path) == 2:
+        owner = getattr(module, path[0])
+        if not isinstance(owner, type) or not isinstance(
+            inspect.getattr_static(owner, path[1]), (classmethod, staticmethod)
+        ):
+            raise TypeError("expected class or static method")
+    func = getattr(owner, path[-1])
     if not callable(func):
         raise TypeError("not callable")
     try:
@@ -38,7 +47,7 @@ def observe(row, accepted):
         sys._base_executable if sys.platform == "win32" else sys.executable
     )
     return {"source_sha256": digest(source),
-            "callable": {"module": library, "path": [symbol]},
+            "callable": {"module": library, "path": path},
             "declared": {"input": arg, "output": result},
             "signature": status, "accepted": status == "observed" or name in accepted}
 
@@ -52,7 +61,7 @@ def selection(rows, accepted):
             raise ValueError("invalid_selection")
         name, library, symbol, arg, result = row
         if (not name or len(name.encode("utf-8")) > 256 or name in names
-                or not _SYMBOL.fullmatch(library) or not _SYMBOL.fullmatch(symbol)
+                or not _SYMBOL.fullmatch(library) or len(symbol) > 256 or not _CALLABLE.fullmatch(symbol)
                 or arg not in _TYPES or result not in _TYPES or arg == result == "handle"):
             raise ValueError("invalid_or_duplicate_selection")
         names.append(name)

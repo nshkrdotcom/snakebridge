@@ -23,14 +23,14 @@ From the SnakeBridge root on Linux or WSL, run
 
 On native Windows, run `elixir.bat examples/run.exs` in the [signed development session](examples/README.md#prerequisites).
 
-The Elixir runner prepares locked dependencies, generates both clients and builds the guests. [Python Markdown and Rust pulldown-cmark](examples/README.md) each render one document, then three independently started clients render two documents each. The runner prints the HTML, checks all 14 results and verifies guest cleanup. Run `elixir examples/run.exs python basic` to start with one library.
+The Elixir runner prepares locked dependencies, generates both clients and builds the guests. [Python Markdown and Rust pulldown-cmark](examples/README.md) each render one document, then three independently started clients render two documents each. The runner also checks JSON, gzip and BMP thumbnails in both languages and verifies guest cleanup. Run `elixir examples/run.exs python basic` to start with one library.
 
 ## How a call works
 
 The [example client](examples/render.exs) uses the generated API like this once it has a ready Python context.
 
 ```elixir
-{:ok, html} = PythonMarkdown.render(ctx, "# Hello, **Elixir**!")
+{:ok, html} = PythonExamples.render(ctx, "# Hello, **Elixir**!")
 
 # html == "<h1>Hello, <strong>Elixir</strong>!</h1>"
 ```
@@ -39,7 +39,7 @@ The [example client](examples/render.exs) uses the generated API like this once 
 2. **Start a client.** Bridge checks the deployment and obtains a pinned context from Snakepit. A persistent guest serves repeated calls. The build tools stay out of the call path.
 3. **Invoke an operation.** Bridge handles language-specific values, errors and object lifetimes. Snakepit owns admission, transport and the execution outcome. Sub owns the process and supplies cleanup evidence.
 
-Use `PythonMarkdown.render_outcome(ctx, text)` when you need the full receipt. Call one form per operation.
+Use `PythonExamples.render_outcome(ctx, text)` when you need the full receipt. Call one form per operation.
 
 Each client has one serial execution lane. A competing call can return `:busy`. Start separate clients for independent progress. Check the outcome before using a value. A foreign exception can arrive in a completed response. An unknown outcome means an effect may have occurred, so the client never automatically retries it.
 

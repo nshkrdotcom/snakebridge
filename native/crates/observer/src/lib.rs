@@ -15,7 +15,16 @@ fn scalar(ty: &Type) -> Result<String, String> {
                         .iter()
                         .map(|arg| match arg {
                             syn::GenericArgument::Type(Type::Path(p)) if p.qself.is_none() => {
-                                p.path.get_ident().map(|i| i.to_string())
+                                p.path.get_ident().map(|i| i.to_string()).or_else(|| {
+                                    if segment.ident == "Result"
+                                        && p.path.segments.len() == 1
+                                        && p.path.segments[0].ident == "Vec"
+                                    {
+                                        scalar(&Type::Path(p.clone())).ok()
+                                    } else {
+                                        None
+                                    }
+                                })
                             }
                             _ => None,
                         })
@@ -24,7 +33,7 @@ fn scalar(ty: &Type) -> Result<String, String> {
                     let signature = format!("{}<{}>", segment.ident, types.join(","));
                     if matches!(
                         signature.as_str(),
-                        "Vec<u8>" | "Vec<i64>" | "Result<i64,String>"
+                        "Vec<u8>" | "Vec<i64>" | "Result<i64,String>" | "Result<Vec<u8>,String>"
                     ) {
                         return Ok(signature);
                     }
@@ -161,7 +170,7 @@ mod tests {
     #[test]
     fn unsupported_owned_or_borrowed_results_fail_selected_observation() {
         for result in [
-            "Result<Vec<u8>, String>",
+            "Result<Vec<i64>, String>",
             "Result<String, String>",
             "&str",
             "Vec<Vec<u8>>",

@@ -1,6 +1,6 @@
-# Render Markdown from Elixir
+# Call Python and Rust from Elixir
 
-These development examples use two real libraries and generated Elixir clients. From the SnakeBridge root on Linux or WSL run all four with one command.
+From the SnakeBridge root on Linux or WSL, run both generated clients against Markdown, JSON, gzip and image libraries with one command.
 
 ```sh
 ./examples/run_all.sh
@@ -36,10 +36,41 @@ Each command prepares its own dependencies. No shell activation, environment var
 | `elixir examples/run.exs python concurrent` | Three Python guests each render two documents |
 | `elixir examples/run.exs rust basic` | Rust pulldown-cmark 0.13.6 renders one heading |
 | `elixir examples/run.exs rust concurrent` | Three Rust guests each render two documents |
+| `elixir examples/run.exs python media` | orjson, gzip and Pillow |
+| `elixir examples/run.exs rust media` | serde_json, flate2 and image |
+
+## Use a prepared client
+
+An application with a trusted executor can compile the generated Elixir source with only
+`snakebridge_runtime` and `snakepit_core`. After preparation, run
+`MIX_ENV=client mix compile --warnings-as-errors` and `mix deps.tree --only client`
+inside this directory. On Windows set `$env:MIX_ENV = "client"` in a separate shell.
+Deployment stays with the host. To launch a guest select `snakebridge` and
+`snakepit_sub` as in [mix.exs](mix.exs). [render.ex](render.ex) shows acquisition,
+readiness, reuse, and cleanup even on failure.
+
+Both APIs accept explicit binary values for the media operations.
+
+```elixir
+alias Snakepit.Core.Value.Bytes
+{:ok, packed} = PythonExamples.compress(ctx, %Bytes{data: <<0, 255>>})
+{:ok, %Bytes{data: <<0, 255>>}} = PythonExamples.decompress(ctx, packed)
+```
+
+| Operation | Reviewed contract |
+|---|---|
+| `compact_json` | Parse UTF-8 JSON and emit compact sorted keys. Input and output are limited to 256 KiB. Use unique keys and shared numeric ranges for portable comparisons. Each library retains its own numeric, depth and duplicate-key semantics. |
+| `compress`, `decompress` | Gzip with a 256 KiB plain-data limit. Decompression reads at most one extra output byte to detect overflow. Compare decoded bytes across implementations. |
+| `thumbnail` | Bottom-up uncompressed RGB24 BMP with a 40-byte information header, pixel offset 54, no palette, dimensions 1–512 and padded rows. Returns exactly 32×32 packed RGB pixels using nearest-neighbor resize. |
+
+The normal portable byte budget also applies. Malformed content can produce a completed
+foreign error. Use the generated `*_outcome` function for the original receipt.
+Only the reviewed methods are callable. The Python gzip example exercises class
+and static method binding without passing live objects.
 
 ## Read the output
 
-The four examples run in order. Each **Basic** example starts one guest and makes one call.
+The examples run in order. Each **Basic** example starts one guest and makes one call.
 
 ```text
 Python Markdown / Basic · 1 guest · 1 call
@@ -48,11 +79,11 @@ Python Markdown / Basic · 1 guest · 1 call
 
 Each **Concurrent** example starts three Elixir tasks, each with its own guest. Rows are grouped by Direct client ID. Call 2 uses the same guest as call 1. Compare the first calls across guests to see how they overlap.
 
-Start and end times are microseconds from the first call, measured around the generated Elixir API. Peak overlap counts calls in flight, including time waiting for replies. It can vary between runs. A full run checks 14 results and prints four PASS lines after confirmed Linux process-group or Windows Job cleanup.
+Start and end times are microseconds from the first call, measured around the generated Elixir API. Peak overlap counts calls in flight, including time waiting for replies. It can vary between runs. A full run checks 14 Markdown results plus the byte operations and prints six PASS lines after confirmed Linux process-group or Windows Job cleanup.
 
 ## Follow a call
 
-[Generation](generate.exs) selects Python’s `markdown.markdown` and a [typed Rust function](rust/src/lib.rs) that passes the parser to `html::push_html`. The generated Elixir modules expose `PythonMarkdown.render(ctx, text)` and `RustMarkdown.render(ctx, text)`. Each returns `{:ok, html}` or `{:error, %SnakeBridge.Error{}}`. For the full receipt call `render_outcome/2` instead.
+[Generation](generate.exs) selects Python’s `markdown.markdown` and a [typed Rust function](rust/src/lib.rs) that passes the parser to `html::push_html`. The generated Elixir modules expose `PythonExamples.render(ctx, text)` and `RustExamples.render(ctx, text)`. Each returns `{:ok, html}` or `{:error, %SnakeBridge.Error{}}`. For the full receipt call `render_outcome/2` instead.
 
 [The examples](render.exs) start real external guests through SnakeBridge Direct, Snakepit and linked Sub on the original host by default. Each client owns one serial lane. The concurrent example waits for three clients to become ready, then gives each Elixir task its own context. Each task reuses that guest for its second call. The owner stops each client in an `after` block. Keep the original BEAM running throughout.
 
@@ -60,7 +91,7 @@ Use trusted local source and build outputs. The examples run the code you just b
 
 ## Independent custody
 
-Run `elixir examples/run.exs independent /absolute/path/to/config.json` in the same build environment. This selects a separate Mix build with Managed, SubInd and OTP SSL. All four cases still call the same generated operations. A failed route or missing credential fails the run.
+Run `elixir examples/run.exs independent /absolute/path/to/config.json` in the same build environment. This selects a separate Mix build with Managed, SubInd and OTP SSL. All six cases still call the same generated operations. A failed route or missing credential fails the run.
 
 For local custody, provision a private, persistent directory for exclusive controller records and a separate empty private namespace named with 32 lowercase hex digits. Use mode 0700 on Linux and an owner-only ACL on Windows. Supply absolute paths outside your checkout. For example
 
@@ -91,4 +122,4 @@ Run `elixir examples/run.exs both CONFIG` with a local Independent configuration
 
 ### Direct local guest traffic
 
-Use **elixir examples/run.exs local** for all four clients, or **elixir examples/run.exs local independent CONFIG** with a local Independent configuration. The runner builds the optional Pit helper for this target. Both channels use the same reviewed exports and serial request semantics. The local channel closes guest stdin after authentication bootstrap. A channel failure ends that client. Remote agents use stdio.
+Use **elixir examples/run.exs local** for both languages, or **elixir examples/run.exs local independent CONFIG** with a local Independent configuration. The runner builds the optional Pit helper for this target. Both channels use the same reviewed exports and serial request semantics. The local channel closes guest stdin after authentication bootstrap. A channel failure ends that client. Remote agents use stdio.

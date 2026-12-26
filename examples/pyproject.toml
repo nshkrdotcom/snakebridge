@@ -2,8 +2,18 @@
 name = "snakebridge-examples"
 version = "0.1.0"
 requires-python = "==3.13.*"
-dependencies = ["Markdown==3.10.2", "snakebridge-guest", "snakepit-guest"]
+dependencies = ["Markdown==3.10.2", "orjson>=3.11", "Pillow>=12", "snakebridge-guest", "snakepit-guest"]
 
 [tool.uv.sources]
 snakebridge-guest = { path = "../python" }
 snakepit-guest = { path = "../../snakepit/python" }
+
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["media_api"]
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "media_api.py" }]

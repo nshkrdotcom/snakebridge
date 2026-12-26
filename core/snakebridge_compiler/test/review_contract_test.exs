@@ -73,7 +73,7 @@ defmodule SnakeBridge.ReviewContractTest do
 
     function = %{
       "args" => ["i64"],
-      "result" => "Result<Vec<u8>,String>",
+      "result" => "Result<Vec<i64>,String>",
       "hidden" => false,
       "deprecated" => false,
       "source_sha256" => String.duplicate("a", 64)

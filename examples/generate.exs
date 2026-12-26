@@ -4,9 +4,16 @@ alias SnakeBridge.Compiler.Static, as: Compiler
 alias SnakeBridge.Observer.Linked, as: Observer
 
 if "python" in System.argv() do
-  rows = [~w(render markdown markdown string string)]
+  rows = [
+    ~w(render markdown markdown string string),
+    ~w(compact_json media_api compact_json bytes bytes),
+    ~w(compress media_api Archive.compress bytes bytes),
+    ~w(decompress media_api Archive.decompress bytes bytes),
+    ~w(thumbnail media_api thumbnail bytes bytes)
+  ]
+
   evidence = Observer.python(Path.expand(MarkdownPaths.python()), rows)
-  {source, exports} = Compiler.python("PythonMarkdown", rows, evidence)
+  {source, exports} = Compiler.python("PythonExamples", rows, evidence)
   Observer.publish("generated/lib/python.ex", source)
   Observer.publish("generated/python.json", exports)
 end
@@ -17,10 +24,10 @@ if "rust" in System.argv() do
       MarkdownPaths.observer(),
       "rust/src/lib.rs",
       "markdown_api",
-      ["render"]
+      ~w(render compact_json compress decompress thumbnail)
     )
 
-  {source, exports, main} = Compiler.rust("RustMarkdown", functions, %{})
+  {source, exports, main} = Compiler.rust("RustExamples", functions, %{})
   Observer.publish("generated/lib/rust.ex", source)
   Observer.publish("generated/rust.json", exports)
   Observer.publish("rust/generated/main.rs", main)

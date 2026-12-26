@@ -33,7 +33,7 @@ defmodule SnakeBridge.Compiler.Static do
   defp project([name, library, symbol, input, output], language, evidence, native) do
     {observed, digest} = source(language, name, library, symbol, evidence)
 
-    with :ok <- validate_export(name, library, symbol, input, output) do
+    with :ok <- validate_export(language, name, library, symbol, input, output) do
       cond do
         language == "python" and not python_evidence?(observed, library, symbol, input, output) ->
           {:error, {:invalid_static_evidence, name}}
@@ -59,7 +59,7 @@ defmodule SnakeBridge.Compiler.Static do
     errors =
       cond do
         language == "python" -> :python_exception
-        raw["result"] == "Result<i64,String>" -> :foreign_error
+        fallible?(raw["result"]) -> :foreign_error
         true -> :infallible
       end
 
@@ -100,15 +100,18 @@ defmodule SnakeBridge.Compiler.Static do
     {observed, digest}
   end
 
-  defp validate_export(name, library, symbol, input, output) do
+  defp validate_export(language, name, library, symbol, input, output) do
+    plain = ~r/\A[a-z][a-z0-9_]*\z/
+
+    callable =
+      if language == "python", do: ~r/\A(?:[A-Z][A-Za-z0-9_]*\.)?[a-z][a-z0-9_]*\z/, else: plain
+
     cond do
       not Compiler.name?(name) ->
         {:error, :invalid_export_name}
 
-      not Enum.all?(
-        [library, symbol],
-        &(is_binary(&1) and Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, &1))
-      ) ->
+      not (is_binary(library) and byte_size(library) <= 256 and Regex.match?(plain, library) and
+             is_binary(symbol) and byte_size(symbol) <= 256 and Regex.match?(callable, symbol)) ->
         {:error, {:invalid_symbol, name}}
 
       not (Map.has_key?(@types, input) and Map.has_key?(@types, output)) ->
@@ -124,7 +127,7 @@ defmodule SnakeBridge.Compiler.Static do
 
   defp python_evidence?(evidence, library, symbol, input, output) when is_map(evidence) do
     Enum.sort(Map.keys(evidence)) == ~w(accepted callable declared signature source_sha256) and
-      evidence["callable"] == %{"module" => library, "path" => [symbol]} and
+      evidence["callable"] == %{"module" => library, "path" => String.split(symbol, ".")} and
       evidence["declared"] == %{"input" => input, "output" => output} and
       evidence["signature"] in ["observed", "unavailable"] and is_boolean(evidence["accepted"]) and
       (evidence["signature"] != "observed" or evidence["accepted"])
@@ -180,8 +183,12 @@ defmodule SnakeBridge.Compiler.Static do
     "String" => "string",
     "Vec<u8>" => "bytes",
     "Vec<i64>" => "list",
-    "Result<i64,String>" => "i64"
+    "Result<i64,String>" => "i64",
+    "Result<Vec<u8>,String>" => "bytes"
   }
+
+  defp fallible?("Result<" <> _), do: true
+  defp fallible?(_), do: false
 
   def rust(module, functions, policies)
       when is_map(functions) and is_map(policies) and map_size(functions) in 1..4096 do
@@ -211,7 +218,7 @@ defmodule SnakeBridge.Compiler.Static do
 
     with [lib, symbol] <- String.split(path, "::"),
          true <-
-           arg != "Result<i64,String>" and Map.has_key?(@rust, arg) and
+           not fallible?(arg) and Map.has_key?(@rust, arg) and
              Map.has_key?(@rust, result),
          true <-
            policy == :copy or (policy == :retain and result == "Vec<u8>") or
@@ -238,7 +245,7 @@ defmodule SnakeBridge.Compiler.Static do
         %{"args" => [input], "result" => out} = functions[path]
 
         suffix =
-          if out == "Result<i64,String>",
+          if fallible?(out),
             do: ~s[.map_err(snakepit_guest::HandlerError::Foreign)?],
             else: ""
 

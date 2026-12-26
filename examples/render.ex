@@ -82,6 +82,10 @@ defmodule Render do
     ^bytes = :zlib.gunzip(compressed)
     {:ok, 4} = api.getmodebands(ctx, "RGBA")
     {:ok, "RGB"} = api.getmodebase(ctx, "RGBA")
+    {:ok, "L"} = api.getmodetype(ctx, "RGBA")
+    {:ok, %Bytes{data: <<1, 2, 3, 4>>}} = api.o32be(ctx, 0x01020304)
+    {:ok, %Bytes{data: <<4, 3, 2, 1>>} = little} = api.o32le(ctx, 0x01020304)
+    {:ok, 0x01020304} = api.i32le(ctx, little)
     IO.puts("  orjson values · gzip compression · Pillow mode metadata")
   end
 
@@ -95,9 +99,17 @@ defmodule Render do
       api.from_slice_outcome(ctx, %Bytes{data: "["})
 
     bytes = <<0, 255, 128, 42>>
-    {:ok, %Bytes{data: compressed}} = api.gz_encoder_new(ctx, %Bytes{data: bytes})
-    ^bytes = :zlib.gunzip(compressed)
-    {:ok, %Bytes{data: ^bytes}} = api.multi_gz_decoder_new(ctx, %Bytes{data: :zlib.gzip(bytes)})
+
+    for {encode, decode, pack, unpack} <- [
+          {&api.gz_encoder_new/2, &api.multi_gz_decoder_new/2, &:zlib.gzip/1, &:zlib.gunzip/1},
+          {&api.zlib_encoder_new/2, &api.zlib_decoder_new/2, &:zlib.compress/1,
+           &:zlib.uncompress/1},
+          {&api.deflate_encoder_new/2, &api.deflate_decoder_new/2, &:zlib.zip/1, &:zlib.unzip/1}
+        ] do
+      {:ok, %Bytes{data: compressed}} = encode.(ctx, %Bytes{data: bytes})
+      ^bytes = unpack.(compressed)
+      {:ok, %Bytes{data: ^bytes}} = decode.(ctx, %Bytes{data: pack.(bytes)})
+    end
 
     for bad <- ["invalid", :zlib.gzip(:binary.copy("x", 262_145))] do
       {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} =

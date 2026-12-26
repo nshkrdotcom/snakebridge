@@ -15,13 +15,16 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       "policy" => policy,
       "resolution" =>
         if(language == :rust,
-          do: Enum.map(modules, & &1["resolution"]),
+          do:
+            Enum.map(modules, fn m ->
+              Map.merge(m["resolution"], Map.take(m, ~w(namespace sources unprojected_imports)))
+            end),
           else: "runtime_observation"
         ),
       "coverage" =>
         if(language == :python,
           do: "module_preferred",
-          else: "source_functions_and_inherent_methods"
+          else: "public_namespace_and_named_crate_imports"
         )
     }
 
@@ -217,7 +220,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
          %{"owner" => owner, "result" => owner, "args" => args, "generic" => false},
          :reader
        )
-       when is_binary(owner) and args in [["R"], ["R", "Compression"]] do
+       when is_binary(owner) and
+              args in [["R"], ["R", "Compression"], ["R", "crate::Compression"]] do
     if String.ends_with?(owner, "<R>"),
       do: {"bytes", "bytes", :reader},
       else: "unsupported_reader"

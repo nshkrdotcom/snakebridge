@@ -14,12 +14,7 @@
     "module": "RustExamples",
     "profile": "linked",
     "manifest": "rust/Cargo.toml",
-    "modules": {
-      "example_api": "src/lib.rs",
-      "serde_json": "src/de.rs",
-      "flate2::read": "src/gz/read.rs",
-      "image": "src/io/free_functions.rs"
-    },
+    "modules": ["example_api", "serde_json", "flate2::read", "image"],
     "conversions": {"serde_json": "deserialize_json", "flate2::read": "reader", "image": "mime_type"}
   }
 ]

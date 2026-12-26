@@ -37,7 +37,7 @@ defmodule SnakeBridge.Observer.Linked do
         exe,
         root
       )
-      when is_map(modules) and map_size(modules) in 1..128 do
+      when is_list(modules) and length(modules) in 1..128 do
     adapters = %{
       "deserialize_json" => :deserialize_json,
       "reader" => :reader,
@@ -75,7 +75,7 @@ defmodule SnakeBridge.Observer.Linked do
     end
   end
 
-  @doc "Resolve source modules against direct Cargo dependencies. Public re-export paths are supplied by the build."
+  @doc "Resolve public namespaces and their crate-local re-exports from locked Cargo library targets."
   def rust_inventory(observer, manifest, modules) do
     {data, 0} =
       System.cmd("cargo", [
@@ -98,15 +98,15 @@ defmodule SnakeBridge.Observer.Linked do
     project = Enum.find(packages, &(&1["id"] == root))
     node = Enum.find(nodes, &(&1["id"] == root))
 
-    for {namespace, relative} <- Enum.sort(modules) do
-      [crate | _] = String.split(namespace, "::")
+    for namespace <- Enum.sort(modules) do
+      [crate | scope] = String.split(namespace, "::")
 
       id =
         if crate == project["name"],
           do: root,
           else: Enum.find(node["deps"], &(&1["name"] == crate)) |> Map.fetch!("pkg")
 
-      {:ok, _, _, resolution} =
+      {:ok, _, path, resolution} =
         SnakeBridge.Observer.Cargo.resolve(
           metadata,
           %{
@@ -118,23 +118,15 @@ defmodule SnakeBridge.Observer.Linked do
           Path.dirname(manifest)
         )
 
-      package = Enum.find(packages, &(&1["id"] == id))
+      {json, 0} = System.cmd(observer, ["--namespace", path | scope])
+      %{"sources" => sources} = inventory = JSON.decode!(json)
+      true = sources[Path.basename(path)] == resolution["module_sha256"]
 
-      unless Path.type(relative) == :relative and ".." not in Path.split(relative),
-        do: raise(ArgumentError, "expected relative source")
-
-      path = Path.join(Path.dirname(package["manifest_path"]), relative)
-      {:ok, source} = SnakeBridge.Build.bounded_read(path, 4_194_304)
-      {json, 0} = System.cmd(observer, ["--api", "--source", path])
-      {:ok, ^source} = SnakeBridge.Build.bounded_read(path, 4_194_304)
-
-      %{
+      Map.merge(inventory, %{
         "namespace" => namespace,
         "resolution" => resolution,
-        "file" => relative,
-        "source_sha256" => digest(source),
-        "items" => JSON.decode!(json)
-      }
+        "source_sha256" => digest(canonical(sources))
+      })
     end
   end
 

@@ -51,7 +51,7 @@ readiness, reuse, and cleanup even on failure.
 
 ## Discover and review bindings
 
-[The manifest](libraries.json) names packages, Rust source modules and conversion policies. [The generator](generate.exs) uses the same linked frontend as `mix snakebridge.bind`. The runner writes each inventory and review to `generated/python.review.json` or `generated/rust.review.json`. Inspect selected routes, unsupported reasons and the plan ID before approving a deployment. The runner accepts individual pins in `SNAKEBRIDGE_PYTHON_PLAN` and `SNAKEBRIDGE_RUST_PLAN`. A changed plan fails emission.
+[The manifest](libraries.json) names packages, public Rust namespaces and conversion policies. [The generator](generate.exs) uses the same linked frontend as `mix snakebridge.bind`. The runner writes each inventory and review to `generated/python.review.json` or `generated/rust.review.json`. Inspect selected routes, unsupported reasons and the plan ID before approving a deployment. The runner accepts individual pins in `SNAKEBRIDGE_PYTHON_PLAN` and `SNAKEBRIDGE_RUST_PLAN`. A changed plan fails emission.
 
 To review both languages as a single build after preparation, work from `examples`. Put the prepared interpreter and Rust observer on PATH or give each manifest entry its own `executable` path relative to the manifest. On Linux the default tools live in `.venv/bin` and `../native/target/debug`. Windows uses `.venv/Scripts` and the signed Cargo target’s `debug` directory.
 
@@ -66,9 +66,9 @@ Use the combined plan’s `id` for `REVIEWED_ID`. The destination must be new. I
 |---|---|
 | orjson | `loads` and `dumps` exchange bytes and nested JSON values. The installed stub supplies type alternatives. The manifest narrows `Any` to JSON with string keys, finite numbers and signed 64-bit integers. |
 | gzip | `compress` uses a bytes policy because the observed signature lacks type annotations. The guest omits defaulted arguments. Unbounded decompression is excluded by the lack of a safe projection. |
-| Pillow | `PIL.Image.getmodebands` and `getmodebase` describe a pixel mode. |
+| Pillow | `PIL.Image.getmodebands`, `getmodebase` and `getmodetype` describe a pixel mode. The runner also checks 32-bit integer byte order. |
 | serde_json | `from_slice` and `from_str` parse into a concrete Value and return JSON text. |
-| flate2 | `gz_encoder_new`, `gz_decoder_new` and `multi_gz_decoder_new` read the constructed reader into at most 256 KiB. Overflow is a foreign error. |
+| flate2 | `gz_encoder_new`, `gz_decoder_new` and `multi_gz_decoder_new` read the constructed reader into at most 256 KiB. Overflow is a foreign error. The same policy discovers the Deflate and zlib constructors in `flate2::read`. Each format is checked against Erlang’s zlib module. |
 | image | `guess_format` returns a MIME type from a signature. It does not decode pixels. |
 
 ```elixir

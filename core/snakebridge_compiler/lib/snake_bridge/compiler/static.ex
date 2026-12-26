@@ -163,7 +163,9 @@ defmodule SnakeBridge.Compiler.Static do
         "ctx, arg",
         ", " <> input_type(e["input"]),
         Map.fetch!(@types, e["output"]),
-        String.trim("Call #{e["library"]}.#{e["symbol"]}.\n\n" <> doc),
+        String.trim(
+          "Call #{e["library"]}.#{e["symbol"]}.\n\n" <> projection_doc(e["input"], doc)
+        ),
         "SnakeBridge.Runtime.unary(ctx, #{inspect(e["ref"])}, arg, #{inspect(mode)})"
       )
     end
@@ -177,6 +179,19 @@ defmodule SnakeBridge.Compiler.Static do
     artifact = Compiler.artifact(module, rows, header, render)
     {%{artifact | source: IO.iodata_to_binary(Code.format_string!(artifact.source))}, exports}
   end
+
+  defp projection_doc("reader", _),
+    do: "Read compressed bytes in memory. Output beyond 262,144 bytes returns a completed error."
+
+  defp projection_doc("compression", _),
+    do:
+      "Pass bytes or a map with data (bytes), optional compresslevel (0..9) and mtime (nil or u32). Omitted options use upstream defaults."
+
+  defp projection_doc("bmp", _),
+    do:
+      "Return [width, height] for a complete 24-bit uncompressed BMP with a 54-byte header and dimensions up to 4096."
+
+  defp projection_doc(_, doc), do: doc
 
   defp input_type("compression"), do: "Snakepit.Core.Value.Bytes.t() | map()"
   defp input_type(type) when type in ["reader", "bmp"], do: @types["bytes"]
@@ -312,10 +327,12 @@ defmodule SnakeBridge.Compiler.Static do
   end
 
   defp call(path, %{"adapter" => :dimensions}, _) do
+    [crate | _] = String.split(path, "::")
+
     """
     {
       let data = Vec::<u8>::read(v,b)?;
-      let reader = image::ImageReader::with_format(std::io::Cursor::new(data),image::ImageFormat::Bmp);
+      let reader = #{crate}::ImageReader::with_format(std::io::Cursor::new(data),#{crate}::ImageFormat::Bmp);
       let (width,height) = #{path}(reader)#{@foreign};
       vec![i64::from(width),i64::from(height)].write()
     }

@@ -15,18 +15,24 @@ for language <- System.argv() do
 
   spec = Observer.library(entry, tool, __DIR__)
   inventory = spec.observation["modules"]
-  mode = if Map.has_key?(spec, :preferred), do: :preferred, else: :full
-  {:ok, plan} = Surface.plan([spec], mode)
+  {:ok, plan} = Surface.plan([spec], :preferred)
   review = Surface.review(plan)
 
-  Observer.publish(
-    "generated/#{language}.review.json",
-    JSON.encode!(%{review: review, inventory: inventory})
-  )
+  path = "generated/#{language}.review.json"
+
+  if File.regular?(path) do
+    [prior] = JSON.decode!(File.read!(path))["review"]["libraries"]
+    [current] = review.libraries
+    diff = SnakeBridge.Compiler.Integration.semantic_diff(prior["public_api"], current.public_api)
+
+    if diff.added != [] or diff.removed != [],
+      do: IO.inspect(Map.take(diff, [:added, :removed]), label: "#{language} public API changes")
+  end
 
   {:ok, [build]} =
     Surface.emit(plan, System.get_env("SNAKEBRIDGE_" <> String.upcase(language) <> "_PLAN"))
 
+  Observer.publish(path, JSON.encode!(%{review: review, inventory: inventory}))
   [wrapper] = build.elixir
   [exports | native] = build.guest
   Observer.publish("generated/lib/#{language}.ex", wrapper.source)

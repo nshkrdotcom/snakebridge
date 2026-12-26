@@ -53,6 +53,9 @@ defmodule Mix.Tasks.Snakebridge.Bind do
     Enum.map(libraries, &library(&1, Path.dirname(manifest), mode))
   end
 
+  defp library(%{"profile" => "linked", "preferred" => _}, _, :full),
+    do: Mix.raise("Remove --full to honor the linked preferred selection")
+
   defp library(%{"profile" => "linked", "language" => language} = entry, root, _) do
     tool =
       case language do

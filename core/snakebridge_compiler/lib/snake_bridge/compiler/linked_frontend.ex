@@ -246,6 +246,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       first["kind"] not in ["positional_only", "positional_or_keyword"] or not optional ->
         "requires_one_positional_argument"
 
+      conversion == "compression" and hint != nil ->
+        "conflicting_type_policy"
+
       :conflict in [input, output] ->
         "conflicting_type_policy"
 

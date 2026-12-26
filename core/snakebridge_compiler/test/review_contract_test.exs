@@ -45,6 +45,52 @@ defmodule SnakeBridge.ReviewContractTest do
     assert binding.ir.lowering.path == ["Public", "method"]
   end
 
+  test "linked Python reconciles partial evidence and accepts its own positional pin" do
+    alias Compiler.{LinkedFrontend, Surface}
+    route = ["sample", "MixedCase"]
+
+    signature = %{
+      "parameters" => [
+        %{"kind" => "positional_only", "type" => "integer"},
+        %{"kind" => "keyword_only", "default" => %{"status" => "present_unknown"}}
+      ],
+      "returns" => "unknown"
+    }
+
+    observed = %{
+      "root" => "sample",
+      "failures" => [],
+      "environment" => %{
+        "modules" => [%{"identity" => ["sample"], "content_sha256" => String.duplicate("a", 64)}]
+      },
+      "symbols" => [
+        %{
+          "identity" => route,
+          "kind" => "call",
+          "activity" => "sync",
+          "signatures" => [signature]
+        }
+      ]
+    }
+
+    spec = fn input ->
+      LinkedFrontend.library(:python, "Reviewed.Sample", [observed], %{
+        types: %{route => {input, "string"}}
+      })
+    end
+
+    library = spec.("i64")
+    assert {:ok, plan} = Surface.plan([library])
+    assert [%{"name" => "mixed_case"} = pin] = hd(plan.libraries).public_api
+    assert {:ok, ^plan} = Surface.plan([Map.put(library, :public_api, [pin])])
+
+    assert {:error, :public_api_drift} =
+             Surface.plan([Map.put(library, :public_api, [%{pin | "arity" => 3}])])
+
+    assert {:ok, blocked} = Surface.plan([spec.("bytes")])
+    assert [%{reason: "conflicting_type_policy"}] = hd(blocked.libraries).entries
+  end
+
   test "unavailable unary signature requires accepted matching declaration" do
     row = ~w(retain builtins bytearray bytes handle)
 

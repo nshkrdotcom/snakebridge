@@ -125,6 +125,9 @@ defmodule Render do
 
     ^bytes = :zlib.gunzip(packed)
 
+    {:ok, %Bytes{data: <<31, 139, 8, _, 42::little-32, _::binary>>}} =
+      api.compress(ctx, %{"data" => %Bytes{data: bytes}, "mtime" => 42})
+
     for bad <- ["invalid", :zlib.gzip(:binary.copy("x", 262_145))] do
       %{status: :completed, error: %{code: "foreign_error"}} =
         api.decompress_outcome(ctx, %Bytes{data: bad})

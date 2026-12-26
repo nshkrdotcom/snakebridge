@@ -2,6 +2,12 @@ defmodule SnakeBridge.Observer.Linked do
   @moduledoc "Acquire module inventories and selected source evidence with the prepared observer."
   alias SnakeBridge.Compiler.LinkedFrontend
 
+  defmodule ObservationError do
+    defexception [:stage, :module, :interpreter, :reason]
+    @impl true
+    def message(error), do: "Python observation failed " <> inspect(Map.from_struct(error))
+  end
+
   @doc "Build the linked Surface input from a trusted library manifest and a prepared tool."
   def library(entry, exe, root) do
     spec = acquire(entry, exe, root)
@@ -119,8 +125,7 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   defp observation_error(stage, module, exe, reason) do
-    raise ArgumentError,
-          inspect(%{stage: stage, module: module, interpreter: exe, reason: reason})
+    raise ObservationError, stage: stage, module: module, interpreter: exe, reason: reason
   end
 
   @doc "Resolve public namespaces and their crate-local re-exports from locked Cargo library targets."

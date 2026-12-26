@@ -1,34 +1,56 @@
 Code.require_file("paths.exs", __DIR__)
-
-alias SnakeBridge.Compiler.Static, as: Compiler
+alias SnakeBridge.Compiler.{LinkedFrontend, Surface}
 alias SnakeBridge.Observer.Linked, as: Observer
 
-if "python" in System.argv() do
-  rows = [
-    ~w(render markdown markdown string string),
-    ~w(compact_json media_api compact_json bytes bytes),
-    ~w(compress media_api Archive.compress bytes bytes),
-    ~w(decompress media_api Archive.decompress bytes bytes),
-    ~w(thumbnail media_api thumbnail bytes bytes)
-  ]
+for language <- System.argv() do
+  {kind, module, inventory, policy} =
+    case language do
+      "python" ->
+        modules =
+          Observer.python_inventory(
+            Path.expand(ExamplePaths.python()),
+            ~w(markdown orjson gzip PIL.Image)
+          )
 
-  evidence = Observer.python(Path.expand(ExamplePaths.python()), rows)
-  {source, exports} = Compiler.python("PythonExamples", rows, evidence)
-  Observer.publish("generated/lib/python.ex", source)
-  Observer.publish("generated/python.json", exports)
-end
+        {:python, "PythonExamples", modules,
+         %{
+           rename: %{["markdown", "markdown"] => "render"},
+           types: %{
+             ["orjson", "loads"] => {"bytes", "json"},
+             ["orjson", "dumps"] => {"json", "bytes"},
+             ["gzip", "compress"] => {"bytes", "bytes"}
+           }
+         }}
 
-if "rust" in System.argv() do
-  functions =
-    Observer.rust(
-      ExamplePaths.observer(),
-      "rust/src/lib.rs",
-      "example_api",
-      ~w(render compact_json compress decompress thumbnail)
-    )
+      "rust" ->
+        modules =
+          Observer.rust_inventory(ExamplePaths.observer(), "rust/Cargo.toml", %{
+            "example_api" => "src/lib.rs",
+            "serde_json" => "src/de.rs",
+            "flate2::read" => "src/gz/read.rs",
+            "image" => "src/io/free_functions.rs"
+          })
 
-  {source, exports, main} = Compiler.rust("RustExamples", functions, %{})
-  Observer.publish("generated/lib/rust.ex", source)
-  Observer.publish("generated/rust.json", exports)
-  Observer.publish("rust/generated/main.rs", main)
+        {:rust, "RustExamples", modules,
+         %{"serde_json" => :deserialize_json, "flate2::read" => :reader, "image" => :mime_type}}
+    end
+
+  {:ok, plan} = LinkedFrontend.plan(kind, module, inventory, policy)
+  review = Surface.review(plan)
+
+  Observer.publish(
+    "generated/#{language}.review.json",
+    JSON.encode!(%{review: review, inventory: inventory})
+  )
+
+  {:ok, [build]} =
+    Surface.emit(plan, System.get_env("SNAKEBRIDGE_" <> String.upcase(language) <> "_PLAN"))
+
+  [wrapper] = build.elixir
+  [exports | native] = build.guest
+  Observer.publish("generated/lib/#{language}.ex", wrapper.source)
+  Observer.publish("generated/#{language}.json", exports.source)
+
+  for file <- native,
+      do: Observer.publish("rust/generated/" <> Path.basename(file.path), file.source)
 end

@@ -44,8 +44,8 @@ defmodule Render do
         both(profile, api, name)
 
       "media" ->
-        IO.puts("\n#{lang} / JSON, gzip and BMP · 1 guest")
-        with_clients(profile, 1, fn [ctx] -> media(api, ctx) end)
+        IO.puts("\n#{lang} / JSON, gzip and image metadata · 1 guest")
+        with_clients(profile, 1, fn [ctx] -> media(lang, api, ctx) end)
 
       "basic" ->
         IO.puts("\n#{name} / Basic · 1 guest · 1 call")
@@ -68,35 +68,45 @@ defmodule Render do
     IO.puts("PASS · results checked and guest cleanup confirmed")
   end
 
-  defp media(api, ctx) do
-    document = %Bytes{data: ~s({"z": [true,null], "a": "東京"})}
-    {:ok, %Bytes{data: ~s({"a":"東京","z":[true,null]})}} = api.compact_json(ctx, document)
+  defp media("python", api, ctx) do
+    data = %{"a" => "東京", "z" => [true, nil, 42]}
+    {:ok, %Bytes{data: encoded}} = api.dumps(ctx, data)
+    ^data = JSON.decode!(encoded)
+    {:ok, ^data} = api.loads(ctx, %Bytes{data: encoded})
 
     %{status: :completed, error: %{code: "foreign_error"}} =
-      api.compact_json_outcome(ctx, %Bytes{data: "["})
+      api.loads_outcome(ctx, %Bytes{data: "["})
 
     bytes = <<0, 255, 128, 42>>
     {:ok, %Bytes{data: compressed}} = api.compress(ctx, %Bytes{data: bytes})
     ^bytes = :zlib.gunzip(compressed)
-    {:ok, %Bytes{data: ^bytes}} = api.decompress(ctx, %Bytes{data: :zlib.gzip(bytes)})
+    {:ok, 4} = api.getmodebands(ctx, "RGBA")
+    {:ok, "RGB"} = api.getmodebase(ctx, "RGBA")
+    IO.puts("  orjson values · gzip compression · Pillow mode metadata")
+  end
+
+  defp media("rust", api, ctx) do
+    json = ~s({"z": [true,null], "a": "東京"})
+    {:ok, compact} = api.from_slice(ctx, %Bytes{data: json})
+    {:ok, ^compact} = api.from_str(ctx, json)
+    true = JSON.decode!(json) == JSON.decode!(compact)
+
+    %{status: :completed, error: %{code: "foreign_error"}} =
+      api.from_slice_outcome(ctx, %Bytes{data: "["})
+
+    bytes = <<0, 255, 128, 42>>
+    {:ok, %Bytes{data: compressed}} = api.gz_encoder_new(ctx, %Bytes{data: bytes})
+    ^bytes = :zlib.gunzip(compressed)
+    {:ok, %Bytes{data: ^bytes}} = api.multi_gz_decoder_new(ctx, %Bytes{data: :zlib.gzip(bytes)})
 
     for bad <- ["invalid", :zlib.gzip(:binary.copy("x", 262_145))] do
       {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} =
-        api.decompress(ctx, %Bytes{data: bad})
+        api.gz_decoder_new(ctx, %Bytes{data: bad})
     end
 
-    # A 1x1 red pixel with row padding, stored as BGR on disk.
-    bmp =
-      <<"BM", 58::little-32, 0::32, 54::little-32, 40::little-32, 1::little-32, 1::little-32,
-        1::little-16, 24::little-16, 0::32, 4::little-32, 0::128, 0, 0, 255, 0>>
-
-    red = :binary.copy(<<255, 0, 0>>, 32 * 32)
-    {:ok, %Bytes{data: ^red}} = api.thumbnail(ctx, %Bytes{data: bmp})
-
-    {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} =
-      api.thumbnail(ctx, %Bytes{data: binary_part(bmp, 0, 54)})
-
-    IO.puts("  UTF-8 JSON · binary gzip interoperability · 32×32 RGB · invalid inputs rejected")
+    {:ok, "image/bmp"} = api.guess_format(ctx, %Bytes{data: "BM"})
+    {:error, %SnakeBridge.Error{kind: :foreign_error}} = api.guess_format(ctx, %Bytes{data: "?"})
+    IO.puts("  serde_json parsing · flate2 bounded readers · image format detection")
   end
 
   defp both({deployment, _, channel} = profile, api, name) do

@@ -65,7 +65,7 @@ For Independent use the [same examples](../examples/README.md#independent-custod
 
 ## Independent histories
 
-Prepare the contract guest and both Markdown deployments first. Run from examples in the independent environment with a private host configuration in SNAKEBRIDGE_EXAMPLE_CUSTODY. Run `mix run --no-compile ../integration/contracts/independent.exs live` and repeat with `crash` then `recover`. Use separate VMs for these commands. The crash step deliberately halts the controller after observing native and guest renewal. The controller recovers cleanup authority only. Agent qualification also requires a target-approved pair of generated modules and tables under the controller records directory, the matching target executable profiles, and a fresh denied identity for denials.exs. The cut step takes a language and a new absolute target-local marker path. The target guest appends and flushes one byte before blocking. Observe that original marker on the execution host, terminate the agent only after the recorded effect, and restart on the same address before allowing reconciliation. Verify the marker remains exactly one byte; never authorize a replay. Never reuse a failed namespace for a new test.
+Prepare the contract guests on that host using the steps above. Local histories load PyExample and RustExample from integration/contracts/generated/lib and use the matching contract deployments. The generated Markdown clients belong to the examples runner. Run from examples in the independent environment with a private host configuration in SNAKEBRIDGE_EXAMPLE_CUSTODY. Run `mix run --no-compile ../integration/contracts/independent.exs live` and repeat with `crash` then `recover`. Use separate VMs for these commands. The crash step deliberately halts the controller after observing native and guest renewal. The controller recovers cleanup authority only. Agent qualification also requires a target-approved pair of generated modules and tables under the controller records directory, the matching target executable profiles, and a fresh denied identity for denials.exs. The cut step takes a language and a new absolute target-local marker path. The target guest appends and flushes one byte before blocking. Observe that original marker on the execution host, terminate the agent only after the recorded effect, and restart on the same address before allowing reconciliation. Verify the marker remains exactly one byte; never authorize a replay. Never reuse a failed namespace for a new test.
 
 ## Local fault qualification
 
@@ -95,3 +95,7 @@ The linked guest witnesses cover exact owned byte boundaries, invalid retained
 output, typed nonfinite conversion and zero/one/two/32-handle atomic release,
 including duplicate/missing rejection and abort. Complete live checks still
 require real generated artifacts, Sub custody and target OS cleanup evidence.
+
+## Consumer versions
+
+Compiler, Runtime and Pit Core declare Elixir `~> 1.18`. The example Mix project and Sub adapters require Elixir 1.20 or later within their declared constraints. Use the qualified 1.20.5 / OTP 29 environment above for the whole stack. The lower package constraint alone does not establish a tested 1.18 installation. In examples, `MIX_ENV=client mix deps.tree --only client` should show just Runtime and Pit Core beneath the consumer.

@@ -25,12 +25,16 @@ The caller sends the request to the reserved member directly. The endpoint verif
 
 The default constructors use conventional hexadecimal trace/span identifiers; Core accepts bounded supplied IDs. Metadata is small and explicit. Do not put credentials, payloads, object reprs, or unrestricted user dictionaries in tracing metadata. There is no claim that an OpenTelemetry exporter, collector or distributed trace store is already configured by the skeleton.
 
+## Copy limits and stop evidence
+
+The linked Python guest reports a completed foreign error when a copied result exceeds a declared conversion limit. Pit can also abort publication of an oversized unscoped, handle-free reply and send a small completed error. Wrong types, uncertain resources and a lost terminal frame retain their original integrity and quarantine rules. A completed error can follow an effect. Do not retry automatically.
+
+Keep the actual stop receipt. An immediate stop may confirm physical cleanup. After the Direct endpoint exits, stop can return `{:error, :unavailable}`. A monitor DOWN confirms endpoint death only. It proves neither process-group cleanup nor a leak.
+
 ## Reconnect and retry are different decisions
 
 Reopening a transport can leave the guest's old operation unresolved. New Hello/session and incarnation evidence are required; old handles do not become valid because a transport reopened. The initial profile refuses same-incarnation recovery after endpoint uncertainty. An attached worker remains the external operator's process. An owned endpoint renews its custody pair before accepting a replacement.
 
 Only the application can decide whether a new attempt is safe after unknown execution. Side-effect deduplication must live at the actual effect boundary if exactly-once behavior is required. Durable jobs, persisted results, resource migration and cluster failover are outside this synchronous invocation contract.
-
-Sources: `0210_distributed_architecture_reset.md`; `0220_mix_composition_and_rebuild_spec.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/04-runtime-lifecycle.md`; `snake20261128.zip::snake/historical_designs/06_alternative_runtimes_and_distribution/snakepit_refactor_nexus/0007_state_consensus_isolation.md`.
 
 See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.

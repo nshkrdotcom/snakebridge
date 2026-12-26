@@ -51,7 +51,9 @@ readiness, reuse, and cleanup even on failure.
 
 ## Discover and review bindings
 
-[The manifest](libraries.json) names packages, public Rust namespaces and conversion policies. [The generator](generate.exs) uses the same linked frontend as `mix snakebridge.bind`. The runner writes each inventory and review to `generated/python.review.json` or `generated/rust.review.json`. Inspect selected routes, unsupported reasons and the plan ID before approving a deployment. The runner accepts individual pins in `SNAKEBRIDGE_PYTHON_PLAN` and `SNAKEBRIDGE_RUST_PLAN`. A changed plan fails emission.
+[The manifest](libraries.json) names packages, public Rust namespaces and conversion policies. [The generator](generate.exs) uses the same linked frontend as `mix snakebridge.bind`. Both default to preferred mode. A linked `preferred` subset conflicts with CLI `--full`. Exclusions apply in either mode. The runner reports additions and removals against the previous public API. For a named Rust collision, copy the full reviewed `public_api` into the entry and change both `name` and `outcome` for the conflicting route. CLI output puts wrappers in `lib/` and tables and Rust source in `native/<Module>/`. The runner stages those same bytes for its own Mix and Cargo builds. Review and seal each deployment separately.
+
+The runner writes each inventory and review to `generated/python.review.json` or `generated/rust.review.json`. Inspect selected routes, unsupported reasons and the plan ID before approving a deployment. The runner accepts individual pins in `SNAKEBRIDGE_PYTHON_PLAN` and `SNAKEBRIDGE_RUST_PLAN`. A changed plan fails emission.
 
 To review both languages as a single build after preparation, work from `examples`. Put the prepared interpreter and Rust observer on PATH or give each manifest entry its own `executable` path relative to the manifest. On Linux the default tools live in `.venv/bin` and `../native/target/debug`. Windows uses `.venv/Scripts` and the signed Cargo target’s `debug` directory.
 
@@ -65,11 +67,11 @@ Use the combined plan’s `id` for `REVIEWED_ID`. The destination must be new. I
 | Library | Generated calls exercised by the runner |
 |---|---|
 | orjson | `loads` and `dumps` exchange bytes and nested JSON values. The installed stub supplies type alternatives. The manifest narrows `Any` to JSON with string keys, finite numbers and signed 64-bit integers. |
-| gzip | `compress` uses a bytes policy because the observed signature lacks type annotations. The guest omits defaulted arguments. Unbounded decompression is excluded by the lack of a safe projection. |
-| Pillow | `PIL.Image.getmodebands`, `getmodebase` and `getmodetype` describe a pixel mode. The runner also checks 32-bit integer byte order. |
+| gzip | The compression policy projects an observed compressor and opens an in-memory reader for `decompress`. A read beyond 256 KiB completes with a foreign error. Raw one-shot decompression has no approved projection. |
+| Pillow | `dimensions` projects lazy image opening to [width, height]. The runner also checks mode metadata and integer byte order. |
 | serde_json | `from_slice` and `from_str` parse into a concrete Value and return JSON text. |
 | flate2 | `gz_encoder_new`, `gz_decoder_new` and `multi_gz_decoder_new` read the constructed reader into at most 256 KiB. Overflow is a foreign error. The same policy discovers the Deflate and zlib constructors in `flate2::read`. Each format is checked against Erlang’s zlib module. |
-| image | `guess_format` returns a MIME type from a signature. It does not decode pixels. |
+| image | `image_reader_into_dimensions` reads dimensions from BMP bytes. `guess_format` returns MIME text. |
 
 ```elixir
 alias Snakepit.Core.Value.Bytes
@@ -77,6 +79,8 @@ alias Snakepit.Core.Value.Bytes
 <<0, 255>> = :zlib.gunzip(archive)
 {:ok, 4} = PythonExamples.getmodebands(ctx, "RGBA")
 ```
+
+For compression options, pass `%{"data" => bytes, "compresslevel" => 1, "mtime" => nil}`. The guest passes data positionally, sends only supplied keywords and preserves explicit Python None. Both image calls accept complete uncompressed 24-bit bottom-up BMPs with a 54-byte header, padded rows, at most 4096 on each axis and the normal 1 MiB value budget. They inspect dimensions without decoding pixels. Reader limits bound returned data. CPU and total library allocations still depend on the trusted implementation.
 
 Use the generated `*_outcome` function for the original receipt. See the [compiler scope](../core/snakebridge_compiler/README.md#linked-discovery) for limits.
 

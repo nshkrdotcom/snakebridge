@@ -55,7 +55,7 @@ The initial ordinary-awaitable policy is `refuse`: an awaitable is not returned 
 
 After a cursor advances, a failure anywhere in value validation or complete-frame encoding invalidates it terminally. The completed error `cursor_item_encoding_failed` identifies advancement, invalidation and cleanup status. No later pull silently skips the item. Failed/hung finalization retains cleanup responsibility and blocks session reuse; uncertain delivery remains unknown. `:copy`, `:strict_copy`, and `:ref` are Context controls, not Python kwargs. Materialization is a copied snapshot with the reference lifetime unchanged.
 
-Sources: `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/04-runtime-lifecycle.md`; `snake20261127.zip::snakepit_bridge_slop_report/snakebridge/06-findings.md` (R-06–R-13); `snake20261128.zip::snake/historical_designs/06_alternative_runtimes_and_distribution/ferrousbridge/03_b_resource_lifecycle_design.md`; `snake20261128.zip::snake/historical_designs/06_alternative_runtimes_and_distribution/elixir_py/0240_claude.md`.
+
 
 ### ABI 2 changes
 

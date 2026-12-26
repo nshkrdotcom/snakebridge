@@ -5,6 +5,10 @@ use std::{
 
 fn main() -> Result<(), String> {
     let mut args = env::args().skip(1).peekable();
+    let api = args.peek().map(String::as_str) == Some("--api");
+    if api {
+        args.next();
+    }
     let input: Box<dyn Read> = if args.peek().map(String::as_str) == Some("--source") {
         args.next();
         let file = args.next().ok_or("missing source path")?;
@@ -12,16 +16,24 @@ fn main() -> Result<(), String> {
     } else {
         Box::new(io::stdin())
     };
-    let module = args.next().ok_or("expected dependency module")?;
+    let module = args.next();
     let selected: std::collections::BTreeSet<_> = args.collect();
     let mut source = String::new();
     input
         .take(4_194_305)
         .read_to_string(&mut source)
         .map_err(|e| e.to_string())?;
+    if api {
+        println!("{}", snakebridge_rust_observer::api(&source)?);
+        return Ok(());
+    }
     println!(
         "{}",
-        snakebridge_rust_observer::inventory(&module, &source, selected)?
+        snakebridge_rust_observer::inventory(
+            &module.ok_or("expected dependency module")?,
+            &source,
+            selected
+        )?
     );
     Ok(())
 }

@@ -174,3 +174,69 @@ mod tests {
         }
     }
 }
+
+/// Record public declarations before applying any transport type restrictions.
+pub fn api(source: &str) -> Result<Value, String> {
+    use quote::ToTokens;
+    if source.len() > 4_194_304 {
+        return Err("source limit".into());
+    }
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let mut rows = Vec::new();
+    let mut record = |owner: Option<&Type>,
+                      sig: &syn::Signature,
+                      attrs: &[syn::Attribute],
+                      conditional: bool| {
+        let tokens = |ty: &Type| ty.to_token_stream().to_string().replace(' ', "");
+        let args: Vec<_> = sig
+            .inputs
+            .iter()
+            .map(|arg| match arg {
+                FnArg::Typed(p) => tokens(&p.ty),
+                FnArg::Receiver(_) => "self".into(),
+            })
+            .collect();
+        let result = match &sig.output {
+            ReturnType::Default => "()".into(),
+            ReturnType::Type(_, ty) => tokens(ty),
+        };
+        let restricted = conditional
+            || sig.unsafety.is_some()
+            || sig.asyncness.is_some()
+            || sig.abi.is_some()
+            || sig.variadic.is_some()
+            || attrs.iter().any(|a| {
+                a.path().is_ident("deprecated")
+                    || a.path().is_ident("cfg")
+                    || a.path().is_ident("cfg_attr")
+                    || (a.path().is_ident("doc")
+                        && a.meta.to_token_stream().to_string().contains("(hidden)"))
+            });
+        rows.push(json!({"owner":owner.map(tokens),"name":sig.ident.to_string(),"signature":sig.to_token_stream().to_string(),"args":args,"result":result,"restricted":restricted,"generic":!sig.generics.params.is_empty()}));
+    };
+    for item in &file.items {
+        match item {
+            Item::Fn(f) if matches!(f.vis, Visibility::Public(_)) => {
+                record(None, &f.sig, &f.attrs, false)
+            }
+            Item::Impl(i) if i.trait_.is_none() => {
+                let conditional = i
+                    .attrs
+                    .iter()
+                    .any(|a| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr"));
+                for member in &i.items {
+                    if let syn::ImplItem::Fn(f) = member {
+                        if matches!(f.vis, Visibility::Public(_)) {
+                            record(Some(&i.self_ty), &f.sig, &f.attrs, conditional);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if rows.len() > 4096 {
+        return Err("inventory limit".into());
+    }
+    Ok(Value::Array(rows))
+}

@@ -1,5 +1,68 @@
 defmodule SnakeBridge.Observer.Linked do
-  @moduledoc "Acquire explicitly selected source evidence with the prepared observer."
+  @moduledoc "Acquire module inventories and selected source evidence with the prepared observer."
+  def python_inventory(exe, modules) do
+    {:ok, root} = SnakeBridge.Observer.python_path()
+
+    for module <- Enum.sort(modules) do
+      args =
+        SnakeBridge.Env.bundled_args([{root, "snakebridge_observe"}], [], "snakebridge_observe", [
+          "--module",
+          module,
+          "--surface",
+          "preferred"
+        ])
+
+      {data, 0} = System.cmd(exe, args)
+      %{"root" => ^module} = JSON.decode!(data)
+    end
+  end
+
+  @doc "Resolve source modules against direct Cargo dependencies. Public re-export paths are supplied by the build."
+  def rust_inventory(observer, manifest, modules) do
+    {data, 0} =
+      System.cmd("cargo", [
+        "metadata",
+        "--format-version",
+        "1",
+        "--locked",
+        "--manifest-path",
+        manifest
+      ])
+
+    %{"packages" => packages, "resolve" => %{"root" => root, "nodes" => nodes}} =
+      JSON.decode!(data)
+
+    project = Enum.find(packages, &(&1["id"] == root))
+    node = Enum.find(nodes, &(&1["id"] == root))
+
+    for {namespace, relative} <- Enum.sort(modules) do
+      [crate | _] = String.split(namespace, "::")
+
+      id =
+        if crate == project["name"],
+          do: root,
+          else: Enum.find(node["deps"], &(&1["name"] == crate)) |> Map.fetch!("pkg")
+
+      package = Enum.find(packages, &(&1["id"] == id))
+
+      unless Path.type(relative) == :relative and ".." not in Path.split(relative),
+        do: raise(ArgumentError, "expected relative source")
+
+      path = Path.join(Path.dirname(package["manifest_path"]), relative)
+      {:ok, source} = SnakeBridge.Build.bounded_read(path, 4_194_304)
+      {json, 0} = System.cmd(observer, ["--api", "--source", path])
+      {:ok, ^source} = SnakeBridge.Build.bounded_read(path, 4_194_304)
+
+      %{
+        "namespace" => namespace,
+        "version" => package["version"],
+        "file" => relative,
+        "source_sha256" => digest(source),
+        "items" => JSON.decode!(json)
+      }
+    end
+  end
+
   def rust(observer, path, library, symbols) do
     {data, 0} = System.cmd(observer, ["--source", path, library | symbols])
     %{"functions" => functions, "failures" => failures} = JSON.decode!(data)

@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 syn.workspace = true
+quote = "1"
 serde_json.workspace = true
 
 [lints]

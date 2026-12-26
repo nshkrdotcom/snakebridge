@@ -139,42 +139,6 @@ pub fn inventory(
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::inventory;
-    use std::collections::BTreeSet;
-
-    #[test]
-    fn supported_fallible_result_remains_explicit() {
-        for ty in ["i64", "Vec<u8>"] {
-            let source = format!("pub fn check(v: {ty}) -> Result<{ty}, String> {{ Ok(v) }}");
-            let recorded = inventory("fixture", &source, BTreeSet::from(["check".into()])).unwrap();
-            let value: serde_json::Value = serde_json::from_str(&recorded).unwrap();
-            assert_eq!(
-                value["functions"]["fixture::check"]["result"],
-                format!("Result<{ty},String>")
-            );
-        }
-    }
-
-    #[test]
-    fn unsupported_owned_or_borrowed_results_fail_selected_observation() {
-        for result in [
-            "Result<Vec<i64>, String>",
-            "Result<String, String>",
-            "&str",
-            "Vec<Vec<u8>>",
-        ] {
-            let source = format!("pub fn check(v: i64) -> {result} {{ panic!() }}");
-            assert!(inventory("fixture", &source, BTreeSet::from(["check".into()])).is_err());
-            let recorded = inventory("fixture", &source, BTreeSet::new()).unwrap();
-            let value: serde_json::Value = serde_json::from_str(&recorded).unwrap();
-            assert!(value["functions"].as_object().unwrap().is_empty());
-            assert!(value["failures"]["fixture::check"].is_string());
-        }
-    }
-}
-
 /// Record public declarations before applying any transport type restrictions.
 pub fn api(source: &str) -> Result<Value, String> {
     use quote::ToTokens;
@@ -239,4 +203,40 @@ pub fn api(source: &str) -> Result<Value, String> {
         return Err("inventory limit".into());
     }
     Ok(Value::Array(rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inventory;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn supported_fallible_result_remains_explicit() {
+        for ty in ["i64", "Vec<u8>"] {
+            let source = format!("pub fn check(v: {ty}) -> Result<{ty}, String> {{ Ok(v) }}");
+            let recorded = inventory("fixture", &source, BTreeSet::from(["check".into()])).unwrap();
+            let value: serde_json::Value = serde_json::from_str(&recorded).unwrap();
+            assert_eq!(
+                value["functions"]["fixture::check"]["result"],
+                format!("Result<{ty},String>")
+            );
+        }
+    }
+
+    #[test]
+    fn unsupported_owned_or_borrowed_results_fail_selected_observation() {
+        for result in [
+            "Result<Vec<i64>, String>",
+            "Result<String, String>",
+            "&str",
+            "Vec<Vec<u8>>",
+        ] {
+            let source = format!("pub fn check(v: i64) -> {result} {{ panic!() }}");
+            assert!(inventory("fixture", &source, BTreeSet::from(["check".into()])).is_err());
+            let recorded = inventory("fixture", &source, BTreeSet::new()).unwrap();
+            let value: serde_json::Value = serde_json::from_str(&recorded).unwrap();
+            assert!(value["functions"].as_object().unwrap().is_empty());
+            assert!(value["failures"]["fixture::check"].is_string());
+        }
+    }
 }

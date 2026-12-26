@@ -2,7 +2,6 @@
 
 import hashlib
 import importlib
-import inspect
 import json
 import math
 import re
@@ -14,8 +13,8 @@ MAX_BYTES = 1_048_576
 MAX_ITEMS = 9_999
 _HANDLE_LIMIT = 32
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
-_SYMBOL = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\Z", re.ASCII)
-_CALLABLE = re.compile(r"(?:[A-Z][A-Za-z0-9_]*\.)?[a-z][a-z0-9_]*\Z", re.ASCII)
+_MODULE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\Z", re.ASCII)
+_SYMBOL = re.compile(r"[a-z][a-z0-9_]*\Z", re.ASCII)
 _TYPES = {"i64", "float", "boolean", "bytes", "string", "list", "handle", "json"}
 
 
@@ -59,8 +58,8 @@ def export_row(row):
     if type(row) is not dict or set(row) != fields:
         raise ValueError("invalid export")
     if (row["language"] != "python" or not text(row["name"], 256)
-            or type(row["library"]) is not str or len(row["library"]) > 256 or not _SYMBOL.fullmatch(row["library"])
-            or type(row["symbol"]) is not str or len(row["symbol"]) > 256 or not _CALLABLE.fullmatch(row["symbol"])
+            or type(row["library"]) is not str or len(row["library"]) > 256 or not _MODULE.fullmatch(row["library"])
+            or type(row["symbol"]) is not str or len(row["symbol"]) > 256 or not _SYMBOL.fullmatch(row["symbol"])
             or type(row["input"]) is not str or type(row["output"]) is not str
             or row["input"] not in _TYPES or row["output"] not in _TYPES
             or row["input"] == row["output"] == "handle"):
@@ -233,15 +232,7 @@ class Handler:
             )
             if file_digest(source) != row["source_sha256"]:
                 raise ValueError(f"changed library: {row['library']}")
-            path = row["symbol"].split(".")
-            owner = module
-            if len(path) == 2:
-                owner = getattr(module, path[0])
-                if not isinstance(owner, type) or not isinstance(
-                    inspect.getattr_static(owner, path[1]), (classmethod, staticmethod)
-                ):
-                    raise ValueError("expected class or static method")
-            func = getattr(owner, path[-1])
+            func = getattr(module, row["symbol"])
             if not callable(func):
                 raise ValueError("export is not callable")
             self.exports[row["name"]] = (row, func)

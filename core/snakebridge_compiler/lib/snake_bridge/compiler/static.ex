@@ -35,7 +35,7 @@ defmodule SnakeBridge.Compiler.Static do
   defp project([name, library, symbol, input, output], language, evidence, native) do
     {observed, digest} = source(language, name, library, symbol, evidence)
 
-    with :ok <- validate_export(language, name, library, symbol, input, output) do
+    with :ok <- validate_export(name, library, symbol, input, output) do
       cond do
         language == "python" and not python_evidence?(observed, library, symbol, input, output) ->
           {:error, {:invalid_static_evidence, name}}
@@ -102,18 +102,15 @@ defmodule SnakeBridge.Compiler.Static do
     {observed, digest}
   end
 
-  defp validate_export(language, name, library, symbol, input, output) do
+  defp validate_export(name, library, symbol, input, output) do
     plain = ~r/\A[a-z][a-z0-9_]*\z/
-
-    callable =
-      if language == "python", do: ~r/\A(?:[A-Z][A-Za-z0-9_]*\.)?[a-z][a-z0-9_]*\z/, else: plain
 
     cond do
       not Compiler.name?(name) ->
         {:error, :invalid_export_name}
 
       not (is_binary(library) and byte_size(library) <= 256 and Regex.match?(plain, library) and
-             is_binary(symbol) and byte_size(symbol) <= 256 and Regex.match?(callable, symbol)) ->
+             is_binary(symbol) and byte_size(symbol) <= 256 and Regex.match?(plain, symbol)) ->
         {:error, {:invalid_symbol, name}}
 
       not (Map.has_key?(@types, input) and Map.has_key?(@types, output)) ->
@@ -299,7 +296,8 @@ defmodule SnakeBridge.Compiler.Static do
 
   defp call(path, %{"adapter" => :deserialize_json}, input) do
     owned = if input == "string", do: "String", else: "Vec<u8>"
-    "#{path}::<serde_json::Value>(&<#{owned}>::read(v,b)?)#{@foreign}.to_string().write()"
+    [crate | _] = String.split(path, "::")
+    "#{path}::<#{crate}::Value>(&<#{owned}>::read(v,b)?)#{@foreign}.to_string().write()"
   end
 
   defp call(path, %{"adapter" => :mime_type}, _) do

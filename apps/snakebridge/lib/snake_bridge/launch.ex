@@ -387,10 +387,7 @@ defmodule SnakeBridge.Launch do
   defp export_name?(name),
     do: identifier?(name, 120) and Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, name)
 
-  defp callable?("python", name),
-    do:
-      identifier?(name, 256) and
-        Regex.match?(~r/\A(?:[A-Z][A-Za-z0-9_]*\.)?[a-z][a-z0-9_]*\z/, name)
+  defp callable?("python", name), do: symbol?(name)
 
   defp callable?("rust", name),
     do:

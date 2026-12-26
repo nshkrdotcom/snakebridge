@@ -7,7 +7,7 @@ defmodule SnakeBridgeExamples.MixProject do
     [
       app: :snakebridge_examples,
       version: "0.1.0",
-      elixir: "~> 1.20",
+      elixir: "~> 1.18",
       elixirc_paths:
         if(Mix.env() in [:prod, :independent, :both, :client], do: ["generated/lib"], else: []),
       deps: [

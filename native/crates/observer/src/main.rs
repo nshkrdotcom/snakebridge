@@ -1,3 +1,4 @@
+mod namespace;
 use std::{
     env,
     io::{self, Read},
@@ -5,9 +6,14 @@ use std::{
 
 fn main() -> Result<(), String> {
     let mut args = env::args().skip(1).peekable();
-    let api = args.peek().map(String::as_str) == Some("--api");
-    if api {
+    if args.peek().map(String::as_str) == Some("--namespace") {
         args.next();
+        let root = args.next().ok_or("missing crate root")?;
+        println!(
+            "{}",
+            namespace::discover(root.as_ref(), &args.collect::<Vec<_>>())?
+        );
+        return Ok(());
     }
     let input: Box<dyn Read> = if args.peek().map(String::as_str) == Some("--source") {
         args.next();
@@ -23,10 +29,6 @@ fn main() -> Result<(), String> {
         .take(4_194_305)
         .read_to_string(&mut source)
         .map_err(|e| e.to_string())?;
-    if api {
-        println!("{}", snakebridge_rust_observer::api(&source)?);
-        return Ok(());
-    }
     println!(
         "{}",
         snakebridge_rust_observer::inventory(

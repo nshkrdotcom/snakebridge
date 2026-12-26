@@ -1,5 +1,6 @@
 // Bounded syntax inventory for a trusted resolved source module. Never loads
-// target code. Visibility across modules and re-exports needs a graph resolver.
+// target code.
+
 use serde_json::{json, Map, Value};
 
 use syn::{FnArg, Item, ReturnType, Type, Visibility};
@@ -140,12 +141,8 @@ pub fn inventory(
 }
 
 /// Record public declarations before applying any transport type restrictions.
-pub fn api(source: &str) -> Result<Value, String> {
+pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
     use quote::ToTokens;
-    if source.len() > 4_194_304 {
-        return Err("source limit".into());
-    }
-    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let mut rows = Vec::new();
     let mut record = |owner: Option<&Type>,
                       sig: &syn::Signature,
@@ -190,7 +187,7 @@ pub fn api(source: &str) -> Result<Value, String> {
             "generic": !sig.generics.params.is_empty()
         }));
     };
-    for item in &file.items {
+    for item in items {
         match item {
             Item::Fn(f) if matches!(f.vis, Visibility::Public(_)) => {
                 record(None, &f.sig, &f.attrs, false)
@@ -214,7 +211,7 @@ pub fn api(source: &str) -> Result<Value, String> {
     if rows.len() > 4096 {
         return Err("inventory limit".into());
     }
-    Ok(Value::Array(rows))
+    Ok(rows)
 }
 
 #[cfg(test)]

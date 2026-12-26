@@ -5,6 +5,7 @@ defmodule SnakeBridge.Compiler.Static do
 
   @types %{
     "boolean" => "boolean()",
+    "json" => "term()",
     "i64" => "integer()",
     "float" => "float()",
     "bytes" => "Snakepit.Core.Value.Bytes.t()",
@@ -23,7 +24,8 @@ defmodule SnakeBridge.Compiler.Static do
          {:ok, plan} <-
            Observation.collect(Enum.sort(rows), &project(&1, language, evidence, native)),
          :ok <- Compiler.validate_selection(plan) do
-      emit(module, language, plan)
+      {artifact, exports} = emit(module, language, plan)
+      {artifact.source, exports}
     else
       false -> {:error, :invalid_static_selection}
       error -> error
@@ -171,7 +173,7 @@ defmodule SnakeBridge.Compiler.Static do
     rows = Enum.map(entries, &%{name: &1["name"], arity: 2, entry: &1})
     header = "def digest(), do: " <> inspect(hash(exports))
     artifact = Compiler.artifact(module, rows, header, render)
-    {IO.iodata_to_binary(Code.format_string!(artifact.source)), exports}
+    {%{artifact | source: IO.iodata_to_binary(Code.format_string!(artifact.source))}, exports}
   end
 
   defp hash(data), do: Base.encode16(:crypto.hash(:sha256, data), case: :lower)
@@ -238,20 +240,85 @@ defmodule SnakeBridge.Compiler.Static do
 
   defp rust_row(_, _), do: {:error, :unsupported_signature}
 
+  @doc false
+  def owned_types(arg, out) do
+    if (not fallible?(arg) and @rust[arg]) && @rust[out], do: {@rust[arg], @rust[out]}
+  end
+
+  @doc false
+  def emit_plan(module, rows, evidence_id) do
+    rows = Enum.sort_by(rows, & &1.name)
+    language = to_string(hd(rows).ir.language)
+    {artifact, exports} = emit(module, language, rows)
+    entries = JSON.decode!(exports)
+
+    native =
+      if language == "rust" do
+        functions =
+          Map.new(rows, fn %{ir: ir} ->
+            {ir.origin.family <> "::" <> ir.item,
+             %{
+               "args" => ir.lowering.args,
+               "result" => ir.lowering.result,
+               "adapter" => ir.lowering.adapter
+             }}
+          end)
+
+        [%{path: module <> "/main.rs", source: dispatch(exports, functions)}]
+      else
+        []
+      end
+
+    guest = [%{path: module <> "/exports.json", source: exports} | native]
+
+    {:ok,
+     %{
+       elixir: [artifact],
+       guest: guest,
+       bindings: Map.new(entries, &{&1["ref"], &1["binding_id"]}),
+       interfaces: Enum.sort(Enum.map(entries, & &1["ref"])),
+       generation_id: Compiler.Identity.digest({artifact.source, guest, evidence_id})
+     }}
+  end
+
+  @foreign ".map_err(|e|snakepit_guest::HandlerError::Foreign(e.to_string()))?"
+  defp call(path, %{"adapter" => :reader, "args" => args}, _) do
+    level = if length(args) == 2, do: ", Default::default()", else: ""
+
+    """
+    {
+      let data = Vec::<u8>::read(v,b)?;
+      let reader = #{path}(data.as_slice()#{level});
+      let mut out = Vec::new();
+      std::io::Read::read_to_end(&mut std::io::Read::take(reader,262145),&mut out)#{@foreign};
+      if out.len()>262144 {return Err(snakepit_guest::HandlerError::Foreign("reader output limit".into()));}
+      out.write()
+    }
+    """
+  end
+
+  defp call(path, %{"adapter" => :deserialize_json}, input) do
+    owned = if input == "string", do: "String", else: "Vec<u8>"
+    "#{path}::<serde_json::Value>(&<#{owned}>::read(v,b)?)#{@foreign}.to_string().write()"
+  end
+
+  defp call(path, %{"adapter" => :mime_type}, _) do
+    "#{path}(&Vec::<u8>::read(v,b)?)#{@foreign}.to_mime_type().to_owned().write()"
+  end
+
+  defp call(path, %{"args" => [input], "result" => out}, _) do
+    suffix = if fallible?(out), do: ".map_err(snakepit_guest::HandlerError::Foreign)?", else: ""
+    "#{path}(<#{input}>::read(v,b)?)#{suffix}.write()"
+  end
+
   defp dispatch(exports, functions) do
     arms =
       for e <- JSON.decode!(exports) do
         path = e["library"] <> "::" <> e["symbol"]
-        %{"args" => [input], "result" => out} = functions[path]
-
-        suffix =
-          if fallible?(out),
-            do: ~s[.map_err(snakepit_guest::HandlerError::Foreign)?],
-            else: ""
 
         """
         Export{retain: #{e["output"] == "handle"},borrow: #{e["input"] == "handle"},name: "#{e["name"]}",operation:"#{e["ref"]["operation_id"]}",interface:"#{e["ref"]["interface_id"]}",
-          call: |v,b| #{path}(<#{input}>::read(v,b)?)#{suffix}.write()},
+          call: |v,b| #{call(path, functions[path], e["input"])}},
         """
       end
 

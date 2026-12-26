@@ -17,7 +17,7 @@ defmodule SnakeBridge.Linked do
     do: if(supported?(spec) and valid(spec["output"], v), do: :ok, else: :error)
 
   defp supported?(spec) do
-    types = ~w(i64 boolean float bytes string list handle)
+    types = ~w(i64 boolean float bytes string list handle json)
 
     spec["input"] in types and spec["output"] in types and
       not (spec["input"] == "handle" and spec["output"] == "handle")
@@ -34,5 +34,14 @@ defmodule SnakeBridge.Linked do
   defp valid("bytes", %Bytes{data: data}), do: is_binary(data)
   defp valid("string", v), do: is_binary(v) and String.valid?(v)
   defp valid("list", v), do: is_list(v) and Enum.all?(v, &valid("i64", &1))
+  defp valid("json", v), do: json?(v, 32)
   defp valid(_, _), do: false
+  defp json?(_, depth) when depth < 0, do: false
+  defp json?(v, depth) when is_list(v), do: Enum.all?(v, &json?(&1, depth - 1))
+
+  defp json?(v, depth) when is_map(v) and not is_struct(v),
+    do: Enum.all?(v, fn {k, x} -> valid("string", k) and json?(x, depth - 1) end)
+
+  defp json?(v, _),
+    do: is_nil(v) or is_boolean(v) or is_float(v) or valid("i64", v) or valid("string", v)
 end

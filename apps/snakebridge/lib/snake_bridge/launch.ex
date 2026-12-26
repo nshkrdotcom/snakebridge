@@ -4,7 +4,7 @@ defmodule SnakeBridge.Launch do
   @metadata_limit 1_048_576
   @source_limit 16_777_216
   @packages ~w(snakebridge_guest snakepit_guest)
-  @types ~w(i64 boolean float bytes string list handle)
+  @types ~w(i64 boolean float bytes string list handle json)
   @profile_keys [:binding, :digest, :exports, :language, :manifest, :manifest_sha256]
 
   @doc "Select a prepared local deployment. Runtime never installs or discovers packages."
@@ -366,7 +366,7 @@ defmodule SnakeBridge.Launch do
     Enum.sort(Map.keys(row)) ==
       ~w(binding_id input language library name output ref source_sha256 symbol) and
       row["language"] == language and export_name?(row["name"]) and
-      symbol?(row["library"]) and callable?(language, row["symbol"]) and
+      library?(language, row["library"]) and callable?(language, row["symbol"]) and
       export_types?(row) and
       sha?(row["source_sha256"]) and sha?(row["binding_id"]) and
       export_ref?(row)
@@ -392,7 +392,17 @@ defmodule SnakeBridge.Launch do
       identifier?(name, 256) and
         Regex.match?(~r/\A(?:[A-Z][A-Za-z0-9_]*\.)?[a-z][a-z0-9_]*\z/, name)
 
-  defp callable?("rust", name), do: symbol?(name)
+  defp callable?("rust", name),
+    do:
+      identifier?(name, 256) and
+        Regex.match?(~r/\A(?:[A-Za-z][A-Za-z0-9_]*::)*[a-z][a-z0-9_]*\z/, name)
+
+  defp library?("rust", name), do: symbol?(name)
+
+  defp library?("python", name),
+    do:
+      identifier?(name, 256) and
+        Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/, name)
 
   defp symbol?(name), do: identifier?(name, 256) and Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, name)
 

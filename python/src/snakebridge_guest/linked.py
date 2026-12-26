@@ -14,9 +14,9 @@ MAX_BYTES = 1_048_576
 MAX_ITEMS = 9_999
 _HANDLE_LIMIT = 32
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
-_SYMBOL = re.compile(r"[a-z][a-z0-9_]*\Z", re.ASCII)
+_SYMBOL = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\Z", re.ASCII)
 _CALLABLE = re.compile(r"(?:[A-Z][A-Za-z0-9_]*\.)?[a-z][a-z0-9_]*\Z", re.ASCII)
-_TYPES = {"i64", "float", "boolean", "bytes", "string", "list", "handle"}
+_TYPES = {"i64", "float", "boolean", "bytes", "string", "list", "handle", "json"}
 
 
 def text(value, limit=MAX_BYTES):
@@ -59,7 +59,7 @@ def export_row(row):
     if type(row) is not dict or set(row) != fields:
         raise ValueError("invalid export")
     if (row["language"] != "python" or not text(row["name"], 256)
-            or type(row["library"]) is not str or not _SYMBOL.fullmatch(row["library"])
+            or type(row["library"]) is not str or len(row["library"]) > 256 or not _SYMBOL.fullmatch(row["library"])
             or type(row["symbol"]) is not str or len(row["symbol"]) > 256 or not _CALLABLE.fullmatch(row["symbol"])
             or type(row["input"]) is not str or type(row["output"]) is not str
             or row["input"] not in _TYPES or row["output"] not in _TYPES
@@ -105,7 +105,51 @@ def check(kind, value):
     return value
 
 
+def json_value(value, *, encode, depth=0, budget=None):
+    if budget is None:
+        budget = [MAX_ITEMS, MAX_BYTES]
+    budget[0] -= 1
+    if depth > 32 or budget[0] < 0:
+        raise ValueError("JSON structure limit")
+
+    def child(item):
+        return json_value(item, encode=encode, depth=depth + 1, budget=budget)
+
+    def string(item):
+        text(item, budget[1])
+        budget[1] -= len(item.encode())
+        return item
+
+    if encode:
+        if value is None:
+            return dict(type="null")
+        if type(value) is dict:
+            return dict(type="map", value=[[string(k), child(v)] for k, v in sorted(value.items())])
+        if type(value) is list:
+            return dict(type="list", value=[child(v) for v in value])
+        if type(value) is str:
+            string(value)
+        kind = {str: "string", bool: "boolean", float: "float", int: "i64"}.get(type(value))
+        if kind is None:
+            raise ValueError("JSON scalar")
+        return dump(value, kind)
+    if value == {"type": "null"}:
+        return None
+    if type(value) is not dict or set(value) != {"type", "value"}:
+        raise ValueError("JSON value")
+    tag, data = value["type"], value["value"]
+    if tag == "map" and type(data) is list:
+        return unique_pairs((string(k), child(v)) for k, v in data)
+    if tag == "list" and type(data) is list:
+        return [child(v) for v in data]
+    if tag not in ("string", "integer", "boolean", "float"):
+        raise ValueError("JSON scalar")
+    return string(load(value)) if tag == "string" else load(value)
+
+
 def load(v, kind=None):
+    if kind == "json":
+        return json_value(v, encode=False)
     if type(v) is not dict or set(v) != {"type", "value"} or type(v["type"]) is not str:
         raise ValueError("invalid value")
     tag = v["type"]
@@ -127,6 +171,8 @@ def load(v, kind=None):
 
 
 def dump(v, kind):
+    if kind == "json":
+        return json_value(v, encode=True)
     check(kind, v)
     if kind == "list":
         return dict(type="list", value=[dump(x, "i64") for x in v])

@@ -14,7 +14,7 @@ for lang <- ["rust", "python"], n <- [1, 2, 8] do
             Live.resources(lang, ctx)
           end)
 
-  Task.await_many(tasks, 30000)
+  Task.await_many(tasks, 30_000)
 
   if n == 1 do
     [{pid, ctx}] = clients
@@ -24,5 +24,5 @@ for lang <- ["rust", "python"], n <- [1, 2, 8] do
   for {pid, _} <- clients,
       do: {:ok, %{cleanup: {:confirmed, ^scope}}} = SnakeBridge.Direct.stop(pid)
 
-  IO.inspect({lang, n, :passed})
+  IO.puts(inspect({lang, n, :passed}))
 end

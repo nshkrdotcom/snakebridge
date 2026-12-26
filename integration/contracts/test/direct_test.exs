@@ -1,17 +1,18 @@
 defmodule Reference.DirectTest do
   use ExUnit.Case, async: true
   alias SnakeBridge.Direct
+  alias Snakepit.Core.Outcome
   @moduletag :consumer
 
   defmodule Copy do
     @behaviour Snakepit.Core.Executor
     def invoke(_, request, _),
-      do: Snakepit.Core.Outcome.completed(request, request.operation.payload["args"])
+      do: Outcome.completed(request, request.operation.payload["args"])
   end
 
   defmodule Checked do
     @behaviour Snakepit.Core.Executor
-    alias Snakepit.Core.{Admission, Catalog, Outcome, Principal, Settlement}
+    alias Snakepit.Core.{Admission, Catalog, Principal, Settlement}
 
     def invoke(_, request, opts) do
       # Fixture-owned release and principal. Only dispatch receives native arguments.

@@ -1,5 +1,8 @@
 defmodule Mix.Tasks.Snakebridge.Bind do
+  @moduledoc "Binds a reviewed observation to generated client operations."
   use Mix.Task
+  alias SnakeBridge.Compiler.{Identity, Surface}
+  alias SnakeBridge.Observer.Cargo
   @shortdoc "Generate documented Python and Rust bindings from a trusted library list"
 
   def run(args) do
@@ -12,9 +15,9 @@ defmodule Mix.Tasks.Snakebridge.Bind do
 
     case {flags[:plan], paths} do
       {true, [manifest]} ->
-        case SnakeBridge.Compiler.Surface.plan(inputs(manifest, mode), mode) do
+        case Surface.plan(inputs(manifest, mode), mode) do
           {:ok, review} ->
-            Mix.shell().info(JSON.encode!(SnakeBridge.Compiler.Surface.review(review)))
+            Mix.shell().info(JSON.encode!(Surface.review(review)))
 
           {:error, reason} ->
             Mix.raise("Planning failed #{inspect(reason)}")
@@ -59,14 +62,11 @@ defmodule Mix.Tasks.Snakebridge.Bind do
       end
 
     observation =
-      case entry do
-        %{"inventory" => path} -> read_json(Path.expand(path, root))
-        _ -> observe(lang, entry, root, mode)
-      end
+      observation(lang, entry, root, mode)
 
     declared = Map.get(entry, "library_origin", observation["library_origin"])
 
-    if SnakeBridge.Compiler.Identity.reconcile_origin(observation["library_origin"], declared) !=
+    if Identity.reconcile_origin(observation["library_origin"], declared) !=
          :ok,
        do: Mix.raise("Invalid or conflicting library origin")
 
@@ -88,6 +88,13 @@ defmodule Mix.Tasks.Snakebridge.Bind do
     if Map.has_key?(entry, "preferred"),
       do: Map.put(spec, :preferred, entry["preferred"]),
       else: spec
+  end
+
+  defp observation(lang, entry, root, mode) do
+    case entry do
+      %{"inventory" => path} -> read_json(Path.expand(path, root))
+      _ -> observe(lang, entry, root, mode)
+    end
   end
 
   defp observe(:python, %{"package" => package} = entry, root, mode) do
@@ -123,7 +130,7 @@ defmodule Mix.Tasks.Snakebridge.Bind do
   defp observe(:rust, %{"cargo_metadata" => file} = entry, root, _) do
     metadata = read_json(Path.expand(file, root))
 
-    case SnakeBridge.Observer.Cargo.resolve(metadata, entry, root) do
+    case Cargo.resolve(metadata, entry, root) do
       {:ok, crate, source, evidence} ->
         executable(entry, "snakebridge-rust-observer", root)
         |> run_observer(["--source", source, crate])

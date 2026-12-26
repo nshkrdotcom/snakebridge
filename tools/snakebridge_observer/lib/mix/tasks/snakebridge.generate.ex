@@ -1,4 +1,5 @@
 defmodule Mix.Tasks.Snakebridge.Generate do
+  @moduledoc "Generates a client from reviewed binding inputs."
   use Mix.Task
   @shortdoc "Generate a new immutable binding tree from explicit offline data"
 

@@ -95,32 +95,7 @@ defmodule SnakeBridge.Compiler.Surface do
         for row <- rows, MapSet.member?(selected_routes, row.route), do: row.projection
 
       blockers =
-        cond do
-          lib[:public_api] != nil and lib.public_api != public ->
-            ["public_api_drift"]
-
-          selected == [] ->
-            ["empty_selection"]
-
-          length(selected) > limit ->
-            ["review_selection_budget"]
-
-          Enum.any?(entries, &(&1.status == "blocked")) ->
-            ["unsupported_explicit_selection"]
-
-          length(Enum.uniq_by(selected, &{&1.operation.operation_id, &1.operation.interface_id})) !=
-              length(selected) ->
-            ["ambiguous_dispatch_pair"]
-
-          length(Enum.uniq_by(selected, & &1.name)) != length(selected) ->
-            ["name_collision"]
-
-          Compiler.validate_selection(projections) != :ok ->
-            ["invalid_export_surface"]
-
-          true ->
-            []
-        end
+        blockers(lib, public, selected, limit, entries, projections)
 
       evidence =
         Map.new(obs, fn
@@ -157,22 +132,41 @@ defmodule SnakeBridge.Compiler.Surface do
 
   defp library(_, _), do: {:error, :invalid_library}
 
+  defp blockers(lib, public, selected, limit, entries, projections) do
+    cond do
+      Map.get(lib, :public_api) not in [nil, public] ->
+        ["public_api_drift"]
+
+      selected == [] ->
+        ["empty_selection"]
+
+      length(selected) > limit ->
+        ["review_selection_budget"]
+
+      Enum.any?(entries, &(&1.status == "blocked")) ->
+        ["unsupported_explicit_selection"]
+
+      length(Enum.uniq_by(selected, &{&1.operation.operation_id, &1.operation.interface_id})) !=
+          length(selected) ->
+        ["ambiguous_dispatch_pair"]
+
+      length(Enum.uniq_by(selected, & &1.name)) != length(selected) ->
+        ["name_collision"]
+
+      Compiler.validate_selection(projections) != :ok ->
+        ["invalid_export_surface"]
+
+      true ->
+        []
+    end
+  end
+
   # The planner projects review data from IR. Frontends cannot provide an
   # independent version of the semantic contract or omit the public arity.
   defp qualify(rows, mappings) when is_map(mappings) do
     if Enum.all?(Map.keys(mappings), fn route -> Enum.any?(rows, &(&1.route == route)) end) do
       Observation.collect(rows, fn row ->
-        case Map.fetch(mappings, row.route) do
-          :error ->
-            {:ok, row}
-
-          {:ok, mapping} when not is_nil(row.projection) ->
-            with {:ok, ir} <- OperationIR.qualify(row.projection.ir, mapping),
-                 do: {:ok, put_in(row.projection.ir, ir)}
-
-          _ ->
-            {:error, :unqualified_mapping}
-        end
+        qualify_row(row, mappings)
       end)
     else
       {:error, :unqualified_mapping}
@@ -180,6 +174,20 @@ defmodule SnakeBridge.Compiler.Surface do
   end
 
   defp qualify(_, _), do: {:error, :unqualified_mapping}
+
+  defp qualify_row(row, mappings) do
+    case Map.fetch(mappings, row.route) do
+      :error ->
+        {:ok, row}
+
+      {:ok, mapping} when not is_nil(row.projection) ->
+        with {:ok, ir} <- OperationIR.qualify(row.projection.ir, mapping),
+             do: {:ok, put_in(row.projection.ir, ir)}
+
+      _ ->
+        {:error, :unqualified_mapping}
+    end
+  end
 
   defp validate_inventory(rows, language) do
     valid = fn
@@ -226,14 +234,7 @@ defmodule SnakeBridge.Compiler.Surface do
     requested = rules.include != :auto and row.route in rules.include
 
     {status, reason} =
-      cond do
-        row.reason != nil -> {if(requested, do: "blocked", else: "unsupported"), row.reason}
-        row.route in rules.exclude -> {"excluded", "consumer"}
-        requested -> {"selected", "consumer"}
-        rules.mode == :full -> {"selected", "supported"}
-        rules.include == :auto and row.root -> {"selected", "public_root"}
-        true -> {"omitted", "outside_preferred"}
-      end
+      selection(row, rules, requested)
 
     name = row.selection.name
 
@@ -263,6 +264,17 @@ defmodule SnakeBridge.Compiler.Surface do
       operation: operation,
       evidence_ref: digest(row.provenance)
     }
+  end
+
+  defp selection(row, rules, requested) do
+    cond do
+      row.reason != nil -> {if(requested, do: "blocked", else: "unsupported"), row.reason}
+      row.route in rules.exclude -> {"excluded", "consumer"}
+      requested -> {"selected", "consumer"}
+      rules.mode == :full -> {"selected", "supported"}
+      rules.include == :auto and row.root -> {"selected", "public_root"}
+      true -> {"omitted", "outside_preferred"}
+    end
   end
 
   defp emit_library(%{blockers: [_ | _] = blockers}, _, _),

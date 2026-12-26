@@ -65,7 +65,7 @@ defmodule SnakeBridge.Compiler.Observation do
   binding. The observer records how that binding was obtained. No parameter
   is removed because its name happens to be `self` or `cls`.
   """
-  alias SnakeBridge.Compiler.{Parameter, Signature, Symbol}
+  alias SnakeBridge.Compiler.{Environment, Parameter, Signature, Symbol}
 
   @kinds %{
     "call" => :call,
@@ -105,7 +105,7 @@ defmodule SnakeBridge.Compiler.Observation do
   def normalize(_), do: {:error, :unsupported_observation_schema}
 
   def environment(raw) when is_map(raw),
-    do: SnakeBridge.Compiler.Environment.normalize(Map.get(raw, "environment", "unknown"))
+    do: Environment.normalize(Map.get(raw, "environment", "unknown"))
 
   def environment(_), do: {:error, :invalid_environment}
 

@@ -26,7 +26,7 @@ defmodule LinkedTest do
       {:ok, pid} =
         SnakeBridge.Direct.start_link(custody: %{provider: Snakepit.Sub.Binding}, profile: p)
 
-      :ok = SnakeBridge.Direct.await_ready(pid, 10000)
+      :ok = SnakeBridge.Direct.await_ready(pid, 10_000)
       {:ok, ctx} = SnakeBridge.Direct.context(pid)
       Live.check(@lang, ctx)
       Live.resources(@lang, ctx)
@@ -103,7 +103,7 @@ defmodule LinkedTest do
       ref = Process.monitor(pid)
       {task, witness} = block(pid, @api, %{ctx | budget_ms: 500})
       assert %{status: :unknown} = Task.await(task)
-      assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10000
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10_000
       :ok = ContractBarrier.exited!(witness)
       assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
     end
@@ -114,7 +114,7 @@ defmodule LinkedTest do
       {task, witness} = block(pid, @api, ctx)
       ref = Process.monitor(pid)
       Task.shutdown(task, :brutal_kill)
-      assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10000
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10_000
       assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
       :ok = ContractBarrier.exited!(witness)
     end
@@ -203,7 +203,7 @@ defmodule LinkedTest do
               channel: {:local, ContractPaths.relay()}
             ]
 
-            {pid, ctx} = Live.ready(opts, 10000)
+            {pid, ctx} = Live.ready(opts, 10_000)
             Live.check(@lang, ctx)
             assert %{state: %{available: %{stdout: 0}, offset: 84}} = :sys.get_state(pid)
             {pid, ctx}
@@ -234,8 +234,8 @@ defmodule LinkedTest do
             kill_port(port, "subd-")
         end
 
-        assert %{status: :unknown} = Task.await(task, 10000)
-        assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10000
+        assert %{status: :unknown} = Task.await(task, 10_000)
+        assert_receive {:DOWN, ^ref, :process, ^pid, _}, 10_000
         :ok = ContractBarrier.exited!(witness)
         assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
       end

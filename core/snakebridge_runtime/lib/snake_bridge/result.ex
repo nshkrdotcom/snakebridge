@@ -20,8 +20,8 @@ end
 
 defmodule SnakeBridge.Result do
   @moduledoc "Project a correlated, assessed outcome locally without attempting another operation."
-  alias Snakepit.Core.{Authority, Outcome}
   alias SnakeBridge.Error
+  alias Snakepit.Core.{Authority, Outcome}
 
   @type t(value) :: {:ok, value} | {:error, Error.t()}
   @spec project(Outcome.t()) :: t(Snakepit.Core.Value.t())
@@ -60,15 +60,7 @@ defmodule SnakeBridge.Result do
 
   defp failure(o, code) do
     kind =
-      cond do
-        o.status == :unknown -> :uncertain
-        o.status == :rejected -> :rejected
-        code == :missing_assessment -> :missing_assessment
-        o.result_validity == :invalid -> :invalid_result
-        code == :resource_unavailable -> :resource_unavailable
-        o.status == :completed and not is_nil(o.error) -> :foreign_error
-        true -> :delivery
-      end
+      failure_kind(o, code)
 
     {:error,
      %Error{
@@ -85,5 +77,17 @@ defmodule SnakeBridge.Result do
        resource_safety: o.resource_safety,
        delivery: if(o.status == :unknown, do: :unknown, else: :withheld)
      }}
+  end
+
+  defp failure_kind(o, code) do
+    cond do
+      o.status == :unknown -> :uncertain
+      o.status == :rejected -> :rejected
+      code == :missing_assessment -> :missing_assessment
+      o.result_validity == :invalid -> :invalid_result
+      code == :resource_unavailable -> :resource_unavailable
+      o.status == :completed and not is_nil(o.error) -> :foreign_error
+      true -> :delivery
+    end
   end
 end

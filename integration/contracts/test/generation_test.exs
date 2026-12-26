@@ -1,5 +1,7 @@
 defmodule Reference.GenerationTest do
   use ExUnit.Case, async: true
+  alias SnakeBridge.Compiler.Surface
+  alias Snakepit.Core.Catalog
   @moduletag :consumer
   setup context do
     if context[:scratch] do
@@ -46,7 +48,7 @@ defmodule Reference.GenerationTest do
 
         try do
           assert {:ok, catalog} = SnakeBridge.Authority.catalog("consumer", "release", [mod])
-          assert Snakepit.Core.Catalog.bindings(catalog) == mod.__snakebridge_bindings__()
+          assert Catalog.bindings(catalog) == mod.__snakebridge_bindings__()
           assert {:ok, {^mod, [{~c"Docs", docs}]}} = :beam_lib.chunks(beam, [~c"Docs"])
           assert {:docs_v1, _, _, _, %{"en" => _}, _, entries} = :erlang.binary_to_term(docs)
 
@@ -155,7 +157,6 @@ defmodule Reference.GenerationTest do
     }
 
     fixed = put_in(python, [:observation, "symbols", Access.at(0), "signatures"], [sig])
-    alias SnakeBridge.Compiler.Surface
     assert {:ok, plan} = Surface.plan([python])
     [review] = Surface.review(plan).libraries
     assert {:ok, [stable]} = Surface.generate([Map.put(fixed, :public_api, review.public_api)])
@@ -182,7 +183,7 @@ defmodule Reference.GenerationTest do
   end
 
   test "B0 only qualified mappings share an interface, never a native binding" do
-    alias SnakeBridge.Compiler.{OperationIR, Surface}
+    alias SnakeBridge.Compiler.OperationIR
 
     rows =
       for {spec, route} <-
@@ -251,8 +252,8 @@ defmodule Reference.GenerationTest do
 
   test "a pinned review detects growth, and empty preferred never widens" do
     [python, rust] = specs()
-    assert {:ok, snapshot} = SnakeBridge.Compiler.Surface.plan([python, rust])
-    review = SnakeBridge.Compiler.Surface.review(snapshot)
+    assert {:ok, snapshot} = Surface.plan([python, rust])
+    review = Surface.review(snapshot)
     assert Enum.all?(review.libraries, &(&1.identity_encoding == "snakebridge.semantic/1"))
     refute Map.has_key?(review, :emission)
 
@@ -263,10 +264,10 @@ defmodule Reference.GenerationTest do
       })
 
     assert {:error, :plan_changed} =
-             SnakeBridge.Compiler.Surface.generate([python, changed], :preferred, review.id)
+             Surface.generate([python, changed], :preferred, review.id)
 
     assert {:error, {:review_required, _}} =
-             SnakeBridge.Compiler.Surface.generate([Map.put(python, :preferred, [])])
+             Surface.generate([Map.put(python, :preferred, [])])
   end
 
   test "full reports unsupported candidates and prose changes leave the interface intact" do
@@ -278,7 +279,7 @@ defmodule Reference.GenerationTest do
         "result" => "bool"
       })
 
-    assert {:ok, [build]} = SnakeBridge.Compiler.Surface.generate([unsupported], :full)
+    assert {:ok, [build]} = Surface.generate([unsupported], :full)
 
     assert Enum.any?(
              build.report.entries,
@@ -286,8 +287,8 @@ defmodule Reference.GenerationTest do
            )
 
     changed = put_in(python, [:observation, "symbols", Access.at(0), "doc"], "New description")
-    assert {:ok, [first]} = SnakeBridge.Compiler.Surface.generate([python])
-    assert {:ok, [second]} = SnakeBridge.Compiler.Surface.generate([changed])
+    assert {:ok, [first]} = Surface.generate([python])
+    assert {:ok, [second]} = Surface.generate([changed])
     assert first.interfaces == second.interfaces
     refute first.report.docs_id == second.report.docs_id
 
@@ -298,8 +299,8 @@ defmodule Reference.GenerationTest do
         "doc" => ""
       })
 
-    assert {:ok, [base]} = SnakeBridge.Compiler.Surface.generate([rust], :full)
-    assert {:ok, [grown]} = SnakeBridge.Compiler.Surface.generate([extra], :full)
+    assert {:ok, [base]} = Surface.generate([rust], :full)
+    assert {:ok, [grown]} = Surface.generate([extra], :full)
     assert MapSet.subset?(MapSet.new(base.interfaces), MapSet.new(grown.interfaces))
     refute base.generation_id == grown.generation_id
 
@@ -314,7 +315,7 @@ defmodule Reference.GenerationTest do
   end
 
   test "B0 a changed dependency signature requires review and preserves unrelated calls" do
-    alias SnakeBridge.Compiler.{Integration, Surface}
+    alias SnakeBridge.Compiler.Integration
     [_, rust] = specs()
 
     changed =

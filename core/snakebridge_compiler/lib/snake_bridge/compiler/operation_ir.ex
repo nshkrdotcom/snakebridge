@@ -17,6 +17,7 @@ defmodule SnakeBridge.Compiler.OperationIR do
   # The build authority supplies qualified mappings over exact native bindings.
   # Foreign observations alone cannot declare equivalence.
   defmodule Equivalence do
+    @moduledoc "Evidence used to compare operation identities."
     @enforce_keys [
       :family,
       :item,
@@ -71,10 +72,7 @@ defmodule SnakeBridge.Compiler.OperationIR do
         variants ->
           Enum.map(variants, fn sig ->
             parameters =
-              case sig.parameters do
-                :unknown -> :unknown
-                params -> Enum.map(params, &Map.take(&1, [:name, :kind, :type, :default]))
-              end
+              parameters(sig)
 
             {parameters, sig.returns}
           end)
@@ -106,6 +104,13 @@ defmodule SnakeBridge.Compiler.OperationIR do
         receiver: receiver
       }
     }
+  end
+
+  defp parameters(sig) do
+    case sig.parameters do
+      :unknown -> :unknown
+      params -> Enum.map(params, &Map.take(&1, [:name, :kind, :type, :default]))
+    end
   end
 
   def rust(row, origin) do

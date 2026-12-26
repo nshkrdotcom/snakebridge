@@ -6,6 +6,7 @@ defmodule SnakeBridge do
   Supply the selected executor explicitly. A pinned client needs no registry.
   """
   alias SnakeBridge.{Context, Runtime}
+  alias Snakepit.Core.Error
 
   @doc "Start a single Direct client when pooling is explicitly disabled."
   def start_link(opts) do
@@ -13,10 +14,10 @@ defmodule SnakeBridge do
          length(Keyword.keys(opts)) == length(Enum.uniq(Keyword.keys(opts))) do
       case Keyword.pop(opts, :pool) do
         {false, direct} -> SnakeBridge.Direct.start_link(direct)
-        _ -> {:error, Snakepit.Core.Error.new(:unsupported_profile)}
+        _ -> {:error, Error.new(:unsupported_profile)}
       end
     else
-      {:error, Snakepit.Core.Error.new(:invalid_profile)}
+      {:error, Error.new(:invalid_profile)}
     end
   end
 
@@ -31,11 +32,11 @@ defmodule SnakeBridge do
       {node, controls} = Keyword.pop(opts, :node, target.node)
       Context.new(%{target | node: node}, controls)
     else
-      {:error, Snakepit.Core.Error.new(:invalid_context)}
+      {:error, Error.new(:invalid_context)}
     end
   end
 
-  def context(_, _), do: {:error, Snakepit.Core.Error.new(:invalid_context)}
+  def context(_, _), do: {:error, Error.new(:invalid_context)}
 
   def call(context, module, member, args \\ [], kwargs \\ %{}) do
     Runtime.invoke(

@@ -30,10 +30,7 @@ defmodule Examples do
       )
 
   defp preflight(languages, versions) do
-    unless (:os.type() == {:unix, :linux} or MarkdownPaths.windows?()) and
-             System.otp_release() == "29" and
-             Version.match?(System.version(), "~> 1.20.0"),
-           do: fail("Use Linux or Windows with Elixir 1.20 on OTP 29")
+    check_runtime()
 
     for path <- ~w(../../snakepit/core/snakepit/mix.exs ../../sub/native/Cargo.lock),
         not File.regular?(path),
@@ -52,6 +49,13 @@ defmodule Examples do
 
     if "python" in languages, do: command("uv", ["--version"], stream: versions)
     IO.puts("Preflight passed · #{Enum.map_join(languages, " + ", &String.capitalize/1)}")
+  end
+
+  defp check_runtime do
+    unless (:os.type() == {:unix, :linux} or MarkdownPaths.windows?()) and
+             System.otp_release() == "29" and
+             Version.match?(System.version(), "~> 1.20.0"),
+           do: fail("Use Linux or Windows with Elixir 1.20 on OTP 29")
   end
 
   defp run(languages, samples, config \\ nil, channel \\ :stdio) do

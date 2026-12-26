@@ -22,7 +22,7 @@ end
 
 defmodule SnakeBridge.Env do
   @moduledoc "Explicit Python environment resolution and preparation planning, independent of execution and compilation."
-  alias SnakeBridge.Env.{Spec, Evidence, Resolution}
+  alias SnakeBridge.Env.{Evidence, Resolution, Spec}
   def resolve(spec, opts \\ [])
 
   def resolve(%Spec{} = spec, opts) when is_list(opts) do

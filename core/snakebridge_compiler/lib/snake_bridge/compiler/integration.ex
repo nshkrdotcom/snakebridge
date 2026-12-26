@@ -8,6 +8,7 @@ defmodule SnakeBridge.Compiler.Integration do
   No package registry, artifact fetcher, signer or publisher is implemented here.
   """
   defmodule Recipe do
+    @moduledoc "Build inputs for a generated integration."
     @enforce_keys [
       :library_origin,
       :resolution_scope,
@@ -23,6 +24,7 @@ defmodule SnakeBridge.Compiler.Integration do
   end
 
   defmodule PackageManifest do
+    @moduledoc "Files and identity of a generated integration package."
     @enforce_keys [
       :namespace_owner,
       :library_origin,

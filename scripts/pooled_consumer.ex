@@ -9,19 +9,23 @@ defmodule PooledConsumer do
       {:ok, profile} = SnakeBridge.Launch.profile("generated/releases", lang, api.digest())
       {^profile, custody} = MarkdownCustody.resolve(settings, profile)
 
-      with_member(profile, custody, lang <> "-first", fn first ->
-        {:ok, pinned} = Direct.context(first)
-
-        with_member(profile, custody, lang <> "-second", fn second ->
-          check_pool(api, [first, second])
-        end)
-
-        {:ok, html} = api.render(pinned, "# One")
-        true = String.trim(html) == "<h1>One</h1>"
-      end)
+      verify_pair(profile, custody, lang, api)
 
       IO.puts("#{lang} · two Independent workers and pinned reuse after pool exit passed")
     end
+  end
+
+  defp verify_pair(profile, custody, lang, api) do
+    with_member(profile, custody, lang <> "-first", fn first ->
+      {:ok, pinned} = Direct.context(first)
+
+      with_member(profile, custody, lang <> "-second", fn second ->
+        check_pool(api, [first, second])
+      end)
+
+      {:ok, html} = api.render(pinned, "# One")
+      true = String.trim(html) == "<h1>One</h1>"
+    end)
   end
 
   defp check_pool(api, clients) do

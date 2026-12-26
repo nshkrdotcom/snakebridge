@@ -17,7 +17,7 @@ for lang <- ["python", "rust"] do
     )
 
   try do
-    :ok = SnakeBridge.await_ready(pid, 10000)
+    :ok = SnakeBridge.await_ready(pid, 10_000)
     {:ok, ctx} = SnakeBridge.context(pid)
     Live.check(lang, ctx)
     Live.resources(lang, ctx)
@@ -60,7 +60,7 @@ for lang <- ["python", "rust"] do
         Live.check(lang, pooled)
         Live.resources(lang, pooled)
         %{active: 0, queued: 0} = Snakepit.Pool.status(pool)
-        IO.inspect({lang, :two_members, :passed})
+        IO.puts(inspect({lang, :two_members, :passed}))
       after
         GenServer.stop(pool)
       end
@@ -73,5 +73,5 @@ for lang <- ["python", "rust"] do
     {:ok, %{cleanup: {:confirmed, ^scope}}} = SnakeBridge.stop(pid)
   end
 
-  IO.inspect({lang, :pool_disabled, :passed})
+  IO.puts(inspect({lang, :pool_disabled, :passed}))
 end

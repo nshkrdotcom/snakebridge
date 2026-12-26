@@ -2,6 +2,7 @@ Code.require_file("fixtures/live.exs", __DIR__)
 Code.require_file("fixtures/barrier.exs", __DIR__)
 
 defmodule Measure do
+  alias Snakepit.Core.Settlement
   alias Snakepit.Core.Value.Bytes
   @scope SubCore.Channel.containment()
   def log(row), do: IO.puts(JSON.encode!(row))
@@ -154,11 +155,7 @@ defmodule Measure do
     if n > 1 do
       {time, _} =
         :timer.tc(fn ->
-          tasks =
-            for {_, ctx} <- clients,
-                do: Task.async(fn -> for _ <- 1..100, do: scalar(lang, ctx) end)
-
-          Task.await_many(tasks, 30000)
+          parallel(lang, clients)
         end)
 
       log(%{language: lang, parallel: n, calls: n * 100, elapsed_us: time})
@@ -171,12 +168,92 @@ defmodule Measure do
     host("stopped-#{lang}-#{n}")
   end
 
+  defp parallel(lang, clients) do
+    batch = fn ctx -> for _ <- 1..100, do: scalar(lang, ctx) end
+
+    tasks =
+      for {_, ctx} <- clients,
+          do: Task.async(fn -> batch.(ctx) end)
+
+    Task.await_many(tasks, 30_000)
+  end
+
   def scalar("python", ctx), do: {:ok, 3.0} = PyExample.sqrt(ctx, 9)
   def scalar("rust", ctx), do: {:ok, 81} = RustExample.square(ctx, 9)
 
   def trials(lang, {pid, ctx}, {pid, session, port, g, c}) do
     ids = [System.pid(), g, c]
     api = if lang == "python", do: PyExample, else: RustExample
+    cases = trial_cases(lang, ctx)
+
+    for instrumented <- [false, true] do
+      trace =
+        if instrumented do
+          start_trace(pid, session)
+        end
+
+      for item <- cases do
+        measure(lang, item, trace, [pid, session], port, ids)
+      end
+
+      if trace, do: :trace.session_destroy(trace)
+    end
+
+    %{status: :completed} = api.pressure_outcome(ctx, 0)
+  end
+
+  defp measure(lang, {label, size, count, call}, trace, pids, port, ids) do
+    instrumented = not is_nil(trace)
+    for _ <- 1..3, do: call.()
+    if trace, do: delivered(trace, pids)
+    flush(%{})
+
+    # Three uninstrumented trials measure latency; one traced trial checks
+    # the exact wire and binding invariants without repeating that witness.
+    trials = if instrumented, do: 1, else: 3
+
+    batch = fn -> for _ <- 1..count, do: elem(:timer.tc(call), 0) end
+
+    for trial <- 1..trials do
+      cpu0 = cpu(ids)
+      b = port_bytes(port)
+      {wall, samples} = :timer.tc(batch)
+      deltas = Enum.zip_with(cpu(ids), cpu0, &-/2)
+      times = Enum.sort(samples)
+
+      percentiles = percentiles(times, count)
+
+      if trace, do: delivered(trace, pids)
+
+      counts = flush(%{})
+
+      if instrumented do
+        verify_frames(counts, label, count)
+      end
+
+      log(%{
+        language: lang,
+        metric: label,
+        trial: trial,
+        count: count,
+        instrumented: instrumented,
+        wall_us: wall,
+        per_second: round(count * 1_000_000 / wall),
+        useful_input: size * count,
+        cpu_ticks: deltas,
+        percentiles_us: percentiles,
+        port_bytes: Enum.zip_with(port_bytes(port), b, &-/2),
+        counts: counts
+      })
+    end
+  end
+
+  defp percentiles(times, count) do
+    for p <- [50, 95, 99],
+        do: if(count * (100 - p) >= 100, do: Enum.at(times, ceil(count * p / 100) - 1))
+  end
+
+  defp trial_cases(lang, ctx) do
     items = Enum.to_list(128..1//-1)
     sorted = Enum.reverse(items)
     list = if lang == "python", do: &PyExample.sort_outcome/2, else: &RustExample.order_outcome/2
@@ -187,21 +264,7 @@ defmodule Measure do
         else: fn -> RustExample.square_outcome(ctx, 1_099_511_627_776) end
 
     bytes =
-      for size <- [1024, 65536, 1_048_576] do
-        data = :binary.copy(<<17>>, size)
-        arg = %Bytes{data: data}
-
-        expected =
-          if lang == "python", do: :zlib.compress(data), else: :binary.copy(<<238>>, size)
-
-        op =
-          if lang == "python",
-            do: &PyExample.compress_outcome/2,
-            else: &RustExample.invert_outcome/2
-
-        {"bytes-#{size}", size, if(size == 1_048_576, do: 10, else: 50),
-         fn -> %{value: %Bytes{data: ^expected}} = op.(ctx, arg) end}
-      end
+      byte_cases(lang, ctx)
 
     name = if lang == "python", do: "sqrt", else: "square"
     expected_scalar = if lang == "python", do: 3.0, else: 81
@@ -224,10 +287,10 @@ defmodule Measure do
       }
 
       result = ctx.executor.invoke(ctx.target, req, ctx.executor_options)
-      %{value: ^expected_scalar} = Snakepit.Core.Settlement.resolve(req, {:ok, result})
+      %{value: ^expected_scalar} = Settlement.resolve(req, {:ok, result})
     end
 
-    cases = [
+    [
       {"worker", 8, 200, worker},
       {"runtime", 8, 200,
        fn -> %{value: ^expected_scalar} = SnakeBridge.Runtime.unary(ctx, ref, 9, :copy) end},
@@ -236,76 +299,46 @@ defmodule Measure do
       {"error", 0, 50, fn -> %{error: %{code: "foreign_error"}} = failure.() end},
       {"scope-cycle", 3, 15, fn -> Live.resources(lang, ctx) end} | bytes
     ]
+  end
 
-    for instrumented <- [false, true] do
-      trace =
-        if instrumented do
-          t = :trace.session_create(:measure, self(), [])
-          for p <- [pid, session], do: :trace.process(t, p, true, [:call])
+  defp verify_frames(counts, label, count) do
+    frames = if label == "scope-cycle", do: count * 5, else: count
+    true = counts[:encode] == frames and counts[:decode] == frames
+    true = is_nil(counts[:bind]) and is_nil(counts[:resolve])
+  end
 
-          for mfa <- [
-                {SnakeBridge.Launch, :resolve, 1},
-                {SubCore.Channel, :bind, 2},
-                {Snakepit.Core.Frame, :encode, 1},
-                {Snakepit.Core.Frame, :decode, 2},
-                {SubCore.Channel, :submit, 4}
-              ],
-              do: 1 = :trace.function(t, mfa, true, [:local])
+  defp start_trace(pid, session) do
+    t = :trace.session_create(:measure, self(), [])
+    for p <- [pid, session], do: :trace.process(t, p, true, [:call])
 
-          t
-        end
+    for mfa <- [
+          {SnakeBridge.Launch, :resolve, 1},
+          {SubCore.Channel, :bind, 2},
+          {Snakepit.Core.Frame, :encode, 1},
+          {Snakepit.Core.Frame, :decode, 2},
+          {SubCore.Channel, :submit, 4}
+        ],
+        do: 1 = :trace.function(t, mfa, true, [:local])
 
-      for {label, size, count, call} <- cases do
-        for _ <- 1..3, do: call.()
-        if trace, do: delivered(trace, [pid, session])
-        flush(%{})
+    t
+  end
 
-        # Three uninstrumented trials measure latency; one traced trial checks
-        # the exact wire and binding invariants without repeating that witness.
-        trials = if instrumented, do: 1, else: 3
+  defp byte_cases(lang, ctx) do
+    for size <- [1024, 65_536, 1_048_576] do
+      data = :binary.copy(<<17>>, size)
+      arg = %Bytes{data: data}
 
-        for trial <- 1..trials do
-          cpu0 = cpu(ids)
-          b = port_bytes(port)
-          {wall, samples} = :timer.tc(fn -> for _ <- 1..count, do: elem(:timer.tc(call), 0) end)
-          deltas = Enum.zip_with(cpu(ids), cpu0, &-/2)
-          times = Enum.sort(samples)
+      expected =
+        if lang == "python", do: :zlib.compress(data), else: :binary.copy(<<238>>, size)
 
-          percentiles =
-            for p <- [50, 95, 99],
-                do: if(count * (100 - p) >= 100, do: Enum.at(times, ceil(count * p / 100) - 1))
+      op =
+        if lang == "python",
+          do: &PyExample.compress_outcome/2,
+          else: &RustExample.invert_outcome/2
 
-          if trace, do: delivered(trace, [pid, session])
-
-          counts = flush(%{})
-
-          if instrumented do
-            frames = if label == "scope-cycle", do: count * 5, else: count
-            true = counts[:encode] == frames and counts[:decode] == frames
-            true = is_nil(counts[:bind]) and is_nil(counts[:resolve])
-          end
-
-          log(%{
-            language: lang,
-            metric: label,
-            trial: trial,
-            count: count,
-            instrumented: instrumented,
-            wall_us: wall,
-            per_second: round(count * 1_000_000 / wall),
-            useful_input: size * count,
-            cpu_ticks: deltas,
-            percentiles_us: percentiles,
-            port_bytes: Enum.zip_with(port_bytes(port), b, &-/2),
-            counts: counts
-          })
-        end
-      end
-
-      if trace, do: :trace.session_destroy(trace)
+      {"bytes-#{size}", size, if(size == 1_048_576, do: 10, else: 50),
+       fn -> %{value: %Bytes{data: ^expected}} = op.(ctx, arg) end}
     end
-
-    %{status: :completed} = api.pressure_outcome(ctx, 0)
   end
 
   def contention(lang) do
@@ -318,10 +351,8 @@ defmodule Measure do
       guest = os(c)
       guardian = os(g)
 
-      {task, witness} =
-        ContractBarrier.start(pid, fn ->
-          :timer.tc(fn -> api.barrier_outcome(%{ctx | budget_ms: 500}, "") end)
-        end)
+      call = fn -> api.barrier_outcome(%{ctx | budget_ms: 500}, "") end
+      {task, witness} = ContractBarrier.start(pid, fn -> :timer.tc(call) end)
 
       %{table: {table, 1}} = :sys.get_state(pid)
 
@@ -336,21 +367,14 @@ defmodule Measure do
         slots: :ets.info(table, :size)
       })
 
-      samples =
-        for _ <- 1..128 do
-          {us, %{status: :rejected, error: %{code: :busy}}} =
-            :timer.tc(fn -> api.pressure_outcome(ctx, 0) end)
-
-          us
-        end
-        |> Enum.sort()
+      samples = busy_samples(api, ctx)
 
       {elapsed, %{status: :unknown}} = Task.await(task)
 
       receive do
         {:DOWN, ^ref, :process, ^pid, _} -> :ok
       after
-        10000 -> raise "endpoint still active"
+        10_000 -> raise "endpoint still active"
       end
 
       :ok = ContractBarrier.exited!(witness)
@@ -363,6 +387,16 @@ defmodule Measure do
         busy_us: Enum.map([63, 121, 126], &Enum.at(samples, &1))
       })
     end
+  end
+
+  defp busy_samples(api, ctx) do
+    for _ <- 1..128 do
+      {us, %{status: :rejected, error: %{code: :busy}}} =
+        :timer.tc(fn -> api.pressure_outcome(ctx, 0) end)
+
+      us
+    end
+    |> Enum.sort()
   end
 
   defp delivered(trace, pids) do

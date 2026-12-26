@@ -10,11 +10,12 @@ defmodule SnakeBridge.Build do
   cross-VM lock whose owner could disappear. The destination appears only after the complete private tree is ready.
   """
   alias SnakeBridge.Compiler
+  alias SnakeBridge.Compiler.{Frontend, Observation}
   @doc "Resolve an application-selected adapter before entering the compiler."
   def frontend(language, module) when is_atom(module) do
     with {:module, ^module} <- Code.ensure_loaded(module),
          facts = %{language: language, module: module, exports: module.module_info(:exports)},
-         {:ok, ^module} <- SnakeBridge.Compiler.Frontend.select(language, facts) do
+         {:ok, ^module} <- Frontend.select(language, facts) do
       {:ok, facts}
     else
       _ -> {:error, :unsupported_frontend}
@@ -60,15 +61,7 @@ defmodule SnakeBridge.Build do
         "environment" => environment,
         "observations_sha256" => digest(:erlang.term_to_binary(observations, [:deterministic])),
         "selections_sha256" => digest(:erlang.term_to_binary(selections, [:deterministic])),
-        "files" =>
-          Enum.map(artifacts, fn artifact ->
-            %{
-              "path" => artifact.path,
-              "module" => artifact.module,
-              "exports" => Enum.map(artifact.exports, &Tuple.to_list/1),
-              "sha256" => digest(artifact.source)
-            }
-          end)
+        "files" => artifact_files(artifacts)
       }
 
       temporary = Path.join(destination, ".generation.pending")
@@ -114,19 +107,7 @@ defmodule SnakeBridge.Build do
       with {:ok, observations} <- read_data(Keyword.fetch!(opts, :observations)),
            {:ok, selections} <- read_data(Keyword.fetch!(opts, :selections)),
            {:ok, environment} <- Compiler.environment(observations) do
-        cond do
-          digest(:erlang.term_to_binary(observations, [:deterministic])) !=
-            manifest["observations_sha256"] or
-              environment != Map.get(manifest, "environment", "unknown") ->
-            {:error, :observation_context_changed}
-
-          digest(:erlang.term_to_binary(selections, [:deterministic])) !=
-              manifest["selections_sha256"] ->
-            {:error, :selection_context_changed}
-
-          true ->
-            :ok
-        end
+        check_context(manifest, observations, selections, environment)
       end
     else
       {:error, :invalid_verification_context}
@@ -134,6 +115,22 @@ defmodule SnakeBridge.Build do
   end
 
   defp verify_context(_, _), do: {:error, :invalid_verification_context}
+
+  defp check_context(manifest, observations, selections, environment) do
+    cond do
+      digest(:erlang.term_to_binary(observations, [:deterministic])) !=
+        manifest["observations_sha256"] or
+          environment != Map.get(manifest, "environment", "unknown") ->
+        {:error, :observation_context_changed}
+
+      digest(:erlang.term_to_binary(selections, [:deterministic])) !=
+          manifest["selections_sha256"] ->
+        {:error, :selection_context_changed}
+
+      true ->
+        :ok
+    end
+  end
 
   def verify_reproducibility(destination, observation_path, selection_path, opts \\ []) do
     with :ok <- publication_options(opts),
@@ -159,15 +156,19 @@ defmodule SnakeBridge.Build do
            manifest["options_sha256"] ==
              digest(:erlang.term_to_binary(Compiler.canonical_options(opts), [:deterministic])) and
            manifest["files"] ==
-             Enum.map(artifacts, fn artifact ->
-               %{
-                 "path" => artifact.path,
-                 "module" => artifact.module,
-                 "exports" => Enum.map(artifact.exports, &Tuple.to_list/1),
-                 "sha256" => digest(artifact.source)
-               }
-             end), do: :ok, else: {:error, :generation_not_reproducible}
+             artifact_files(artifacts), do: :ok, else: {:error, :generation_not_reproducible}
     end
+  end
+
+  defp artifact_files(artifacts) do
+    Enum.map(artifacts, fn artifact ->
+      %{
+        "path" => artifact.path,
+        "module" => artifact.module,
+        "exports" => Enum.map(artifact.exports, &Tuple.to_list/1),
+        "sha256" => digest(artifact.source)
+      }
+    end)
   end
 
   def read_data(path) do
@@ -207,7 +208,7 @@ defmodule SnakeBridge.Build do
   defp uncompressed?(_), do: false
 
   defp selections(values) when is_list(values) do
-    SnakeBridge.Compiler.Observation.collect(values, fn
+    Observation.collect(values, fn
       %{"module" => module, "name" => name, "identity" => identity} = entry ->
         optional = Map.get(entry, "optional", false)
 
@@ -317,15 +318,7 @@ defmodule SnakeBridge.Build do
     Enum.reduce_while(files, :ok, fn
       %{"path" => path, "sha256" => expected}, :ok when is_binary(path) and is_binary(expected) ->
         if safe_path?(path) do
-          case File.read(Path.join(destination, path)) do
-            {:ok, source} ->
-              if digest(source) == expected,
-                do: {:cont, :ok},
-                else: {:halt, {:error, {:hash_mismatch, path}}}
-
-            {:error, reason} ->
-              {:halt, {:error, {:read_failed, path, reason}}}
-          end
+          verify_hash(destination, path, expected)
         else
           {:halt, {:error, :invalid_generation_path}}
         end
@@ -333,6 +326,18 @@ defmodule SnakeBridge.Build do
       _, _ ->
         {:halt, {:error, :invalid_generation_manifest}}
     end)
+  end
+
+  defp verify_hash(destination, path, expected) do
+    case File.read(Path.join(destination, path)) do
+      {:ok, source} ->
+        if digest(source) == expected,
+          do: {:cont, :ok},
+          else: {:halt, {:error, {:hash_mismatch, path}}}
+
+      {:error, reason} ->
+        {:halt, {:error, {:read_failed, path, reason}}}
+    end
   end
 
   defp safe_path?(path),
@@ -358,23 +363,31 @@ defmodule SnakeBridge.Build do
 
   defp manifest_files(files, namespace) do
     valid =
-      Enum.all?(files, fn
-        %{"path" => path, "module" => module, "exports" => exports, "sha256" => hash} = file
-        when is_binary(path) and is_binary(hash) and is_list(exports) ->
-          map_size(file) == 4 and Compiler.module?(module) and
-            (module == namespace or String.starts_with?(module, namespace <> ".")) and
-            safe_path?(path) and path == Compiler.output_path(module) and
-            Regex.match?(~r/^[0-9a-f]{64}$/, hash) and
-            Compiler.valid_exports?(exports)
-
-        _ ->
-          false
-      end)
+      valid_files?(files, namespace)
 
     if valid and length(Enum.uniq_by(files, & &1["path"])) == length(files) and
          length(Enum.uniq_by(files, & &1["module"])) == length(files),
        do: :ok,
        else: {:error, :invalid_generation_manifest}
+  end
+
+  defp valid_files?(files, namespace) do
+    Enum.all?(files, fn
+      %{"path" => path, "module" => module, "exports" => exports, "sha256" => hash} = file
+      when is_binary(path) and is_binary(hash) and is_list(exports) ->
+        map_size(file) == 4 and Compiler.module?(module) and
+          in_namespace?(module, namespace) and
+          safe_path?(path) and path == Compiler.output_path(module) and
+          Regex.match?(~r/^[0-9a-f]{64}$/, hash) and
+          Compiler.valid_exports?(exports)
+
+      _ ->
+        false
+    end)
+  end
+
+  defp in_namespace?(module, namespace) do
+    module == namespace or String.starts_with?(module, namespace <> ".")
   end
 
   defp publication_options(opts) do
@@ -404,25 +417,30 @@ defmodule SnakeBridge.Build do
     with {:ok, names} <- File.ls(Path.join(root, relative)),
          true <- length(names) <= 8192 do
       Enum.reduce_while(names, {:ok, []}, fn name, {:ok, acc} ->
-        child = if relative == "", do: name, else: Path.join(relative, name)
-
-        result =
-          case File.lstat(Path.join(root, child)) do
-            {:ok, %{type: :regular}} -> {:ok, [child]}
-            {:ok, %{type: :directory}} -> tree(root, child, depth + 1)
-            {:ok, _} -> {:error, :generation_symlink_or_special_file}
-            {:error, reason} -> {:error, {:read_failed, child, reason}}
-          end
-
-        case result do
-          {:ok, paths} when length(paths) + length(acc) <= 8192 -> {:cont, {:ok, paths ++ acc}}
-          {:ok, _} -> {:halt, {:error, :generation_tree_limit}}
-          {:error, _} = error -> {:halt, error}
-        end
+        collect_paths(read_child(root, relative, name, depth), acc)
       end)
     else
       false -> {:error, :generation_tree_limit}
       {:error, reason} -> {:error, {:read_failed, relative, reason}}
+    end
+  end
+
+  defp read_child(root, relative, name, depth) do
+    child = if relative == "", do: name, else: Path.join(relative, name)
+
+    case File.lstat(Path.join(root, child)) do
+      {:ok, %{type: :regular}} -> {:ok, [child]}
+      {:ok, %{type: :directory}} -> tree(root, child, depth + 1)
+      {:ok, _} -> {:error, :generation_symlink_or_special_file}
+      {:error, reason} -> {:error, {:read_failed, child, reason}}
+    end
+  end
+
+  defp collect_paths(result, acc) do
+    case result do
+      {:ok, paths} when length(paths) + length(acc) <= 8192 -> {:cont, {:ok, paths ++ acc}}
+      {:ok, _} -> {:halt, {:error, :generation_tree_limit}}
+      {:error, _} = error -> {:halt, error}
     end
   end
 

@@ -7,7 +7,8 @@ defmodule SnakeBridge.Context do
   A scope is optional for copied values and required for live Python objects.
   Passing this struct to another PID does not transfer ownership of its scope.
   """
-  alias Snakepit.Core.{Error, Executor, Requirements, Scope, Target, Trace}
+  alias SnakeBridge.Runtime.Frontend
+  alias Snakepit.Core.{Error, Executor, Request, Requirements, Scope, Target, Trace}
 
   @enforce_keys [:target, :executor, :budget_ms]
   defstruct [
@@ -62,18 +63,18 @@ defmodule SnakeBridge.Context do
 
   defp build(target, opts) do
     executor = Keyword.get(opts, :executor)
-    budget = Keyword.get(opts, :budget_ms, Snakepit.Core.Request.default_budget_ms())
+    budget = Keyword.get(opts, :budget_ms, Request.default_budget_ms())
     scope = Keyword.get(opts, :scope)
     trace = Keyword.get(opts, :trace)
 
     requirements = Keyword.get(opts, :requirements)
     executor_options = Keyword.get(opts, :executor_options, [])
     policy = Keyword.get(opts, :result_policy, :copy)
-    frontends = Keyword.get(opts, :frontends, SnakeBridge.Runtime.Frontend.builtins())
+    frontends = Keyword.get(opts, :frontends, Frontend.builtins())
 
     with :ok <- Target.validate(target),
          :ok <- Requirements.validate(requirements),
-         true <- SnakeBridge.Runtime.Frontend.valid?(frontends),
+         true <- Frontend.valid?(frontends),
          true <-
            Keyword.keyword?(executor_options) and
              Enum.uniq(Keyword.keys(executor_options)) == Keyword.keys(executor_options) and

@@ -90,30 +90,38 @@ defmodule SnakeBridge.Launch do
       Enum.sort(Map.keys(p)) == @profile_keys and p.language in ["python", "rust"] and
         sha?(p.digest) and sha?(p.manifest_sha256) and absolute?(p.manifest) and
         absolute?(p.exports) and
-        case p.binding do
-          {:local, path} -> absolute?(path)
-          {:remote, path} -> target_absolute?(path)
-          _ -> false
-        end
+        binding_path?(p)
 
     if valid, do: :ok, else: error(:invalid_profile)
   end
 
   defp profile_shape(_), do: error(:invalid_profile)
 
+  defp binding_path?(p) do
+    case p.binding do
+      {:local, path} -> absolute?(path)
+      {:remote, path} -> target_absolute?(path)
+      _ -> false
+    end
+  end
+
   defp manifest_shape(m, p) when is_map(m) do
     valid =
       Enum.sort(Map.keys(m)) == ~w(environment executable_sha256 files language schema target) and
         m["schema"] === 1 and m["language"] == p.language and identifier?(m["target"], 256) and
-        sha?(m["executable_sha256"]) and is_map(m["files"]) and
-        Enum.sort(Map.keys(m["files"])) == ~w(exports.json wrapper.ex) and
-        Enum.all?(Map.values(m["files"]), &sha?/1) and m["files"]["exports.json"] == p.digest and
+        sha?(m["executable_sha256"]) and manifest_files?(m, p) and
         environment_shape(m["environment"], p.language)
 
     if valid, do: :ok, else: error(:invalid_manifest)
   end
 
   defp manifest_shape(_, _), do: error(:invalid_manifest)
+
+  defp manifest_files?(m, p) do
+    is_map(m["files"]) and
+      Enum.sort(Map.keys(m["files"])) == ~w(exports.json wrapper.ex) and
+      Enum.all?(Map.values(m["files"]), &sha?/1) and m["files"]["exports.json"] == p.digest
+  end
 
   defp environment_shape(environment, "rust"), do: environment == %{}
 
@@ -189,22 +197,30 @@ defmodule SnakeBridge.Launch do
         if profile.language == "rust" do
           binding["environment_roots"] == %{} and is_nil(binding["pyvenv_cfg"])
         else
-          roots = binding["environment_roots"]
-          cfg = binding["pyvenv_cfg"]
-
-          Enum.sort(Map.keys(roots)) == @packages and Enum.all?(Map.values(roots), &absolute?/1) and
-            is_map(cfg) and Enum.sort(Map.keys(cfg)) == ~w(path sha256) and
-            absolute?(cfg["path"]) and sha?(cfg["sha256"]) and
-            same_path?(cfg["path"], config_path(binding["launcher"])) and
-            Enum.all?(roots, fn {package, root} ->
-              Path.basename(root) == package and inside?(root, Path.dirname(cfg["path"]))
-            end)
+          python_roots?(binding)
         end
 
     if valid, do: :ok, else: error(:invalid_environment)
   end
 
   defp binding_shape(_, _), do: error(:invalid_environment)
+
+  defp python_roots?(binding) do
+    roots = binding["environment_roots"]
+    cfg = binding["pyvenv_cfg"]
+
+    Enum.sort(Map.keys(roots)) == @packages and Enum.all?(Map.values(roots), &absolute?/1) and
+      venv_config?(cfg, binding) and
+      Enum.all?(roots, fn {package, root} ->
+        Path.basename(root) == package and inside?(root, Path.dirname(cfg["path"]))
+      end)
+  end
+
+  defp venv_config?(cfg, binding) do
+    is_map(cfg) and Enum.sort(Map.keys(cfg)) == ~w(path sha256) and
+      absolute?(cfg["path"]) and sha?(cfg["sha256"]) and
+      same_path?(cfg["path"], config_path(binding["launcher"]))
+  end
 
   defp environment(_binding, _manifest, "rust"), do: :ok
 
@@ -244,28 +260,13 @@ defmodule SnakeBridge.Launch do
     case File.lstat(path) do
       {:ok, %{type: :directory}} ->
         with {:ok, names} <- File.ls(path), true <- length(names) <= 4096 do
-          Enum.reduce_while(Enum.sort(names), {:ok, state}, fn name, {:ok, found} ->
-            case walk(Path.join(path, name), logical <> "/" <> name, found, depth + 1) do
-              {:ok, _} = next -> {:cont, next}
-              error -> {:halt, error}
-            end
-          end)
+          walk_directory(names, path, state, logical, depth)
         else
           _ -> error(:invalid_environment, "inventory")
         end
 
       {:ok, %{type: :regular}} ->
-        if String.ends_with?(logical, ".py") do
-          with true <- logical_source?(logical) and map_size(files) < 4096,
-               {:ok, hash} <- fingerprint(path, @source_limit, "environment") do
-            {:ok, {Map.put(files, logical, hash), count + 1}}
-          else
-            false -> error(:invalid_environment, "inventory")
-            {:error, _} = error -> error
-          end
-        else
-          {:ok, state}
-        end
+        walk_file(path, logical, state)
 
       _ ->
         error(:invalid_environment, "inventory")
@@ -273,6 +274,29 @@ defmodule SnakeBridge.Launch do
   end
 
   defp walk(_, _, _, _), do: error(:invalid_environment, "inventory")
+
+  defp walk_directory(names, path, state, logical, depth) do
+    Enum.reduce_while(Enum.sort(names), {:ok, state}, fn name, {:ok, found} ->
+      case walk(Path.join(path, name), logical <> "/" <> name, found, depth + 1) do
+        {:ok, _} = next -> {:cont, next}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp walk_file(path, logical, {files, count} = state) do
+    if String.ends_with?(logical, ".py") do
+      with true <- logical_source?(logical) and map_size(files) < 4096,
+           {:ok, hash} <- fingerprint(path, @source_limit, "environment") do
+        {:ok, {Map.put(files, logical, hash), count + 1}}
+      else
+        false -> error(:invalid_environment, "inventory")
+        {:error, _} = error -> error
+      end
+    else
+      {:ok, state}
+    end
+  end
 
   defp program("rust", executable), do: {:ok, executable, %{}}
 
@@ -290,20 +314,24 @@ defmodule SnakeBridge.Launch do
     if String.valid?(text) do
       values = Regex.scan(~r/^[\t ]*home[\t ]*=[\t ]*([^\r\n]*)/m, text, capture: :all_but_first)
 
-      case values do
-        [[value]] ->
-          home = String.trim(value)
-          if absolute?(home), do: {:ok, home}, else: error(:invalid_environment, "pyvenv_cfg")
-
-        _ ->
-          error(:invalid_environment, "pyvenv_cfg")
-      end
+      resolve_home(values)
     else
       error(:invalid_environment, "pyvenv_cfg")
     end
   end
 
   def venv_home(_), do: error(:invalid_environment, "pyvenv_cfg")
+
+  defp resolve_home(values) do
+    case values do
+      [[value]] ->
+        home = String.trim(value)
+        if absolute?(home), do: {:ok, home}, else: error(:invalid_environment, "pyvenv_cfg")
+
+      _ ->
+        error(:invalid_environment, "pyvenv_cfg")
+    end
+  end
 
   defp same_path?(left, right) when is_binary(left) and is_binary(right) do
     Enum.all?(Path.split(left), &(&1 not in [".", ".."])) and
@@ -339,14 +367,22 @@ defmodule SnakeBridge.Launch do
       ~w(binding_id input language library name output ref source_sha256 symbol) and
       row["language"] == language and export_name?(row["name"]) and
       symbol?(row["library"]) and symbol?(row["symbol"]) and
-      row["input"] in @types and row["output"] in @types and
-      not (row["input"] == "handle" and row["output"] == "handle") and
+      export_types?(row) and
       sha?(row["source_sha256"]) and sha?(row["binding_id"]) and
-      is_map(row["ref"]) and Enum.sort(Map.keys(row["ref"])) == ~w(interface_id operation_id) and
-      Enum.all?(Map.values(row["ref"]), &sha?/1)
+      export_ref?(row)
   end
 
   defp export?(_, _), do: false
+
+  defp export_types?(row) do
+    row["input"] in @types and row["output"] in @types and
+      not (row["input"] == "handle" and row["output"] == "handle")
+  end
+
+  defp export_ref?(row) do
+    is_map(row["ref"]) and Enum.sort(Map.keys(row["ref"])) == ~w(interface_id operation_id) and
+      Enum.all?(Map.values(row["ref"]), &sha?/1)
+  end
 
   defp export_name?(name),
     do: identifier?(name, 120) and Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, name)
@@ -424,22 +460,20 @@ defmodule SnakeBridge.Launch do
   end
 
   defp json(bytes, code) do
-    try do
-      {value, _, ""} =
-        :json.decode(bytes, nil, %{
-          null: nil,
-          object_start: fn _ -> %{} end,
-          object_push: fn key, value, map ->
-            false = Map.has_key?(map, key)
-            Map.put(map, key, value)
-          end,
-          object_finish: fn map, acc -> {map, acc} end
-        })
+    {value, _, ""} =
+      :json.decode(bytes, nil, %{
+        null: nil,
+        object_start: fn _ -> %{} end,
+        object_push: fn key, value, map ->
+          false = Map.has_key?(map, key)
+          Map.put(map, key, value)
+        end,
+        object_finish: fn map, acc -> {map, acc} end
+      })
 
-      {:ok, value}
-    rescue
-      _ -> error(code)
-    end
+    {:ok, value}
+  rescue
+    _ -> error(code)
   end
 
   defp input_code(role) when role in ["binding", "pyvenv_cfg", "environment"],

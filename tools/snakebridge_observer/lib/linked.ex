@@ -78,12 +78,23 @@ defmodule SnakeBridge.Observer.Linked do
     destination = Path.join(root, pin)
     artifacts = Map.put(files, "manifest.json", manifest)
 
-    case SnakeBridge.Build.publish(destination, fn stage ->
-           for {name, bytes} <- artifacts,
-               do: File.write!(Path.join(stage, name), bytes, [:exclusive])
+    publish_release(destination, artifacts, pin)
 
-           {:ok, pin}
-         end) do
+    # Installation paths are trusted local inputs, deliberately outside identity.
+    binding = Map.put(binding, "manifest_sha256", pin)
+    publish(Path.join([root, "bindings", pin <> ".json"]), canonical(binding))
+    publish(Path.join(root, language <> ".pin"), pin)
+  end
+
+  defp publish_release(destination, artifacts, pin) do
+    write = fn stage ->
+      for {name, bytes} <- artifacts,
+          do: File.write!(Path.join(stage, name), bytes, [:exclusive])
+
+      {:ok, pin}
+    end
+
+    case SnakeBridge.Build.publish(destination, write) do
       {:ok, ^pin} ->
         :ok
 
@@ -95,11 +106,6 @@ defmodule SnakeBridge.Observer.Linked do
       {:error, reason} ->
         raise ArgumentError, "release publication failed: #{inspect(reason)}"
     end
-
-    # Installation paths are trusted local inputs, deliberately outside identity.
-    binding = Map.put(binding, "manifest_sha256", pin)
-    publish(Path.join([root, "bindings", pin <> ".json"]), canonical(binding))
-    publish(Path.join(root, language <> ".pin"), pin)
   end
 
   defp installation("rust", launcher),
@@ -136,11 +142,7 @@ defmodule SnakeBridge.Observer.Linked do
 
       %{type: :regular} ->
         if String.ends_with?(logical, ".py") do
-          if map_size(files) >= 4096 or byte_size(logical) > 512 or
-               String.contains?(logical, "\\"),
-             do: raise(ArgumentError, "SDK inventory limit")
-
-          {Map.put(files, logical, digest(bounded!(path))), count + 1}
+          inventory_file(path, logical, files, count)
         else
           state
         end
@@ -151,6 +153,14 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   defp walk_inventory(_, _, _, _), do: raise(ArgumentError, "SDK inventory limit")
+
+  defp inventory_file(path, logical, files, count) do
+    if map_size(files) >= 4096 or byte_size(logical) > 512 or
+         String.contains?(logical, "\\"),
+       do: raise(ArgumentError, "SDK inventory limit")
+
+    {Map.put(files, logical, digest(bounded!(path))), count + 1}
+  end
 
   defp bounded!(path) do
     {:ok, %{type: :regular, size: size}} = File.stat(path)

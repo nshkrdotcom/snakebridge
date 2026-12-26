@@ -60,12 +60,10 @@ defmodule ContractBarrier do
   def kill!(port), do: Witness.acknowledge!(port)
 
   def exited!(port) do
-    try do
-      "exited" = Witness.line!(port, 10_000)
-      :ok = Witness.acknowledge!(port)
-      :ok = Witness.exit!(port, 5_000)
-    after
-      Witness.close(port)
-    end
+    "exited" = Witness.line!(port, 10_000)
+    :ok = Witness.acknowledge!(port)
+    :ok = Witness.exit!(port, 5_000)
+  after
+    Witness.close(port)
   end
 end

@@ -57,7 +57,7 @@ defmodule SnakeBridge.Compiler.Schema do
       )
       when lang in [:python, :rust] and map_size(sig) == 7 and
              effects in [:none, :read, :write, :unknown] do
-    if name?(origin) and name?(item) and fields?(fields, 0) and (recv == nil or resource?(recv)) and
+    if name?(origin) and name?(item) and fields?(fields, 0) and receiver?(recv) and
          valid?(out, 0) and activity?(activity) do
       {:ok,
        struct!(SnakeBridge.Compiler.OperationIR,
@@ -76,6 +76,9 @@ defmodule SnakeBridge.Compiler.Schema do
   end
 
   def declare(_, _, _), do: {:error, :unreviewed}
+  defp receiver?(nil), do: true
+  defp receiver?(recv), do: resource?(recv)
+
   defp name?(x), do: is_binary(x) and byte_size(x) in 1..256 and String.valid?(x)
 
   defp resource?({:resource, n, s, o}),

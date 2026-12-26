@@ -1,4 +1,5 @@
 defmodule Mix.Tasks.Snakebridge.Check do
+  @moduledoc "Checks generated binding inputs."
   use Mix.Task
   @shortdoc "Verify the exact files of one committed binding generation"
 

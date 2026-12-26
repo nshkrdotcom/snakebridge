@@ -23,30 +23,7 @@ defmodule WireTrial do
 
         {elapsed, _} =
           :timer.tc(fn ->
-            case size do
-              0 ->
-                for _ <- 1..20 do
-                  if lang == "python",
-                    do: {:ok, 3.0} = PyExample.sqrt(ctx, 9),
-                    else: {:ok, 81} = RustExample.square(ctx, 9)
-                end
-
-              :stderr ->
-                %{status: :completed, error: nil} = api.pressure_outcome(ctx, 2_097_152)
-
-              _ ->
-                if lang == "python" do
-                  %{value: %Bytes{data: got}} =
-                    PyExample.compress_outcome(ctx, %Bytes{data: bytes})
-
-                  ^bytes = :zlib.uncompress(got)
-                else
-                  %{value: %Bytes{data: got}} =
-                    RustExample.invert_outcome(ctx, %Bytes{data: bytes})
-
-                  true = got == :binary.copy(<<238>>, size)
-                end
-            end
+            sample(size, lang, ctx, api, bytes)
           end)
 
         ref = :trace.delivered(trace, io)
@@ -82,6 +59,32 @@ defmodule WireTrial do
       end
     after
       :trace.session_destroy(trace)
+    end
+  end
+
+  defp sample(0, lang, ctx, _api, _bytes) do
+    if lang == "python" do
+      for _ <- 1..20, do: {:ok, 3.0} = PyExample.sqrt(ctx, 9)
+    else
+      for _ <- 1..20, do: {:ok, 81} = RustExample.square(ctx, 9)
+    end
+  end
+
+  defp sample(:stderr, _lang, ctx, api, _bytes) do
+    %{status: :completed, error: nil} = api.pressure_outcome(ctx, 2_097_152)
+  end
+
+  defp sample(size, lang, ctx, _api, bytes) do
+    if lang == "python" do
+      %{value: %Bytes{data: got}} =
+        PyExample.compress_outcome(ctx, %Bytes{data: bytes})
+
+      ^bytes = :zlib.uncompress(got)
+    else
+      %{value: %Bytes{data: got}} =
+        RustExample.invert_outcome(ctx, %Bytes{data: bytes})
+
+      true = got == :binary.copy(<<238>>, size)
     end
   end
 

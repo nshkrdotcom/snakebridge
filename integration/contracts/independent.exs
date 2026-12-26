@@ -44,23 +44,29 @@ defmodule Probe do
   end
 
   def measure(lang, ctx, api) do
+    call = fn ->
+      if api == PyExample, do: api.sqrt_outcome(ctx, 9), else: api.square_outcome(ctx, 9)
+    end
+
+    expected = if api == PyExample, do: 3.0, else: 81
+
+    batch = fn ->
+      for _ <- 1..100 do
+        {us, %{status: :completed, value: answer}} =
+          :timer.tc(call)
+
+        true = answer == expected
+        us
+      end
+    end
+
     for trial <- 1..3 do
       {total, times} =
-        :timer.tc(fn ->
-          for _ <- 1..100 do
-            {us, %{status: :completed, value: answer}} =
-              :timer.tc(fn ->
-                if api == PyExample,
-                  do: api.sqrt_outcome(ctx, 9),
-                  else: api.square_outcome(ctx, 9)
-              end)
+        :timer.tc(batch)
 
-            true = answer == if(api == PyExample, do: 3.0, else: 81)
-            us
-          end
-        end)
-
-      IO.inspect({lang, trial, total, Enum.map([49, 94, 98], &Enum.at(Enum.sort(times), &1))})
+      IO.puts(
+        inspect({lang, trial, total, Enum.map([49, 94, 98], &Enum.at(Enum.sort(times), &1))})
+      )
     end
   end
 end
@@ -84,7 +90,7 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
           c.record,
           lang <> "-" <> if(step == "recover", do: "crash", else: step) <> ".json"
         ),
-      lease_ms: if(step in ["crash", "recover"], do: 12000, else: 30000)
+      lease_ms: if(step in ["crash", "recover"], do: 12_000, else: 30_000)
     })
 
   scope = c.containment
@@ -135,14 +141,16 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
       end
 
     false = File.exists?(c.record)
-    IO.inspect({lang, :recovered, scope, observed, evidence})
+    IO.puts(inspect({lang, :recovered, scope, observed, evidence}))
   else
-    {cold, {pid, ctx}} = :timer.tc(fn -> Live.ready([profile: profile, custody: c], 12000) end)
+    {cold, {pid, ctx}} = :timer.tc(fn -> Live.ready([profile: profile, custody: c], 12_000) end)
     %{value: rootpid} = api.pressure_outcome(ctx, 0)
     state = :sys.get_state(pid).state
 
-    IO.inspect(
-      {lang, :ready, rootpid, cold, Base.encode16(state.sid, case: :lower), state.lease.seq}
+    IO.puts(
+      inspect(
+        {lang, :ready, rootpid, cold, Base.encode16(state.sid, case: :lower), state.lease.seq}
+      )
     )
 
     case step do
@@ -155,14 +163,14 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
         [_, marker] = rest
         true = marker != ""
         task = Task.async(fn -> api.barrier_outcome(ctx, marker) end)
-        %{status: :unknown} = Task.await(task, 14000)
+        %{status: :unknown} = Task.await(task, 14_000)
         %{status: :rejected} = api.pressure_outcome(ctx, 0)
         true = File.exists?(c.record)
         IO.puts("lost after effect")
         "continue" = String.trim(IO.gets(""))
         {:ok, %{cleanup: {:confirmed, ^scope}} = proof} = Direct.reclaim(c)
-        IO.inspect({lang, :termination, proof.termination_reason})
-        IO.inspect({lang, :recovered, scope})
+        IO.puts(inspect({lang, :termination, proof.termination_reason}))
+        IO.puts(inspect({lang, :recovered, scope}))
 
       "live" ->
         %{status: :rejected, error: %{code: :insufficient_lease}} =
@@ -174,14 +182,14 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
         Probe.measure(lang, ctx, api)
         WireTrial.run(lang, pid, ctx)
         {:ok, %{cleanup: {:confirmed, ^scope}}} = Direct.stop(pid)
-        IO.inspect({lang, :passed, scope})
+        IO.puts(inspect({lang, :passed, scope}))
     end
   end
 end
 
 if step == "crash" do
   for lang <- ["python", "rust"] do
-    IO.inspect({lang, :renewed, Probe.await_renewal(Process.get({:pid, lang}))})
+    IO.puts(inspect({lang, :renewed, Probe.await_renewal(Process.get({:pid, lang}))}))
   end
 
   IO.puts("controller halt")

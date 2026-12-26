@@ -11,7 +11,7 @@ defmodule Live do
 
   def start(lang, id) do
     profile = profile(lang)
-    ready([custody: %{provider: Snakepit.Sub.Binding}, id: id, profile: profile], 10000)
+    ready([custody: %{provider: Snakepit.Sub.Binding}, id: id, profile: profile], 10_000)
   end
 
   def ready(opts, timeout) do

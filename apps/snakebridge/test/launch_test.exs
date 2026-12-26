@@ -1,6 +1,7 @@
 defmodule SnakeBridge.LaunchTest do
   use ExUnit.Case, async: true
   alias SnakeBridge.Launch
+  alias Snakepit.Core.Error
 
   setup do
     dir =
@@ -17,7 +18,7 @@ defmodule SnakeBridge.LaunchTest do
   defmodule Recorder do
     def launch(profile, %{owner: owner}) do
       send(owner, {:acquire, profile})
-      {:error, Snakepit.Core.Error.new(:provider_evidence)}
+      {:error, Error.new(:provider_evidence)}
     end
   end
 
@@ -411,7 +412,7 @@ defmodule SnakeBridge.LaunchTest do
           [profile: %{}, custody: %{provider: nil}],
           [profile: %{}, custody: %{provider: Recorder}, id: <<255>>]
         ] do
-      assert {:error, %Snakepit.Core.Error{}} = SnakeBridge.Direct.start_link(opts)
+      assert {:error, %Error{}} = SnakeBridge.Direct.start_link(opts)
     end
 
     assert {:error, %{code: :unsupported_profile}} = SnakeBridge.start_link(pool: true)

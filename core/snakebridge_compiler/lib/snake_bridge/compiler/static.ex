@@ -31,6 +31,59 @@ defmodule SnakeBridge.Compiler.Static do
   end
 
   defp project([name, library, symbol, input, output], language, evidence, native) do
+    {observed, digest} = source(language, name, library, symbol, evidence)
+
+    with :ok <- validate_export(name, library, symbol, input, output) do
+      cond do
+        language == "python" and not python_evidence?(observed, library, symbol, input, output) ->
+          {:error, {:invalid_static_evidence, name}}
+
+        language == "python" and observed["signature"] == "unavailable" and
+            not observed["accepted"] ->
+          {:error, {:unreviewed_signature, name}}
+
+        not (is_binary(digest) and Regex.match?(~r/\A[0-9a-f]{64}\z/, digest)) ->
+          {:error, {:invalid_source_digest, name}}
+
+        true ->
+          project_ir(language, name, library, symbol, input, output, native, digest)
+      end
+    end
+  end
+
+  defp project(_, _, _, _), do: {:error, :invalid_export}
+
+  defp project_ir(language, name, library, symbol, input, output, native, digest) do
+    raw = native[library <> "::" <> symbol]
+
+    errors =
+      cond do
+        language == "python" -> :python_exception
+        raw["result"] == "Result<i64,String>" -> :foreign_error
+        true -> :infallible
+      end
+
+    ir = %OperationIR{
+      language: if(language == "rust", do: :rust, else: :python),
+      origin: %{status: :declared, family: library},
+      item: symbol,
+      projection: "unary",
+      kind: :call,
+      abi: "owned/1",
+      semantic: %{input: input, output: output, errors: errors},
+      lowering: %{
+        library: library,
+        symbol: symbol,
+        args: raw["args"],
+        result: raw["result"],
+        errors: errors
+      }
+    }
+
+    {:ok, %{name: name, arity: 2, ir: ir, source: digest}}
+  end
+
+  defp source(language, name, library, symbol, evidence) do
     key =
       if language == "rust" and is_binary(library) and is_binary(symbol),
         do: library <> "::" <> symbol,
@@ -44,6 +97,10 @@ defmodule SnakeBridge.Compiler.Static do
         else: if(is_map(observed), do: observed["source_sha256"])
       )
 
+    {observed, digest}
+  end
+
+  defp validate_export(name, library, symbol, input, output) do
     cond do
       not Compiler.name?(name) ->
         {:error, :invalid_export_name}
@@ -60,47 +117,10 @@ defmodule SnakeBridge.Compiler.Static do
       input == "handle" and output == "handle" ->
         {:error, {:unsupported_resource_policy, name}}
 
-      language == "python" and not python_evidence?(observed, library, symbol, input, output) ->
-        {:error, {:invalid_static_evidence, name}}
-
-      language == "python" and observed["signature"] == "unavailable" and not observed["accepted"] ->
-        {:error, {:unreviewed_signature, name}}
-
-      not (is_binary(digest) and Regex.match?(~r/\A[0-9a-f]{64}\z/, digest)) ->
-        {:error, {:invalid_source_digest, name}}
-
       true ->
-        raw = native[library <> "::" <> symbol]
-
-        errors =
-          cond do
-            language == "python" -> :python_exception
-            raw["result"] == "Result<i64,String>" -> :foreign_error
-            true -> :infallible
-          end
-
-        ir = %OperationIR{
-          language: if(language == "rust", do: :rust, else: :python),
-          origin: %{status: :declared, family: library},
-          item: symbol,
-          projection: "unary",
-          kind: :call,
-          abi: "owned/1",
-          semantic: %{input: input, output: output, errors: errors},
-          lowering: %{
-            library: library,
-            symbol: symbol,
-            args: raw["args"],
-            result: raw["result"],
-            errors: errors
-          }
-        }
-
-        {:ok, %{name: name, arity: 2, ir: ir, source: digest}}
+        :ok
     end
   end
-
-  defp project(_, _, _, _), do: {:error, :invalid_export}
 
   defp python_evidence?(evidence, library, symbol, input, output) when is_map(evidence) do
     Enum.sort(Map.keys(evidence)) == ~w(accepted callable declared signature source_sha256) and

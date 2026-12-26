@@ -5,10 +5,11 @@ alias SubInd, as: I
 alias SubInd.Transport.Agent
 
 defmodule Witness.Intent do
+  alias Snakepit.Managed.Intent
   # The actual durable store must finish before the adapter may submit prepare.
   def reserve(path, record) do
-    with :ok <- Snakepit.Managed.Intent.reserve(path, record),
-         {:ok, ^record} <- Snakepit.Managed.Intent.load(path) do
+    with :ok <- Intent.reserve(path, record),
+         {:ok, ^record} <- Intent.load(path) do
       send(self(), {:intent_persisted, path, record})
       :ok
     end
@@ -16,6 +17,8 @@ defmodule Witness.Intent do
 end
 
 defmodule Witness do
+  alias Snakepit.Managed.Intent
+  alias Snakepit.Sub.Independent
   def id, do: :crypto.strong_rand_bytes(16)
   def hex(b), do: Base.encode16(b, case: :lower)
 
@@ -28,14 +31,14 @@ defmodule Witness do
       trace: nil
     }
 
-  def at, do: System.monotonic_time(:millisecond) + 10000
+  def at, do: System.monotonic_time(:millisecond) + 10_000
 
   # Adapter state is opaque. Feed observed native messages through its public
   # normalization seam; do not invoke private acquisition-stage helpers.
   def step(state, deadline) do
     receive do
       message ->
-        case Snakepit.Sub.Independent.message(state, message) do
+        case Independent.message(state, message) do
           :unmatched -> step(state, deadline)
           {next, events} -> {next, events}
         end
@@ -80,7 +83,7 @@ for lang <- ["python", "rust"] do
     custody: Map.delete(c, :provider),
     exe: nil,
     argv: args,
-    ttl: 30000,
+    ttl: 30_000,
     hard_ms: 120_000,
     containment: scope,
     store: Witness.Intent,
@@ -116,10 +119,10 @@ for lang <- ["python", "rust"] do
     deadline = Witness.at()
 
     {state, events} =
-      Snakepit.Sub.Independent.begin(%{plan | custody: other}, Witness.id(), deadline, token)
+      Independent.begin(%{plan | custody: other}, Witness.id(), deadline, token)
 
     {state, %{reason: %Snakepit.Core.Error{}}} = Witness.refused(state, events, token, deadline)
-    :ok = Snakepit.Sub.Independent.terminate(state)
+    :ok = Independent.terminate(state)
     false = File.exists?(record)
   end
 
@@ -127,14 +130,14 @@ for lang <- ["python", "rust"] do
    %{"capacity" => %{"records" => ^before_count, "sealed" => 0, "prepared" => 0, "reserved" => 0}}} =
     I.admission(cl, n)
 
-  IO.inspect({:denied, lang, instance, :peer, :host, :namespace, :profile, :executable})
+  IO.puts(inspect({:denied, lang, instance, :peer, :host, :namespace, :profile, :executable}))
 
   token = make_ref()
   deadline = Witness.at()
   false = File.exists?(c.record)
 
   {state, [{:accepted, ^token}]} =
-    Snakepit.Sub.Independent.begin(plan, Witness.id(), deadline, token)
+    Independent.begin(plan, Witness.id(), deadline, token)
 
   false = File.exists?(c.record)
   {state, []} = Witness.step(state, deadline)
@@ -146,8 +149,8 @@ for lang <- ["python", "rust"] do
       0 -> raise "prepare submitted without durable intent witness"
     end
 
-  {:ok, ^record} = Snakepit.Managed.Intent.load(c.record)
-  {:ok, a} = Snakepit.Managed.Intent.anchor(record)
+  {:ok, ^record} = Intent.load(c.record)
+  {:ok, a} = Intent.anchor(record)
   raw = Base.decode64!(record["raw"])
 
   receive do
@@ -159,7 +162,7 @@ for lang <- ["python", "rust"] do
   # Deliberately cut after the real prepare receipt but before feeding it to
   # the adapter, so its automatic connect/START cannot execute. The durable
   # original anchor and exact bytes own the following raw START receipt cut.
-  :ok = Snakepit.Sub.Independent.terminate(state)
+  :ok = Independent.terminate(state)
   attach_at = Witness.at()
 
   {:ok, _, conn} =
@@ -170,11 +173,11 @@ for lang <- ["python", "rust"] do
   payload =
     "{\"op_id\":\"" <>
       Witness.hex(a.operation_id) <>
-      "\",\"spec_digest\":\"" <> a.digest <> "\",\"spec\":" <> raw <> "}"
+      ~s(","spec_digest":") <> a.digest <> "\",\"spec\":" <> raw <> "}"
 
   {:ok, frame} = SubCore.Wire.encode(:start, 4, 1, {:encoded, payload}, :binary.copy(<<1>>, 48))
   :ok = :ssl.send(conn.port, <<byte_size(frame)::32, frame::binary>>)
-  {:ok, <<len::32>>} = :ssl.recv(conn.port, 4, 10000)
+  {:ok, <<len::32>>} = :ssl.recv(conn.port, 4, 10_000)
   true = len > 0
   :ssl.close(conn.port, 0)
 
@@ -189,7 +192,9 @@ for lang <- ["python", "rust"] do
   {:ok, %{"attachment_epoch" => "2"}} = I.inspect(cl, n, a.handle.id)
   {:ok, %{cleanup: {:confirmed, ^scope}}} = SnakeBridge.Direct.reclaim(c)
 
-  IO.inspect(
-    {:lost_start_receipt, lang, Witness.hex(a.handle.id), :takeover, :stale_rejected, scope}
+  IO.puts(
+    inspect(
+      {:lost_start_receipt, lang, Witness.hex(a.handle.id), :takeover, :stale_rejected, scope}
+    )
   )
 end

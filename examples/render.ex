@@ -1,4 +1,5 @@
 defmodule Render do
+  @moduledoc false
   @compile {:no_warn_undefined, MarkdownCustody}
   alias SnakeBridge.Direct
 
@@ -32,32 +33,14 @@ defmodule Render do
       digest: api.digest()
     }
 
-    profile =
-      case settings do
-        %{"route" => "agent"} ->
-          MarkdownCustody.resolve(settings, profile)
-
-        _ ->
-          {:ok, local} = SnakeBridge.Launch.profile("generated/releases", lang, api.digest())
-
-          if settings, do: MarkdownCustody.resolve(settings, local), else: {local, :linked}
-      end
-
-    {deployment, custody} = profile
+    {deployment, custody} = deployment(settings, profile, lang, api)
     profile = {deployment, custody, channel}
 
     case sample do
       "both" ->
-        {deployment, %{client: %{route: :local}}, ^channel} = profile
+        {^deployment, %{client: %{route: :local}}, ^channel} = profile
 
-        with_clients({deployment, :linked, channel}, 1, fn [linked] ->
-          with_clients(profile, 1, fn [independent] ->
-            {:ok, html} = api.render(linked, "# One")
-            {:ok, ^html} = api.render(independent, "# One")
-            true = String.contains?(html, "<h1>One</h1>")
-            IO.puts("#{name} · same VM, both providers checked")
-          end)
-        end)
+        both(profile, api, name)
 
       "basic" ->
         IO.puts("\n#{name} / Basic · 1 guest · 1 call")
@@ -73,21 +56,48 @@ defmodule Render do
         IO.puts("\n#{name} / Concurrent · 3 tasks · 1 guest per task · 2 calls per guest")
 
         with_clients(profile, 3, fn clients ->
-          tasks =
-            for {ctx, title} <- Enum.zip(clients, ["Café", "東京", "Zürich"]) do
-              Task.async(fn ->
-                {:worker, id} = ctx.target.selector
-                first = render(api, ctx, "## #{title}", "<h2>#{title}</h2>")
-                second = render(api, ctx, "Visit *#{title}*.", "<p>Visit <em>#{title}</em>.</p>")
-                {id, [first, second]}
-              end)
-            end
-
-          tasks |> Task.await_many(15_000) |> show_calls()
+          concurrent(clients, api)
         end)
     end
 
     IO.puts("PASS · results checked and guest cleanup confirmed")
+  end
+
+  defp both({deployment, _, channel} = profile, api, name) do
+    with_clients({deployment, :linked, channel}, 1, fn [linked] ->
+      with_clients(profile, 1, fn [independent] ->
+        {:ok, html} = api.render(linked, "# One")
+        {:ok, ^html} = api.render(independent, "# One")
+        true = String.contains?(html, "<h1>One</h1>")
+        IO.puts("#{name} · same VM, both providers checked")
+      end)
+    end)
+  end
+
+  defp concurrent(clients, api) do
+    tasks =
+      for {ctx, title} <- Enum.zip(clients, ["Café", "東京", "Zürich"]) do
+        Task.async(fn ->
+          {:worker, id} = ctx.target.selector
+          first = render(api, ctx, "## #{title}", "<h2>#{title}</h2>")
+          second = render(api, ctx, "Visit *#{title}*.", "<p>Visit <em>#{title}</em>.</p>")
+          {id, [first, second]}
+        end)
+      end
+
+    tasks |> Task.await_many(15_000) |> show_calls()
+  end
+
+  defp deployment(settings, profile, lang, api) do
+    case settings do
+      %{"route" => "agent"} ->
+        MarkdownCustody.resolve(settings, profile)
+
+      _ ->
+        {:ok, local} = SnakeBridge.Launch.profile("generated/releases", lang, api.digest())
+
+        if settings, do: MarkdownCustody.resolve(settings, local), else: {local, :linked}
+    end
   end
 
   defp render(api, ctx, markdown, expected) do

@@ -43,6 +43,6 @@ for {app, required} <- expected do
       true = app == :snakebridge and elem(dep, 0) == :ex_doc
     end
 
-    IO.inspect({app, selected, opts ++ extras})
+    IO.puts(inspect({app, selected, opts ++ extras}))
   end)
 end

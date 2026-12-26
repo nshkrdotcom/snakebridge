@@ -1,6 +1,6 @@
 defmodule SnakeBridge.Direct do
   @moduledoc "Start and stop one linked or Independent guest per client."
-  alias Snakepit.Core.{Definition, Catalog, Error}
+  alias Snakepit.Core.{Catalog, Definition, Error}
 
   def child_spec(opts),
     do: %{
@@ -94,17 +94,21 @@ defmodule SnakeBridge.Direct do
       Enum.sort(Map.keys(route)) == [:address, :cacertfile, :certfile, :keyfile, :port, :profiles] and
         identifier(profile) == :ok and is_binary(expected) and
         Regex.match?(~r/\A[0-9a-f]{64}\z/, expected) and
-        Enum.all?([:address, :certfile, :keyfile, :cacertfile], fn key ->
-          value = Map.get(route, key)
-
-          is_binary(value) and byte_size(value) in 1..4096 and String.valid?(value) and
-            not String.contains?(value, <<0>>)
-        end) and is_integer(route.port) and route.port in 1..65_535
+        route_paths?(route) and route.port in 1..65_535
 
     if configured, do: :ok, else: {:error, Error.new(:invalid_custody)}
   end
 
   defp custody_binding(_, _, _), do: {:error, Error.new(:invalid_custody)}
+
+  defp route_paths?(route) do
+    Enum.all?([:address, :certfile, :keyfile, :cacertfile], fn key ->
+      value = Map.get(route, key)
+
+      is_binary(value) and byte_size(value) in 1..4096 and String.valid?(value) and
+        not String.contains?(value, <<0>>)
+    end)
+  end
 
   defdelegate member(pid), to: Snakepit.Direct
   defdelegate reclaim(custody), to: Snakepit.Direct

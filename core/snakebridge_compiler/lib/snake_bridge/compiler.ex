@@ -77,52 +77,60 @@ defmodule SnakeBridge.Compiler do
          Keyword.get(opts, :stub_only_policy, :strict) in [:strict, :allow_unverified] and
          (is_nil(opts[:namespace]) or module?(opts[:namespace])) and
          Identity.valid_origin?(opts[:library_origin]) and
-         (is_nil(opts[:input_identity]) or
-            (is_binary(opts[:input_identity]) and byte_size(opts[:input_identity]) == 64)) and
-         is_list(Keyword.get(opts, :reserved_modules, [])) and
-         Enum.all?(Keyword.get(opts, :reserved_modules, []), &module?/1),
+         valid_inputs?(opts),
        do: :ok,
        else: {:error, :invalid_plan_options}
+  end
+
+  defp valid_inputs?(opts) do
+    (is_nil(opts[:input_identity]) or
+       (is_binary(opts[:input_identity]) and byte_size(opts[:input_identity]) == 64)) and
+      is_list(Keyword.get(opts, :reserved_modules, [])) and
+      Enum.all?(Keyword.get(opts, :reserved_modules, []), &module?/1)
   end
 
   defp selected_bindings(index, selections, opts) do
     with {:ok, bindings} <-
            Observation.collect(selections, fn selection ->
-             case binding(index, selection, opts[:library_origin]) do
-               {:ok, %{symbol: %{availability: :observed}} = selected} ->
-                 {:ok, selected}
-
-               {:ok, %{symbol: %{availability: :stub_only}} = selected} ->
-                 if Keyword.get(opts, :stub_only_policy, :strict) == :allow_unverified,
-                   do: {:ok, selected},
-                   else: {:error, {:unverified_symbol, selection.identity}}
-
-               {:error, {:missing_observation, _}} = error ->
-                 if Keyword.get(opts, :missing_policy, :strict) == :omit and
-                      Map.get(selection, :optional, false), do: {:ok, nil}, else: error
-
-               error ->
-                 error
-             end
+             select_binding(index, selection, opts)
            end),
          do: {:ok, Enum.reject(bindings, &is_nil/1)}
+  end
+
+  defp select_binding(index, selection, opts) do
+    case binding(index, selection, opts[:library_origin]) do
+      {:ok, %{symbol: %{availability: :observed}} = selected} ->
+        {:ok, selected}
+
+      {:ok, %{symbol: %{availability: :stub_only}} = selected} ->
+        if Keyword.get(opts, :stub_only_policy, :strict) == :allow_unverified,
+          do: {:ok, selected},
+          else: {:error, {:unverified_symbol, selection.identity}}
+
+      {:error, {:missing_observation, _}} = error ->
+        if Keyword.get(opts, :missing_policy, :strict) == :omit and
+             Map.get(selection, :optional, false), do: {:ok, nil}, else: error
+
+      error ->
+        error
+    end
   end
 
   defp namespace_ownership(bindings, opts) do
     namespace = opts[:namespace]
     reserved = Keyword.get(opts, :reserved_modules, [])
 
-    if Enum.all?(bindings, fn binding ->
-         module = binding.module
+    owned = fn %{module: module} ->
+      not Enum.any?(
+        ["Snakepit", "SnakeBridge", "Elixir"],
+        &(module == &1 or String.starts_with?(module, &1 <> "."))
+      ) and
+        module not in reserved and
+        (is_nil(namespace) or module == namespace or
+           String.starts_with?(module, namespace <> "."))
+    end
 
-         not Enum.any?(
-           ["Snakepit", "SnakeBridge", "Elixir"],
-           &(module == &1 or String.starts_with?(module, &1 <> "."))
-         ) and
-           module not in reserved and
-           (is_nil(namespace) or module == namespace or
-              String.starts_with?(module, namespace <> "."))
-       end), do: :ok, else: {:error, :namespace_conflict}
+    if Enum.all?(bindings, owned), do: :ok, else: {:error, :namespace_conflict}
   end
 
   def plan_encoding, do: "snakebridge.plan.etf/2"
@@ -373,7 +381,7 @@ defmodule SnakeBridge.Compiler do
   end
 
   def output_path(module) do
-    path = module |> String.split(".") |> Enum.map(&Macro.underscore/1) |> Enum.join("/")
+    path = module |> String.split(".") |> Enum.map_join("/", &Macro.underscore/1)
     path <> ".ex"
   end
 

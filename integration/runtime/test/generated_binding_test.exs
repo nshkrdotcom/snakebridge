@@ -92,7 +92,7 @@ defmodule SnakeBridge.GeneratedBindingTest do
       assert {:ok, context} =
                Context.new(target, executor: EchoExecutor, budget_ms: 2000, trace: trace)
 
-      outcome = apply(module, :echo_outcome, [context, [nil], %{"timeout" => 4}])
+      outcome = module.echo_outcome(context, [nil], %{"timeout" => 4})
 
       assert %Outcome{
                status: :completed,
@@ -114,7 +114,7 @@ defmodule SnakeBridge.GeneratedBindingTest do
     assert context.target.node == "another-owner"
 
     assert %Outcome{status: :rejected, error: %{code: :unsupported_placement}} =
-             apply(module, :echo_outcome, [context, [1], %{}])
+             module.echo_outcome(context, [1], %{})
   end
 
   test "composition node override is explicit and an omitted override preserves target placement" do

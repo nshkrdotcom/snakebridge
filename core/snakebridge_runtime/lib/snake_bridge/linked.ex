@@ -1,6 +1,7 @@
 defmodule SnakeBridge.Linked do
+  @moduledoc "Operations exposed by the linked guest profile."
   @behaviour Snakepit.Core.Definition
-  alias Snakepit.Core.{Operation, Error, Value.Bytes}
+  alias Snakepit.Core.{Error, Handle, Operation, Value.Bytes}
   @impl true
   def lower(%{spec: spec, ref: ref}, arg, scoped) do
     if supported?(spec) and valid(spec["input"], arg) and
@@ -25,8 +26,8 @@ defmodule SnakeBridge.Linked do
   defp valid("i64", v),
     do: is_integer(v) and v in -9_223_372_036_854_775_808..9_223_372_036_854_775_807
 
-  defp valid("handle", %Snakepit.Core.Handle{kind: "buffer"} = handle),
-    do: Snakepit.Core.Handle.validate(handle) == :ok
+  defp valid("handle", %Handle{kind: "buffer"} = handle),
+    do: Handle.validate(handle) == :ok
 
   defp valid("boolean", v), do: is_boolean(v)
   defp valid("float", v), do: is_float(v)

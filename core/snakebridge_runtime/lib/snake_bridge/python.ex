@@ -5,7 +5,7 @@ defmodule SnakeBridge.Python do
   inserted into the Python call. Live handles use the neutral core identity.
   """
   @behaviour SnakeBridge.Runtime.Frontend
-  alias Snakepit.Core.{Contract, Error, Handle, Operation, Value}
+  alias Snakepit.Core.{Contract, Error, Handle, Operation, OperationRef, Value}
   alias Snakepit.Core.Value.{Bytes, Extension}
 
   @callable [:call, :construct, :class_method, :static_method]
@@ -110,7 +110,7 @@ defmodule SnakeBridge.Python do
 
   defp operation_ref(%{operation_id: op, interface_id: interface}) do
     if Contract.id?(op) and Contract.id?(interface),
-      do: {:ok, Snakepit.Core.OperationRef.new(op, interface)},
+      do: {:ok, OperationRef.new(op, interface)},
       else: {:error, Error.new(:invalid_python_operation)}
   end
 

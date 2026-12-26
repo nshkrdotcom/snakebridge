@@ -5,8 +5,8 @@ defmodule SnakeBridge.Authority do
   Installation is local to the selected executor, never a runtime lookup by name.
   """
   @behaviour Snakepit.Core.Definition
-  alias Snakepit.Core.{Catalog, Definition, Error, Operation}
   alias SnakeBridge.{Python, Rust}
+  alias Snakepit.Core.{Catalog, Definition, Error, Operation}
 
   def catalog(pin, deployment_id, modules) when is_list(modules) do
     definitions =
@@ -71,10 +71,8 @@ defmodule SnakeBridge.Authority do
          false
        )
        when is_list(args) do
-    with {:ok, %Operation{ref: ^ref} = op, nil} <-
-           Rust.lower(%{scoped?: false, result_policy: :copy}, desc, args, %{}) do
-      {:ok, op}
-    else
+    case Rust.lower(%{scoped?: false, result_policy: :copy}, desc, args, %{}) do
+      {:ok, %Operation{ref: ^ref} = op, nil} -> {:ok, op}
       _ -> {:error, Error.new(:unsupported_rust_call)}
     end
   end

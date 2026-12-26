@@ -29,7 +29,6 @@ defmodule SnakeBridge.Rust do
 
       {:ok, op, nil}
     else
-      {:error, _} = error -> error
       _ -> {:error, Error.new(:invalid_rust_call)}
     end
   end

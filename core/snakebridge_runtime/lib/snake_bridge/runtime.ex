@@ -9,6 +9,7 @@ defmodule SnakeBridge.Runtime do
   allocated here at the calling edge, outside the pure Snakepit execution core.
   """
   alias SnakeBridge.{Context, Python}
+  alias Snakepit.Core.Settlement
 
   alias Snakepit.Core.{
     Contract,
@@ -152,13 +153,16 @@ defmodule SnakeBridge.Runtime do
          :ok <- Request.validate(request),
          :ok <- Executor.check(context.exports, :resources),
          true <- Contract.id?(owner_id) do
-      case capture(fn ->
-             context.executor.open_scope(
-               context.target,
-               owner_id,
-               resource_options(context, request)
-             )
-           end) do
+      captured =
+        capture(fn ->
+          context.executor.open_scope(
+            context.target,
+            owner_id,
+            resource_options(context, request)
+          )
+        end)
+
+      case captured do
         {:ok, result} -> scope_result(request, context.target, owner_id, result)
         {:error, reason} -> scope_unknown(request, reason)
       end
@@ -217,7 +221,7 @@ defmodule SnakeBridge.Runtime do
          :ok <- handles(Request.input(operation), context.scope) do
       opts = Keyword.put(context.executor_options, :caller, self())
       captured = capture(fn -> context.executor.invoke(context.target, request, opts) end)
-      Snakepit.Core.Settlement.resolve(request, captured)
+      Settlement.resolve(request, captured)
     else
       {:error, error} -> reject(request, error)
     end
@@ -241,7 +245,7 @@ defmodule SnakeBridge.Runtime do
           )
         end)
 
-      Snakepit.Core.Settlement.resolve(request, captured)
+      Settlement.resolve(request, captured)
     else
       {:error, error} -> reject(request, error)
     end

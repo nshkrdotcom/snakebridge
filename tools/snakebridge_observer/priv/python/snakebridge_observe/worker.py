@@ -177,6 +177,8 @@ def observe(module, qualified):
         "provenance": {"source": "runtime", "python": sys.version.split()[0]},
         "signatures": "unknown", "activity": "unknown", "availability": "observed",
     }
+    if kind == "get" and type(subject) is int and -(2**63) <= subject < 2**63:
+        result["integer"] = subject
     if type(subject) in (types.FunctionType, types.BuiltinFunctionType):
         defining_module, qualified_name = subject.__module__, subject.__qualname__
     elif isinstance(subject, type):

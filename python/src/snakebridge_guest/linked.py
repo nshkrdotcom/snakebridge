@@ -70,20 +70,24 @@ def export_row(row):
             or type(row["input"]) is not str or type(row["output"]) is not str
             or not ((row["input"] in _TYPES and row["output"] in _TYPES)
                     or (row["input"], row["output"]) in {
-                        ("json_bytes", "json"), ("reader", "bytes"), ("compression", "bytes"), ("bmp", "list")})
+                        ("json_bytes", "json"), ("reader", "bytes"), ("bmp", "list")})
             or row["input"] == row["output"] == "handle"):
         raise ValueError("invalid export ownership policy")
     rules = row["options"]
     names = {row["slot"]}
     if (type(rules) is not list or len(rules) >= 64 or
-            (rules and row["input"] not in ("compression", "json"))):
+            (rules and row["input"] not in (_TYPES - {"handle"}))):
         raise ValueError("invalid options")
     for rule in rules:
         if (type(rule) is not dict or set(rule) != {"name", "min", "max", "nullable"}
+                or type(rule["name"]) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", rule["name"])
                 or rule["name"] in names or type(rule["nullable"]) is not bool
                 or type(rule["min"]) is not int or type(rule["max"]) is not int
                 or rule["min"] > rule["max"]):
             raise ValueError("invalid option")
+        # Native vectorcall implementations can require interned keyword names.
+        # Intern only bounded names from the installed table, never caller keys.
+        rule["name"] = sys.intern(rule["name"])
         names.add(rule["name"])
     if not all(type(k) is str and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", k) for k in names):
         raise ValueError("invalid slot")
@@ -342,7 +346,7 @@ class Handler:
             arg = self.buffer(payload["value"])
         else:
             kind = row["input"]
-            domain = "bytes" if kind in ("compression", "reader", "bmp", "json_bytes") else kind
+            domain = "bytes" if kind in ("reader", "bmp", "json_bytes") else kind
             if row["options"]:
                 primary = load(payload, domain)
                 options = {}

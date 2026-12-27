@@ -73,7 +73,10 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       end)
 
     routes = MapSet.new(rows, & &1.route)
-    overrides = Map.keys(Map.get(policy, :types, %{})) ++ Map.keys(Map.get(policy, :rename, %{}))
+
+    overrides =
+      Map.keys(Map.get(policy, :keywords, %{})) ++
+        Map.keys(Map.get(policy, :types, %{})) ++ Map.keys(Map.get(policy, :rename, %{}))
 
     scopes =
       if language == :rust,
@@ -116,6 +119,11 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       do: raise(ArgumentError, "incomplete observation of #{lib}: #{inspect(failures)}")
 
     stubs = Enum.group_by(get_in(observed, ["stub", "symbols"]) || [], & &1["identity"])
+
+    constants =
+      for %{"kind" => "get", "identity" => [^lib, k], "integer" => n} <- symbols,
+          into: %{},
+          do: {k, n}
 
     for item <- symbols do
       route = item["identity"]
@@ -161,9 +169,21 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               (origin != lib and not Map.has_key?(sources, origin))),
          do: raise(ArgumentError, "unverified source for #{lib}.#{List.last(route)}")
 
-      row(:python, lib, List.last(route), route, name, digest, item, shape, %{
-        "sources" => sources
-      })
+      rules = get_in(policy, [:keywords, route]) || %{}
+      opts = reviewed_options(item, shape, rules, constants)
+
+      row(
+        :python,
+        lib,
+        List.last(route),
+        route,
+        name,
+        digest,
+        item,
+        shape,
+        %{"sources" => sources},
+        opts
+      )
     end
   end
 
@@ -196,7 +216,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             rust_shape(item, Map.get(policy, ns, :owned))
         end
 
-      row(:rust, lib, symbol, route, name, digest, item, shape)
+      row(:rust, lib, symbol, route, name, digest, item, shape, %{}, [])
     end
   end
 
@@ -282,7 +302,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
          ],
          "unknown"
        ),
-       do: {"compression", "bytes", :compression}
+       do: {"bytes", "bytes", :direct}
 
   defp specialize(
          "compression",
@@ -368,7 +388,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp rust_shape(_, _), do: "unsupported_native_signature"
 
-  defp row(lang, lib, symbol, route, name, digest, item, shape, evidence \\ %{}) do
+  defp row(lang, lib, symbol, route, name, digest, item, shape, evidence, opts) do
     shape =
       if is_binary(shape) or
            (Compiler.name?(name) and byte_size(lib) <= 256 and byte_size(symbol) <= 256),
@@ -399,8 +419,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           output: output,
           errors: errors,
           conversion: adapter,
-          slot: if(adapter == :compression, do: "data", else: "value"),
-          options: options(adapter)
+          slot: primary_slot(item),
+          options: opts
         }
 
         semantics =
@@ -440,11 +460,52 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end
   end
 
-  defp options(:compression),
-    do: [
-      %{name: "compresslevel", min: 0, max: 9, nullable: false},
-      %{name: "mtime", min: 0, max: 4_294_967_295, nullable: true}
-    ]
+  defp primary_slot(%{"signatures" => [%{"parameters" => [%{"name" => key} | _]}]})
+       when is_binary(key), do: key
 
-  defp options(_), do: []
+  defp primary_slot(_), do: "value"
+
+  defp reviewed_options(_, _, rules, _) when rules == %{}, do: []
+
+  defp reviewed_options(
+         %{"signatures" => [%{"parameters" => [_ | params]}]},
+         {_, _, adapter},
+         rules,
+         constants
+       )
+       when is_map(rules) and map_size(rules) < 64 and adapter == :direct do
+    options =
+      for %{"name" => key, "kind" => kind, "default" => %{"status" => status}} = param <- params,
+          kind in ["positional_or_keyword", "keyword_only"],
+          status in ["present_unknown", "literal"],
+          param["type"] in ["unknown", "integer", "int"],
+          Map.has_key?(rules, key) do
+        {low, high, nullable} =
+          case rules[key] do
+            [a, b] ->
+              {a, b, false}
+
+            [a, b, nil] ->
+              {a, b, true}
+
+            name when is_binary(name) ->
+              n = Map.fetch!(constants, name)
+              {n, n, false}
+
+            _ ->
+              raise ArgumentError, "invalid keyword rule for #{key}"
+          end
+
+        unless is_integer(low) and is_integer(high) and low <= high and
+                 low >= -9_223_372_036_854_775_808 and high <= 9_223_372_036_854_775_807,
+               do: raise(ArgumentError, "invalid integer range for #{key}")
+
+        %{name: key, min: low, max: high, nullable: nullable}
+      end
+
+    if length(options) != map_size(rules), do: raise(ArgumentError, "unverified optional keyword")
+    options
+  end
+
+  defp reviewed_options(_, _, _, _), do: raise(ArgumentError, "unsupported keyword policy")
 end

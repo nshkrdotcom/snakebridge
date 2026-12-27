@@ -5,7 +5,8 @@ defmodule Examples do
   @samples ~w(basic concurrent media)
   @env [
     {"CARGO_TERM_QUIET", "true"},
-    {"UV_PROJECT_ENVIRONMENT", Path.join(__DIR__, ".venv")},
+    {"UV_PROJECT_ENVIRONMENT",
+     Path.expand(ExamplePaths.library("python")["environment"], __DIR__)},
     {"RUSTUP_TOOLCHAIN", "1.98.0"},
     {"RUSTUP_AUTO_INSTALL", "0"}
   ]

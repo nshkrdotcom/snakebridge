@@ -42,7 +42,9 @@ defmodule SnakeBridge.Linked do
     id = fn key -> is_binary(key) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, key) end
 
     length(rules) < 64 and id.(slot) and types?(spec) and
-      (rules == [] or (spec["language"] == "python" and spec["input"] in ["compression", "json"])) and
+      (rules == [] or
+         (spec["language"] == "python" and
+            spec["input"] not in ["reader", "bmp", "handle", "json_bytes"])) and
       Enum.all?(rules, fn
         %{"name" => key, "nullable" => nullable, "min" => low, "max" => high} = r ->
           map_size(r) == 4 and id.(key) and is_boolean(nullable) and is_integer(low) and
@@ -57,7 +59,7 @@ defmodule SnakeBridge.Linked do
   def supported?(_), do: false
 
   defp types?(%{"language" => "python", "input" => kind, "output" => "bytes"})
-       when kind in ["reader", "compression"], do: true
+       when kind == "reader", do: true
 
   defp types?(%{"language" => "python", "input" => "json_bytes", "output" => "json"}), do: true
 
@@ -80,7 +82,7 @@ defmodule SnakeBridge.Linked do
   defp valid("boolean", v), do: is_boolean(v)
   defp valid("float", v), do: is_float(v)
 
-  defp valid(kind, %Bytes{data: data}) when kind in ["json_bytes", "compression", "reader"],
+  defp valid(kind, %Bytes{data: data}) when kind in ["json_bytes", "reader"],
     do: is_binary(data)
 
   # Admit only complete, uncompressed 24-bit BMPs. Bound dimensions before

@@ -13,6 +13,13 @@ defmodule SnakeBridge.Env.Providers.Venv do
   def resolve(spec, opts),
     do: SnakeBridge.Env.existing(Keyword.get(opts, :python, spec.python), opts)
 
+  def executable(root),
+    do:
+      Path.join(
+        root,
+        if(match?({:win32, _}, :os.type()), do: "Scripts/python.exe", else: "bin/python")
+      )
+
   def preparation_plan(spec, opts) do
     root = Keyword.get(opts, :directory)
     python = Keyword.get(opts, :base_python, spec.python)
@@ -21,11 +28,7 @@ defmodule SnakeBridge.Env.Providers.Venv do
            is_binary(root) and Path.type(root) == :absolute and is_list(spec.packages) and
              Enum.all?(spec.packages, &is_binary/1),
          {:ok, base} <- SnakeBridge.Env.existing(python, []) do
-      executable =
-        Path.join([
-          root,
-          if(match?({:win32, _}, :os.type()), do: "Scripts/python.exe", else: "bin/python")
-        ])
+      executable = executable(root)
 
       plan = [{base.executable, ["-m", "venv", root]}]
 

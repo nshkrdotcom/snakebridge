@@ -1,8 +1,9 @@
 defmodule ExamplePaths do
   @windows match?({:win32, _}, :os.type())
+  @libraries JSON.decode!(File.read!(Path.join(__DIR__, "libraries.json")))
+  def library(language), do: Enum.find(@libraries, &(&1["language"] == language))
+
   def windows?, do: @windows
-  def python, do: if(@windows, do: ".venv/Scripts/python.exe", else: ".venv/bin/python")
-  def observer, do: binary("../native/target", "debug/snakebridge-rust-observer")
   def relay, do: binary("../../snakepit/native/target", "release/snakepit-local")
   def guest, do: binary("rust/target", "release/example-guest")
 

@@ -1,20 +1,13 @@
-Code.require_file("paths.exs", __DIR__)
 alias SnakeBridge.Compiler.Surface
 alias SnakeBridge.Observer.Linked, as: Observer
 
-libraries = JSON.decode!(File.read!("libraries.json"))
+Code.require_file("paths.exs", __DIR__)
 
 files =
   for language <- System.argv() do
-    entry = Enum.find(libraries, &(&1["language"] == language))
+    entry = ExamplePaths.library(language)
 
-    tool =
-      case language do
-        "python" -> Path.expand(ExamplePaths.python())
-        "rust" -> ExamplePaths.observer()
-      end
-
-    spec = Observer.library(entry, tool, __DIR__)
+    spec = Observer.library(entry, __DIR__)
     inventory = spec.observation["modules"]
     {:ok, plan} = Surface.plan([spec], :preferred)
     review = Surface.review(plan)

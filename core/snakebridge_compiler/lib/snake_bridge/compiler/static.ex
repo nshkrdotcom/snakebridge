@@ -199,17 +199,12 @@ defmodule SnakeBridge.Compiler.Static do
   defp projection_doc("reader", _),
     do: "Read compressed bytes in memory. Output beyond 262,144 bytes returns a completed error."
 
-  defp projection_doc("compression", _),
-    do:
-      "Pass bytes and optionally a binary-key map or list of pairs with compresslevel (0..9) and mtime (nil or u32). Omitted options use upstream defaults."
-
   defp projection_doc("bmp", _),
     do:
       "Return [width, height] for a complete 24-bit uncompressed BMP with a 54-byte header and dimensions up to 4096."
 
   defp projection_doc(_, doc), do: doc
 
-  defp input_type("compression"), do: "Snakepit.Core.Value.Bytes.t()"
   defp input_type(type) when type in ["reader", "bmp", "json_bytes"], do: @types["bytes"]
   defp input_type(type), do: Map.fetch!(@types, type)
 

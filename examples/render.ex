@@ -100,6 +100,10 @@ defmodule Render do
     data = %{"a" => "東京", "z" => [true, nil, 42]}
     {:ok, %Bytes{data: encoded}} = api.dumps(ctx, data)
     ^data = JSON.decode!(encoded)
+    {:ok, %Bytes{data: formatted}} = api.dumps(ctx, data, [{"option", 1}])
+    ^data = JSON.decode!(formatted)
+    true = String.contains?(formatted, "\n  ")
+    %{status: :rejected} = api.dumps_outcome(ctx, data, %{"option" => 2})
     {:ok, ^data} = api.loads(ctx, %Bytes{data: encoded})
 
     %{status: :completed, error: %{code: "foreign_error"}} =

@@ -9,13 +9,42 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   @doc "Build the linked Surface input from a trusted library manifest and a prepared tool."
-  def library(entry, exe, root) do
+  def library(entry, root) do
+    exe = executable(entry, root)
     spec = acquire(entry, exe, root)
 
     Enum.reduce([:preferred, :exclude, :public_api], spec, fn key, acc ->
       field = Atom.to_string(key)
       if Map.has_key?(entry, field), do: Map.put(acc, key, entry[field]), else: acc
     end)
+  end
+
+  @doc "Resolve a single manifest selector for planning and local preparation."
+  def executable(%{"language" => language} = entry, root) do
+    case {language, Map.to_list(Map.take(entry, ~w(executable environment cargo_target)))} do
+      {_, [{"executable", path}]} when is_binary(path) and path != "" ->
+        Path.expand(path, root)
+
+      {"python", [{"environment", dir}]} when is_binary(dir) and dir != "" ->
+        SnakeBridge.Env.Providers.Venv.executable(Path.expand(dir, root))
+
+      {"rust", [{"cargo_target", dir}]} when is_binary(dir) and dir != "" ->
+        suffix = if match?({:win32, _}, :os.type()), do: ".exe", else: ""
+        target = System.get_env("CARGO_TARGET_DIR") || Path.expand(dir, root)
+        Path.expand("debug/snakebridge-rust-observer" <> suffix, target)
+
+      {_, []} ->
+        tool =
+          case language do
+            "python" -> if match?({:win32, _}, :os.type()), do: "python.exe", else: "python3"
+            "rust" -> "snakebridge-rust-observer"
+          end
+
+        System.find_executable(tool) || raise ArgumentError, "missing observer tool #{tool}"
+
+      _ ->
+        raise ArgumentError, "expected one compatible tool selector for #{language}"
+    end
   end
 
   defp acquire(
@@ -35,6 +64,7 @@ defmodule SnakeBridge.Observer.Linked do
     end
 
     policy = %{
+      keywords: Map.new(entry["keywords"] || %{}, fn {k, rules} -> {route.(k), rules} end),
       conversions: Map.get(entry, "conversions", %{}),
       rename: Map.new(entry["rename"] || %{}, fn {k, v} -> {route.(k), v} end),
       types: Map.new(entry["types"] || %{}, fn {k, [a, b]} -> {route.(k), {a, b}} end),

@@ -55,7 +55,7 @@ readiness, reuse, and cleanup even on failure.
 
 The runner writes each inventory and review to `generated/python.review.json` or `generated/rust.review.json`. Inspect selected routes, unsupported reasons and the plan ID before approving a deployment. The runner accepts individual pins in `SNAKEBRIDGE_PYTHON_PLAN` and `SNAKEBRIDGE_RUST_PLAN`. A changed plan fails emission.
 
-To review both languages as a single build after preparation, work from `examples`. Put the prepared interpreter and Rust observer on PATH or give each manifest entry its own `executable` path relative to the manifest. On Linux the default tools live in `.venv/bin` and `../native/target/debug`. Windows uses `.venv/Scripts` and the signed Cargo target’s `debug` directory.
+To review both languages as a single build after preparation, work from `examples`. The CLI and runner resolve `environment` and `cargo_target` from the manifest directory. An explicit `executable` replaces a selector. Combining selectors is rejected. On Linux the default tools live in `.venv/bin` and `../native/target/debug`. Windows uses `.venv/Scripts` and the signed Cargo target’s `debug` directory.
 
 ```sh
 mix snakebridge.bind libraries.json --full --plan
@@ -79,6 +79,8 @@ alias Snakepit.Core.Value.Bytes
 <<0, 255>> = :zlib.gunzip(archive)
 {:ok, 4} = PythonExamples.getmodebands(ctx, "RGBA")
 ```
+
+The manifest’s `keywords` entries narrow optional parameters on discovered functions. A two-integer range permits values within those bounds. Appending null also permits explicit nil. A named constant selects its exact observed integer. For example, `dumps(ctx, data, %{"option" => 1})` uses the locked version’s `OPT_INDENT_2`.
 
 Call `compress(ctx, bytes)` or `compress(ctx, bytes, %{"compresslevel" => 1, "mtime" => nil})`. The guest passes data positionally, sends only supplied keywords and preserves explicit Python None. Both image calls accept complete uncompressed 24-bit bottom-up BMPs with a 54-byte header, padded rows, at most 4096 on each axis and the normal 1 MiB value budget. They inspect dimensions without decoding pixels. Reader limits bound returned data. CPU and total library allocations still depend on the trusted implementation.
 

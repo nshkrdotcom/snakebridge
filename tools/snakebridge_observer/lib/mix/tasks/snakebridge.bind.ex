@@ -56,15 +56,8 @@ defmodule Mix.Tasks.Snakebridge.Bind do
   defp library(%{"profile" => "linked", "preferred" => _}, _, :full),
     do: Mix.raise("Remove --full to honor the linked preferred selection")
 
-  defp library(%{"profile" => "linked", "language" => language} = entry, root, _) do
-    tool =
-      case language do
-        "python" -> if(match?({:win32, _}, :os.type()), do: "python.exe", else: "python3")
-        "rust" -> "snakebridge-rust-observer"
-      end
-
-    SnakeBridge.Observer.Linked.library(entry, executable(entry, tool, root), root)
-  end
+  defp library(%{"profile" => "linked"} = entry, root, _),
+    do: SnakeBridge.Observer.Linked.library(entry, root)
 
   defp library(%{"language" => language, "module" => module} = entry, root, mode) do
     lang =

@@ -79,7 +79,12 @@ defmodule SnakeBridge.Observer.Linked do
            end),
            do: raise(ArgumentError, "unsupported Python conversion")
 
-    inventory = python_inventory(exe, modules)
+    receivers = Map.get(entry, "receivers", %{})
+
+    unless Map.keys(receivers) -- modules == [],
+      do: raise(ArgumentError, "unknown receiver module")
+
+    inventory = python_inventory(exe, modules, receivers)
 
     for observed <- inventory,
         expected = entry["python_version"],
@@ -124,17 +129,22 @@ defmodule SnakeBridge.Observer.Linked do
   defp acquire(_, _, _),
     do: raise(ArgumentError, "invalid linked library or missing runtime observation approval")
 
-  def python_inventory(exe, modules) do
+  defp python_inventory(exe, modules, receivers) do
     {:ok, root} = SnakeBridge.Observer.python_path()
 
     for module <- Enum.sort(modules) do
       args =
-        SnakeBridge.Env.bundled_args([{root, "snakebridge_observe"}], [], "snakebridge_observe", [
-          "--module",
-          module,
-          "--surface",
-          "linked"
-        ])
+        SnakeBridge.Env.bundled_args(
+          [{root, "snakebridge_observe"}],
+          [],
+          "snakebridge_observe",
+          [
+            "--module",
+            module,
+            "--surface",
+            "linked"
+          ] ++ Enum.flat_map(receivers[module] || [], &["--receiver", &1])
+        )
 
       case command(exe, args, module) do
         {data, 0} when byte_size(data) <= 16_777_216 ->

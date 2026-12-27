@@ -57,7 +57,10 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   def inventory(%{"language" => language, "modules" => modules, "policy" => policy}, _) do
     rows =
       modules
-      |> Enum.flat_map(&candidates(language, &1, policy))
+      |> Enum.flat_map(fn inventory ->
+        candidates(language, inventory, policy)
+        |> Enum.flat_map(&Compiler.Raster.expand(&1, inventory))
+      end)
       |> Enum.group_by(& &1.route)
       |> Enum.map(fn
         {_, [row]} ->
@@ -461,7 +464,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           errors: errors,
           conversion: adapter,
           slot: primary_slot(item),
-          options: opts
+          parameters: opts
         }
 
         semantics =
@@ -541,7 +544,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                  low >= -9_223_372_036_854_775_808 and high <= 9_223_372_036_854_775_807,
                do: raise(ArgumentError, "invalid integer range for #{key}")
 
-        %{name: key, min: low, max: high, nullable: nullable}
+        %{name: key, required: false, min: low, max: high, nullable: nullable}
       end
 
     if length(options) != map_size(rules), do: raise(ArgumentError, "unverified optional keyword")

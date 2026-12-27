@@ -61,7 +61,7 @@ def file_digest(path):
 
 
 def export_row(row):
-    fields = {"slot", "options", "name", "source_sha256", "library", "symbol", "input", "output", "language", "binding_id", "ref"}
+    fields = {"slot", "parameters", "name", "source_sha256", "library", "symbol", "input", "output", "language", "binding_id", "ref"}
     if type(row) is not dict or set(row) - {"sources"} != fields:
         raise ValueError("invalid export")
     if (row["language"] != "python" or not text(row["name"], 256)
@@ -70,18 +70,18 @@ def export_row(row):
             or type(row["input"]) is not str or type(row["output"]) is not str
             or not ((row["input"] in _TYPES and row["output"] in _TYPES)
                     or (row["input"], row["output"]) in {
-                        ("json_bytes", "json"), ("reader", "bytes"), ("bmp", "list")})
+                        ("json_bytes", "json"), ("reader", "bytes"), ("bmp", "list"), ("raster","json"), ("raster","bytes")})
             or row["input"] == row["output"] == "handle"):
         raise ValueError("invalid export ownership policy")
-    rules = row["options"]
+    rules = row["parameters"]
     names = {row["slot"]}
     if (type(rules) is not list or len(rules) >= 64 or
-            (rules and row["input"] not in (_TYPES - {"handle"}))):
+            (rules and row["input"] not in ((_TYPES - {"handle"}) | {"raster"}))):
         raise ValueError("invalid options")
     for rule in rules:
-        if (type(rule) is not dict or set(rule) != {"name", "min", "max", "nullable"}
+        if (type(rule) is not dict or set(rule) != {"name", "min", "max", "nullable", "required"}
                 or type(rule["name"]) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", rule["name"])
-                or rule["name"] in names or type(rule["nullable"]) is not bool
+                or type(rule["required"]) is not bool or rule["name"] in names or type(rule["nullable"]) is not bool
                 or type(rule["min"]) is not int or type(rule["max"]) is not int
                 or rule["min"] > rule["max"]):
             raise ValueError("invalid option")
@@ -336,7 +336,7 @@ class Handler:
             raise ValueError("expected named arguments")
         values = unique_pairs(roots["value"])
         payload = values.pop(row["slot"])
-        if not row["options"] and values:
+        if not row["parameters"] and values:
             raise ValueError("unexpected arguments")
         if row["input"] == "handle":
             if scope is None or scope != self.scope:
@@ -346,12 +346,14 @@ class Handler:
             arg = self.buffer(payload["value"])
         else:
             kind = row["input"]
-            domain = "bytes" if kind in ("reader", "bmp", "json_bytes") else kind
-            if row["options"]:
+            domain = "bytes" if kind in ("reader", "bmp", "json_bytes","raster") else kind
+            if row["parameters"]:
                 primary = load(payload, domain)
                 options = {}
-                for rule in row["options"]:
+                for rule in row["parameters"]:
                     name = rule["name"]
+                    if rule["required"] and name not in values:
+                        raise ValueError("missing required argument")
                     if name in values:
                         item = values.pop(name)
                         if rule["nullable"] and item == {"type": "null"}:
@@ -406,7 +408,11 @@ class Handler:
                     result = reader.read(262_145)
                     if len(result) > 262_144:
                         raise ConversionLimit("reader output limit")
-            elif row.get("options"):
+            elif row["input"] == "raster":
+                from .raster import process
+                data, rect = arg if row["parameters"] else (arg, None)
+                result = process(func, data, rect)
+            elif row.get("parameters"):
                 primary, options = arg
                 result = func(primary, **options)
             elif row["input"] == "bmp":

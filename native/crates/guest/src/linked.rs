@@ -112,7 +112,8 @@ pub struct Export {
     pub name: &'static str,
     pub operation: &'static str,
     pub interface: &'static str,
-    pub call: fn(&Value, &[u8]) -> Output,
+    pub slots: &'static [&'static str],
+    pub call: fn(&[&Value], &[u8]) -> Output,
 }
 use std::collections::BTreeMap;
 enum Pending {
@@ -135,7 +136,11 @@ impl Table {
         {
             return Err("exports must be strictly ordered");
         }
-        if exports.iter().any(|e| e.retain && e.borrow) {
+        if exports.iter().any(|e| {
+            e.slots.is_empty()
+                || e.slots.len() > 64
+                || (e.borrow && (e.retain || e.slots.len() != 1))
+        }) {
             return Err("unsupported ownership policy");
         }
         Ok(Self {
@@ -257,26 +262,30 @@ impl Handler for Table {
         }
         let args = payload["value"]
             .as_array()
-            .filter(|a| a.len() == 1)
+            .filter(|a| a.len() == e.slots.len())
             .ok_or("argument count")?;
-        if args[0][0] != "value" {
-            return Err("unknown slot".into());
+        let mut ordered = [&Value::Null; 64];
+        for (index, &name) in e.slots.iter().enumerate() {
+            let pair = args
+                .binary_search_by(|pair| pair[0].as_str().unwrap_or("").cmp(name))
+                .map_err(|_| "missing slot")?;
+            ordered[index] = &args[pair][1];
         }
-        let arg = &args[0][1];
         if e.borrow {
+            let arg = ordered[0];
             if arg["type"] != "handle" || arg.as_object().map(|o| o.len()) != Some(2) {
                 return Err("handle".into());
             }
             let (_, data) = self.buffer(&arg["value"])?;
             return (e.call)(
-                &json!({"type":"bytes","value":{"offset":0,"length":data.len()}}),
+                &[&json!({"type":"bytes","value":{"offset":0,"length":data.len()}})],
                 data,
             );
         }
         if e.retain && self.objects.len() >= 32 {
             return Err("limit".into());
         }
-        let (value, raw) = (e.call)(arg, b)?;
+        let (value, raw) = (e.call)(&ordered[..args.len()], b)?;
         if !e.retain {
             return Ok((value, raw));
         }
@@ -515,10 +524,10 @@ mod ownership_tests {
     use super::*;
     use snakepit_wire::HandlerError;
 
-    fn copied(v: &Value, raw: &[u8]) -> Output {
-        Vec::<u8>::read(v, raw)?.write()
+    fn copied(v: &[&Value], raw: &[u8]) -> Output {
+        Vec::<u8>::read(v[0], raw)?.write()
     }
-    fn invalid_retained(_: &Value, _: &[u8]) -> Output {
+    fn invalid_retained(_: &[&Value], _: &[u8]) -> Output {
         Ok((json!({"type":"integer","value":"1"}), vec![1]))
     }
     static BOTH: &[Export] = &[Export {
@@ -527,6 +536,7 @@ mod ownership_tests {
         name: "both",
         operation: "op",
         interface: "if",
+        slots: &["value"],
         call: copied,
     }];
     static COPY: &[Export] = &[Export {
@@ -535,6 +545,7 @@ mod ownership_tests {
         name: "copy",
         operation: "op",
         interface: "if",
+        slots: &["value"],
         call: copied,
     }];
     static BAD: &[Export] = &[Export {
@@ -543,6 +554,7 @@ mod ownership_tests {
         name: "bad",
         operation: "op",
         interface: "if",
+        slots: &["value"],
         call: invalid_retained,
     }];
     static BORROW: &[Export] = &[Export {
@@ -551,6 +563,7 @@ mod ownership_tests {
         name: "copy",
         operation: "op",
         interface: "if",
+        slots: &["value"],
         call: copied,
     }];
     fn scope() -> Value {

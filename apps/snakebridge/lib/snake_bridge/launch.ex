@@ -369,7 +369,7 @@ defmodule SnakeBridge.Launch do
         identifier?(k, 256) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_.]*\z/, k) and sha?(v)
       end) and
       Enum.sort(Map.keys(Map.delete(row, "sources"))) ==
-        ~w(binding_id input language library name options output ref slot source_sha256 symbol) and
+        ~w(binding_id input language library name output parameters ref slot source_sha256 symbol) and
       row["language"] == language and export_name?(row["name"]) and
       library?(language, row["library"]) and callable?(language, row["symbol"]) and
       SnakeBridge.Linked.supported?(row) and

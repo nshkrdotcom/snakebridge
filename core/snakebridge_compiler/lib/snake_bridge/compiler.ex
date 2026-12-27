@@ -337,7 +337,9 @@ defmodule SnakeBridge.Compiler do
   end
 
   def arities(%{ir: ir, arity: n}) do
-    if Map.get(ir.semantic, :options, []) == [], do: [n], else: [n, n + 1]
+    if Enum.all?(Map.get(ir.semantic, :parameters, []), &(not match?(%{required: false}, &1))),
+      do: [n],
+      else: [n, n + 1]
   end
 
   def arities(%{arities: arities}), do: arities

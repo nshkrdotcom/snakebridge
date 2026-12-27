@@ -8,6 +8,7 @@
     "modules": ["markdown", "orjson", "gzip", "PIL.Image"],
     "rename": {"markdown.markdown": "render", "PIL.Image.open": "dimensions", "gzip.open": "decompress"},
     "alternatives": {"orjson": [["bytes", "bytes"], ["Any", "json"]]},
+    "receivers": {"PIL.Image": ["Image"]},
     "keywords": {
       "gzip.compress": {"compresslevel": [0, 9], "mtime": [0, 4294967295, null]},
       "orjson.dumps": {"option": "OPT_INDENT_2"}

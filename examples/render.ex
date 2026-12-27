@@ -44,7 +44,7 @@ defmodule Render do
         both(profile, api, name)
 
       "media" ->
-        IO.puts("\n#{lang} / JSON, gzip and image metadata · 1 guest")
+        IO.puts("\n#{lang} / JSON, gzip and image pixels · 1 guest")
         with_clients(profile, 1, fn [ctx] -> media(lang, api, ctx) end)
 
       "basic" ->
@@ -139,14 +139,14 @@ defmodule Render do
 
     limit = :binary.copy("x", 262_144)
     {:ok, %Bytes{data: ^limit}} = api.decompress(ctx, %Bytes{data: :zlib.gzip(limit)})
-    dimensions(&api.dimensions/2, ctx)
+    raster(api, ctx, &api.dimensions/2)
     {:ok, 4} = api.getmodebands(ctx, "RGBA")
     {:ok, "RGB"} = api.getmodebase(ctx, "RGBA")
     {:ok, "L"} = api.getmodetype(ctx, "RGBA")
     {:ok, %Bytes{data: <<1, 2, 3, 4>>}} = api.o32be(ctx, 0x01020304)
     {:ok, %Bytes{data: <<4, 3, 2, 1>>} = little} = api.o32le(ctx, 0x01020304)
     {:ok, 0x01020304} = api.i32le(ctx, little)
-    IO.puts("  orjson values · bounded gzip · Pillow dimensions")
+    IO.puts("  orjson values · bounded gzip · Pillow inspect and crop")
   end
 
   defp media("rust", api, ctx) do
@@ -185,10 +185,10 @@ defmodule Render do
         api.gz_decoder_new(ctx, %Bytes{data: bad})
     end
 
-    dimensions(&api.image_reader_into_dimensions/2, ctx)
+    raster(api, ctx, &api.image_reader_into_dimensions/2)
     {:ok, "image/bmp"} = api.guess_format(ctx, %Bytes{data: "BM"})
     {:error, %SnakeBridge.Error{kind: :foreign_error}} = api.guess_format(ctx, %Bytes{data: "?"})
-    IO.puts("  serde_json parsing · flate2 bounded readers · image format and dimensions")
+    IO.puts("  serde_json parsing · flate2 bounded readers · image inspect and crop")
   end
 
   defp signed_json(parse, decode) do
@@ -214,13 +214,53 @@ defmodule Render do
     true = float === -9_223_372_036_854_775_809 * 1.0
   end
 
-  defp dimensions(read, ctx) do
+  defp raster(api, ctx, read) do
     bmp =
       <<"BM", 62::little-32, 0::32, 54::little-32, 40::little-32, 2::little-32, 1::little-32,
         1::little-16, 24::little-16, 0::32, 8::little-32, 0::128, 255, 0, 0, 0, 255, 0, 0, 0>>
 
     {:error, _} = read.(ctx, %Bytes{data: binary_part(bmp, 0, 61)})
     {:ok, [2, 1]} = read.(ctx, %Bytes{data: bmp})
+
+    png = fn w, extra ->
+      rows = <<0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 9, 10, 11, 12, 13, 14, 15, 16>>
+
+      <<137, "PNG", 13, 10, 26, 10>> <>
+        chunk("IHDR", <<w::32, 2::32, 8, 6, 0, 0, 0>>) <>
+        extra <> chunk("IDAT", :zlib.compress(rows)) <> chunk("IEND", "")
+    end
+
+    for bad <- [
+          png.(4097, ""),
+          png.(2, chunk("acTL", <<2::32, 0::32>>)),
+          binary_part(png.(2, ""), 0, 48)
+        ] do
+      {:error, _} = api.inspect_image(ctx, %Bytes{data: bad})
+    end
+
+    for {source, h, mode, pixel} <- [
+          {bmp, 1, "RGB", <<0, 255, 0>>},
+          {png.(2, ""), 2, "RGBA", <<13, 14, 15, 16>>}
+        ] do
+      image = %Bytes{data: source}
+      {:ok, %{"width" => 2, "height" => ^h, "mode" => ^mode}} = api.inspect_image(ctx, image)
+      {:error, _} = api.crop_image(ctx, image, -1, 0, 1, 1)
+      {:error, _} = api.crop_image(ctx, image, 1, 0, 2, 1)
+      {:ok, %Bytes{data: result} = crop} = api.crop_image(ctx, image, 1, h - 1, 1, 1)
+      {:ok, %{"width" => 1, "height" => 1, "mode" => ^mode}} = api.inspect_image(ctx, crop)
+      <<137, "PNG", 13, 10, 26, 10, rest::binary>> = result
+
+      compressed =
+        for <<len::32, kind::binary-size(4), data::binary-size(len), _::32 <- rest>>,
+            kind == "IDAT", into: "", do: data
+
+      <<filter, ^pixel::binary>> = :zlib.uncompress(compressed)
+      true = filter in 0..4
+    end
+  end
+
+  defp chunk(type, data) do
+    <<byte_size(data)::32, type::binary, data::binary, :erlang.crc32([type, data])::32>>
   end
 
   defp both({deployment, _, channel} = profile, api, name) do

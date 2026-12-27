@@ -36,7 +36,7 @@ defmodule SnakeBridge.LaunchTest do
         "symbol" => "echo",
         "input" => "string",
         "slot" => "value",
-        "options" => [],
+        "parameters" => [],
         "output" => "string",
         "source_sha256" => h,
         "binding_id" => h,

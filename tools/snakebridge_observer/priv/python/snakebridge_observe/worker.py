@@ -220,6 +220,7 @@ def observe(module, qualified):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--module", required=True)
+    parser.add_argument("--receiver", action="append", default=[])
     parser.add_argument("--symbol", action="append", default=[])
     parser.add_argument("--surface", choices=("preferred", "full", "linked"), default="preferred")
     parser.add_argument("--manifest-sha256")
@@ -246,6 +247,12 @@ def main():
                 if options.surface == "full" and type(item) is type:
                     names.extend(name + "." + part for part in sorted(vars(item))
                                  if not part.startswith("_"))
+        for name in options.receiver:
+            item = inspect.getattr_static(module, name, _MISSING)
+            if type(item) is not type or name not in names:
+                raise SystemExit("invalid_receiver")
+            names.extend(name + "." + part for part in sorted(vars(item))
+                         if not part.startswith("_"))
         if len(names) > 4096:
             raise SystemExit("selection_limit")
         for symbol in names:

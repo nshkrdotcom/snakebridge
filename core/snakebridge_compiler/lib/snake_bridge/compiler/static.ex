@@ -72,7 +72,7 @@ defmodule SnakeBridge.Compiler.Static do
       projection: "unary",
       kind: :call,
       abi: "owned/1",
-      semantic: %{input: input, output: output, errors: errors, slot: "value", options: []},
+      semantic: %{input: input, output: output, errors: errors, slot: "value", parameters: []},
       lowering: %{
         library: library,
         symbol: symbol,
@@ -146,7 +146,7 @@ defmodule SnakeBridge.Compiler.Static do
           "symbol" => ir.item,
           "input" => ir.semantic.input,
           "slot" => ir.semantic.slot,
-          "options" => ir.semantic.options,
+          "parameters" => ir.semantic.parameters,
           "output" => ir.semantic.output,
           "language" => language,
           "binding_id" => identity.binding_id,
@@ -159,19 +159,29 @@ defmodule SnakeBridge.Compiler.Static do
 
     render = fn %{entry: e, doc: doc, arities: arities} ->
       result = if e["output"] == "handle", do: :handle, else: :copy
-      names = Enum.map(e["options"], & &1.name)
-      slots = "%{#{inspect(e["slot"])} => arg}"
+      {fixed, optional} = Enum.split_with(e["parameters"], & &1.required)
+      names = Enum.map(optional, & &1.name)
+      args = Enum.with_index(fixed, fn rule, i -> {rule.name, "arg#{i}"} end)
+
+      slots =
+        "%{" <>
+          Enum.map_join([{e["slot"], "arg"} | args], ", ", fn {key, v} ->
+            inspect(key) <> " => " <> v
+          end) <> "}"
+
+      required = Enum.map_join(args, "", fn {_, v} -> ", " <> v end)
+      required_types = String.duplicate(", integer()", length(args))
 
       Enum.map_join(arities, "\n", fn arity ->
         {params, types, options} =
-          if arity == 3,
+          if arity > 2 + length(args),
             do: {", options", ", map() | list()", ", options, #{inspect(names)}"},
             else: {"", "", ""}
 
         Compiler.wrapper(
           e["name"],
-          "ctx, arg" <> params,
-          ", " <> input_type(e["input"]) <> types,
+          "ctx, arg" <> required <> params,
+          ", " <> input_type(e["input"]) <> required_types <> types,
           Map.fetch!(@types, e["output"]),
           String.trim(
             "Call #{e["library"]}.#{e["symbol"]}.\n\n" <> projection_doc(e["input"], doc)
@@ -199,13 +209,19 @@ defmodule SnakeBridge.Compiler.Static do
   defp projection_doc("reader", _),
     do: "Read compressed bytes in memory. Output beyond 262,144 bytes returns a completed error."
 
+  defp projection_doc("raster", _),
+    do:
+      "Inspect or crop a static RGB/RGBA PNG or 24-bit BMP. Coordinates are x, y, width, height in source pixels from the top left."
+
   defp projection_doc("bmp", _),
     do:
       "Return [width, height] for a complete 24-bit uncompressed BMP with a 54-byte header and dimensions up to 4096."
 
   defp projection_doc(_, doc), do: doc
 
-  defp input_type(type) when type in ["reader", "bmp", "json_bytes"], do: @types["bytes"]
+  defp input_type(type) when type in ["reader", "bmp", "json_bytes", "raster"],
+    do: @types["bytes"]
+
   defp input_type(type), do: Map.fetch!(@types, type)
 
   defp hash(data), do: Base.encode16(:crypto.hash(:sha256, data), case: :lower)
@@ -321,7 +337,18 @@ defmodule SnakeBridge.Compiler.Static do
      }}
   end
 
+  @external_resource Path.expand("../../../priv/raster.rs", __DIR__)
+  @raster File.read!(@external_resource)
+
   @foreign ".map_err(|e|snakepit_guest::HandlerError::Foreign(e.to_string()))?"
+  defp call(_, %{"adapter" => :inspect_image}, _),
+    do: "raster::process(&Vec::<u8>::read(v,b)?, None)"
+
+  defp call(_, %{"adapter" => :crop_image}, _) do
+    fields = Enum.map_join(1..4, ",", fn i -> "i64::read(args[#{i}],b)?" end)
+    "raster::process(&Vec::<u8>::read(v,b)?, Some([#{fields}]))"
+  end
+
   defp call(path, %{"adapter" => :reader, "args" => args, "limit" => limit}, _) do
     level = if length(args) == 2, do: ", Default::default()", else: ""
 
@@ -397,18 +424,28 @@ defmodule SnakeBridge.Compiler.Static do
   end
 
   defp dispatch(exports, lookup) do
+    entries = JSON.decode!(exports)
+
+    raster =
+      case Enum.uniq(for %{"input" => "raster", "library" => lib} <- entries, do: lib) do
+        [] -> ""
+        [lib] -> String.replace(@raster, "__CRATE__", lib)
+      end
+
     arms =
-      for e <- JSON.decode!(exports) do
+      for e <- entries do
+        slots = JSON.encode!([e["slot"] | Enum.map(e["parameters"], & &1["name"])])
         path = e["library"] <> "::" <> e["symbol"]
 
         """
         Export{retain: #{e["output"] == "handle"},borrow: #{e["input"] == "handle"},name: "#{e["name"]}",operation:"#{e["ref"]["operation_id"]}",interface:"#{e["ref"]["interface_id"]}",
-          call: |v,b| #{call(path, lookup.(e), e["input"])}},
+          slots: &#{slots}, call: |args,b| {let v=args[0]; #{call(path, lookup.(e), e["input"])}}},
         """
       end
 
     """
     use snakebridge_guest::linked::{Export,Table,CopyValue};
+    #{raster}
     static EXPORTS:&[Export]=&[#{arms}];
     fn main()->Result<(), &'static str>{snakepit_guest::serve("#{hash(exports)}",&std::env::args().nth(1).ok_or("deployment")?,Table::new(EXPORTS)?)}
     """

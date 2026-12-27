@@ -159,7 +159,7 @@ defmodule SnakeBridge.AdmissionTest do
     definition = %{
       spec: %{
         "slot" => "value",
-        "options" => [],
+        "parameters" => [],
         "input" => "string",
         "output" => "string",
         "language" => "python",

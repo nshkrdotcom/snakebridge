@@ -85,10 +85,12 @@ def capture(process, deadline, limit):
     return json.loads(output)
 
 
-def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=None, surface="preferred"):
+def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=None, surface="preferred", receivers=()):
     arguments = ["--module", module, "--surface", surface]
     if manifest_sha256 is not None:
         arguments.extend(["--manifest-sha256", manifest_sha256])
+    for name in receivers:
+        arguments.extend(["--receiver", name])
     for symbol in symbols:
         arguments.extend(["--symbol", symbol])
     return run_worker("snakebridge_observe.worker", arguments, timeout_ms, max_output_bytes)
@@ -141,6 +143,7 @@ def main():
     parser.add_argument("--linked-selection", help="explicit reviewed unary rows as JSON")
     parser.add_argument("--accept-unavailable", action="append", default=[])
     parser.add_argument("--source")
+    parser.add_argument("--receiver", action="append", default=[])
     parser.add_argument("--symbol", action="append", default=[])
     parser.add_argument("--surface", choices=("preferred", "full", "linked"), default="preferred")
     parser.add_argument("--timeout-ms", type=int, default=10_000)
@@ -149,7 +152,7 @@ def main():
     parser.add_argument("--output")
     parser.add_argument("--manifest-sha256", help="optional operator-supplied Python lock or environment manifest SHA-256")
     options = parser.parse_args()
-    if not 1 <= options.timeout_ms <= 300_000 or not 1024 <= options.max_output_bytes <= 16_777_216 or len(options.symbol) > 256:
+    if not 1 <= options.timeout_ms <= 300_000 or not 1024 <= options.max_output_bytes <= 16_777_216 or len(options.symbol) + len(options.receiver) > 256:
         parser.error("invalid observation limits")
     if bool(options.module) == bool(options.linked_selection):
         parser.error("select one module or linked selection")
@@ -170,7 +173,7 @@ def main():
             data = inventory(options.module, options.source)
         else:
             data = observe(options.module, options.symbol, options.timeout_ms, options.max_output_bytes,
-                           manifest_sha256=options.manifest_sha256, surface=options.surface)
+                           manifest_sha256=options.manifest_sha256, surface=options.surface, receivers=options.receiver)
         output = encode(data) if options.format == "etf" else json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         if len(output) > options.max_output_bytes:
             raise RuntimeError("observation_output_limit")

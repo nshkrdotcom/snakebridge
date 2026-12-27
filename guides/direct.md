@@ -130,7 +130,9 @@ hashes. Native modules can differ across targets, so keep each generated API
 paired with its target export table. Local binding evidence and controller
 portable evidence do not replace authenticated remote authority.
 
-After loss, fence the previous controller. Call `SnakeBridge.Direct.reclaim(custody)` with the original record, route and namespace. This inspects the original session, takes over at the observed epoch, reconciles START and requests cleanup. Only confirmed cleanup releases the record. Missing or ambiguous evidence keeps the slot unavailable. Resolve any pre-attachment reservation with the Sub operator. Never copy old handles to a fresh client, replay an uncertain operation or treat a recovered attachment as a result.
+After loss, fence the previous controller. Call `SnakeBridge.Direct.reclaim(custody)` with the original record, route and namespace. The adapter matches the saved identity and lease before taking any action. A live attachment requires takeover at the observed epoch and reconciliation of START. A settled session requires confirmed cleanup for its original scope. A definitive `never_started` removes only the matching unconfirmed intent and returns `cleanup: :not_started` with `containment_actual: nil`. It proves no process was acquired.
+
+Use the [pinned Sub build](https://github.com/nshkrdotcom/snakepit#start-here) for both controller and agent. Use a fresh private namespace for a new installation. Keep original helpers and records for outstanding work. Missing records, unresolved reservations, denied inspection and mismatched identities require operator investigation. Never replay uncertain calls or reuse recovered foreign handles.
 
 Cleanup confirmation applies to the selected scope. Linux process-group proof
 does not cover descendants that escaped the group; root or guardian exit alone

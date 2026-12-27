@@ -3,9 +3,10 @@ s = Application.fetch_env!(:snakebridge_examples, :custody)
 dir = s["records"]
 alias SubInd, as: I
 alias SubInd.Transport.Agent
+alias Snakepit.Managed.Intent
+alias Snakepit.Sub.Independent
 
 defmodule Witness.Intent do
-  alias Snakepit.Managed.Intent
   # The actual durable store must finish before the adapter may submit prepare.
   def reserve(path, record) do
     with :ok <- Intent.reserve(path, record),
@@ -17,8 +18,6 @@ defmodule Witness.Intent do
 end
 
 defmodule Witness do
-  alias Snakepit.Managed.Intent
-  alias Snakepit.Sub.Independent
   def id, do: :crypto.strong_rand_bytes(16)
   def hex(b), do: Base.encode16(b, case: :lower)
 

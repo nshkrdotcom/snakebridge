@@ -98,6 +98,7 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
   if step == "recover" do
     {:ok, rec} = Snakepit.Managed.Intent.load(c.record)
     anchor = rec["anchor"]
+    lease = rec["ttl"]
     sid_hex = anchor["session_id"]
     generation = anchor["generation"]
     claim = rec["claim"]
@@ -105,14 +106,17 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
     sid = Base.decode16!(sid_hex, case: :lower)
     {:ok, row} = SubInd.inspect(c.client, c.namespace, sid)
 
-    %{"record" => %{"session" => ^sid_hex, "incarnation" => ^generation, "scope" => ^scope_name}} =
+    %{
+      "anchor" => ^anchor,
+      "lease_ms" => ^lease,
+      "record" => %{"session" => ^sid_hex, "incarnation" => ^generation, "scope" => ^scope_name}
+    } =
       row
 
     # This crash history reached readiness: never_started is not acceptable.
     observed =
       case row do
         %{
-          "anchor" => ^anchor,
           "attachment_epoch" => "1",
           "attach_id" => ^claim,
           "record" => %{"phase" => "sealed", "locked" => true}
@@ -120,7 +124,6 @@ for lang <- if(step == "cut", do: [hd(rest)], else: ["rust", "python"]) do
           :sealed
 
         %{
-          "anchor" => nil,
           "attachment_epoch" => nil,
           "attach_id" => nil,
           "record" => %{"phase" => "settled", "locked" => false}

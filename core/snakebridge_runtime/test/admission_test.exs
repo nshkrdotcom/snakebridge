@@ -67,7 +67,10 @@ defmodule SnakeBridge.AdmissionTest do
              Runtime.invoke(custom, %{abi: "custom"}, [], %{})
 
     refute_received {:invoked, _}
-    assert %{status: :completed} = Runtime.generated(ctx, OperationRef.new("op", "if"), [1])
+
+    assert %{status: :completed} =
+             Runtime.call(ctx, OperationRef.new("op", "if"), %{"arg0" => 1}, :copy)
+
     assert_receive {:invoked, %{operation: %Snakepit.Core.Invocation{}}}
   end
 
@@ -76,19 +79,22 @@ defmodule SnakeBridge.AdmissionTest do
 
     for policy <- [:copy, :ref] do
       ctx = context(scope: scope(), result_policy: policy)
-      assert %{status: :completed} = Runtime.unary(ctx, ref, %Value.Bytes{data: "x"}, :retain)
+
+      assert %{status: :completed} =
+               Runtime.call(ctx, ref, %{"value" => %Value.Bytes{data: "x"}}, :handle)
+
       assert_receive {:invoked, %{scope: %Scope{owner_id: "owner"}}}
     end
 
     assert %{status: :rejected, error: %{code: :scope_required}} =
-             Runtime.unary(context(), ref, %Value.Bytes{data: "x"}, :retain)
+             Runtime.call(context(), ref, %{"value" => %Value.Bytes{data: "x"}}, :handle)
 
     assert %{status: :rejected, error: %{code: :invalid_result_policy}} =
-             Runtime.unary(
+             Runtime.call(
                context(scope: scope(), result_policy: :strict_copy),
                ref,
-               %Value.Bytes{data: "x"},
-               :retain
+               %{"value" => %Value.Bytes{data: "x"}},
+               :handle
              )
 
     refute_received {:invoked, _}
@@ -113,17 +119,22 @@ defmodule SnakeBridge.AdmissionTest do
 
     nested = %Value.Extension{namespace: "sample", name: "nested", value: [%{"key" => handle}]}
 
-    assert %{status: :rejected, error: %{code: :scope_required}} =
-             Runtime.unary(ctx, reference, nested, :copy)
+    assert %{status: :rejected, error: %{code: :invalid_value}} =
+             Runtime.call(ctx, reference, %{"value" => nested}, :copy)
 
-    assert %{status: :rejected, error: %{code: :stale_handle}} =
-             Runtime.unary(%{ctx | scope: scope()}, reference, nested, :copy)
-
-    assert %{status: :rejected} =
-             Runtime.unary(%{ctx | scope: invalid}, reference, %Value.Bytes{data: "x"}, :retain)
+    assert %{status: :rejected, error: %{code: :invalid_value}} =
+             Runtime.call(%{ctx | scope: scope()}, reference, %{"value" => nested}, :copy)
 
     assert %{status: :rejected} =
-             Runtime.unary(ctx, reference, String.duplicate("x", 1_048_577), :copy)
+             Runtime.call(
+               %{ctx | scope: invalid},
+               reference,
+               %{"value" => %Value.Bytes{data: "x"}},
+               :handle
+             )
+
+    assert %{status: :rejected} =
+             Runtime.call(ctx, reference, %{"value" => String.duplicate("x", 1_048_577)}, :copy)
 
     refute_received {:invoked, _}
   end
@@ -136,8 +147,8 @@ defmodule SnakeBridge.AdmissionTest do
     assert %{status: :rejected, error: %{code: :scope_required}} =
              Runtime.invoke(ref_ctx, descriptor, [], %{})
 
-    assert %{status: :rejected, error: %{code: :scope_required}} =
-             Runtime.generated_python(ref_ctx, OperationRef.new("op", "if"), [], [])
+    assert %{status: :rejected, error: %{code: :invalid_result_policy}} =
+             Runtime.python_call(ref_ctx, OperationRef.new("op", "if"), [], [])
 
     refute_received {:invoked, _}
   end
@@ -146,15 +157,22 @@ defmodule SnakeBridge.AdmissionTest do
     bad = <<255>>
 
     definition = %{
-      spec: %{"input" => "string", "output" => "string", "language" => "python", "name" => "copy"},
+      spec: %{
+        "slot" => "value",
+        "options" => [],
+        "input" => "string",
+        "output" => "string",
+        "language" => "python",
+        "name" => "copy"
+      },
       ref: OperationRef.new("op", "if")
     }
 
-    assert {:error, _} = SnakeBridge.Linked.lower(definition, bad, false)
+    assert {:error, _} = SnakeBridge.Linked.lower(definition, %{"value" => bad}, false)
     assert :error = SnakeBridge.Linked.validate_result(definition, bad)
 
     for value <- ["", "λ", String.duplicate("x", 1_048_576)] do
-      assert {:ok, _} = SnakeBridge.Linked.lower(definition, value, false)
+      assert {:ok, _} = SnakeBridge.Linked.lower(definition, %{"value" => value}, false)
       assert :ok = SnakeBridge.Linked.validate_result(definition, value)
     end
 
@@ -176,12 +194,15 @@ defmodule SnakeBridge.AdmissionTest do
     }
 
     assert {:error, %{code: :invalid_semantic_input}} =
-             SnakeBridge.Authority.lower(shared, [bad], false)
+             SnakeBridge.Authority.lower(shared, %{"arg0" => bad}, false)
 
-    assert {:ok, _} = SnakeBridge.Authority.lower(shared, ["λ"], false)
+    assert {:ok, _} = SnakeBridge.Authority.lower(shared, %{"arg0" => "λ"}, false)
     assert :error = SnakeBridge.Authority.validate_result(shared, bad)
     bytes = %{definition | spec: %{definition.spec | "input" => "bytes", "output" => "bytes"}}
-    assert {:ok, _} = SnakeBridge.Linked.lower(bytes, %Value.Bytes{data: bad}, false)
+
+    assert {:ok, _} =
+             SnakeBridge.Linked.lower(bytes, %{"value" => %Value.Bytes{data: bad}}, false)
+
     assert :error = SnakeBridge.Linked.validate_result(definition, %Value.Bytes{data: bad})
   end
 end

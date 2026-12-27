@@ -3,13 +3,34 @@ defmodule SnakeBridge.Linked do
   @behaviour Snakepit.Core.Definition
   alias Snakepit.Core.{Error, Handle, Operation, Value.Bytes}
   @impl true
-  def lower(%{spec: spec, ref: ref}, arg, scoped) do
-    if supported?(spec) and valid(spec["input"], arg) and
-         (scoped or "handle" not in [spec["input"], spec["output"]]) do
-      {:ok, %Operation{ref: ref, namespace: spec["language"], name: spec["name"], payload: arg}}
+  def lower(%{spec: spec, ref: ref}, slots, scoped) do
+    key = spec["slot"]
+
+    with true <- supported?(spec) and is_map(slots),
+         {:ok, value} <- Map.fetch(slots, key),
+         true <- valid(spec["input"], value),
+         true <- scoped or "handle" not in [spec["input"], spec["output"]],
+         true <- options?(Map.delete(slots, key), spec["options"]) do
+      payload = %Operation.Slots{values: slots}
+
+      {:ok,
+       %Operation{ref: ref, namespace: spec["language"], name: spec["name"], payload: payload}}
     else
-      {:error, Error.new(:invalid_arguments)}
+      _ -> {:error, Error.new(:invalid_arguments)}
     end
+  end
+
+  defp options?(values, rules) do
+    Enum.all?(values, fn {name, value} ->
+      case Enum.find(rules, &(&1["name"] == name)) do
+        nil ->
+          false
+
+        rule ->
+          (is_nil(value) and rule["nullable"]) or
+            (is_integer(value) and value >= rule["min"] and value <= rule["max"])
+      end
+    end)
   end
 
   @impl true
@@ -17,15 +38,33 @@ defmodule SnakeBridge.Linked do
     do: if(supported?(spec) and valid(spec["output"], v), do: :ok, else: :error)
 
   @doc false
-  def supported?(%{"language" => "python", "input" => kind, "output" => "bytes"})
-      when kind in ["reader", "compression"], do: true
+  def supported?(%{"slot" => slot, "options" => rules} = spec) when is_list(rules) do
+    id = fn key -> is_binary(key) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, key) end
 
-  def supported?(%{"language" => "python", "input" => "json_bytes", "output" => "json"}), do: true
+    length(rules) < 64 and id.(slot) and types?(spec) and
+      (rules == [] or (spec["language"] == "python" and spec["input"] in ["compression", "json"])) and
+      Enum.all?(rules, fn
+        %{"name" => key, "nullable" => nullable, "min" => low, "max" => high} = r ->
+          map_size(r) == 4 and id.(key) and is_boolean(nullable) and is_integer(low) and
+            is_integer(high) and low <= high
 
-  def supported?(%{"language" => language, "input" => "bmp", "output" => "list"})
-      when language in ["rust", "python"], do: true
+        _ ->
+          false
+      end) and
+      length(Enum.uniq([slot | Enum.map(rules, & &1["name"])])) == length(rules) + 1
+  end
 
-  def supported?(spec) do
+  def supported?(_), do: false
+
+  defp types?(%{"language" => "python", "input" => kind, "output" => "bytes"})
+       when kind in ["reader", "compression"], do: true
+
+  defp types?(%{"language" => "python", "input" => "json_bytes", "output" => "json"}), do: true
+
+  defp types?(%{"language" => language, "input" => "bmp", "output" => "list"})
+       when language in ["rust", "python"], do: true
+
+  defp types?(spec) do
     types = ~w(i64 boolean float bytes string list handle json)
 
     spec["input"] in types and spec["output"] in types and
@@ -40,12 +79,6 @@ defmodule SnakeBridge.Linked do
 
   defp valid("boolean", v), do: is_boolean(v)
   defp valid("float", v), do: is_float(v)
-
-  defp valid("compression", %{"data" => %Bytes{data: data}} = args) when is_binary(data) do
-    Map.keys(args) -- ~w(data compresslevel mtime) == [] and
-      Map.get(args, "compresslevel", 0) in 0..9 and
-      (is_nil(args["mtime"]) or args["mtime"] in 0..4_294_967_295)
-  end
 
   defp valid(kind, %Bytes{data: data}) when kind in ["json_bytes", "compression", "reader"],
     do: is_binary(data)

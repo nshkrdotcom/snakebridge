@@ -72,7 +72,7 @@ defmodule SnakeBridge.Compiler.Static do
       projection: "unary",
       kind: :call,
       abi: "owned/1",
-      semantic: %{input: input, output: output, errors: errors},
+      semantic: %{input: input, output: output, errors: errors, slot: "value", options: []},
       lowering: %{
         library: library,
         symbol: symbol,
@@ -145,6 +145,8 @@ defmodule SnakeBridge.Compiler.Static do
           "library" => ir.origin.family,
           "symbol" => ir.item,
           "input" => ir.semantic.input,
+          "slot" => ir.semantic.slot,
+          "options" => ir.semantic.options,
           "output" => ir.semantic.output,
           "language" => language,
           "binding_id" => identity.binding_id,
@@ -155,24 +157,38 @@ defmodule SnakeBridge.Compiler.Static do
 
     exports = JSON.encode!(entries)
 
-    render = fn %{entry: e, doc: doc} ->
-      mode = if e["output"] == "handle", do: :retain, else: :copy
+    render = fn %{entry: e, doc: doc, arities: arities} ->
+      result = if e["output"] == "handle", do: :handle, else: :copy
+      names = Enum.map(e["options"], & &1.name)
+      slots = "%{#{inspect(e["slot"])} => arg}"
 
-      Compiler.wrapper(
-        e["name"],
-        "ctx, arg",
-        ", " <> input_type(e["input"]),
-        Map.fetch!(@types, e["output"]),
-        String.trim(
-          "Call #{e["library"]}.#{e["symbol"]}.\n\n" <> projection_doc(e["input"], doc)
-        ),
-        "SnakeBridge.Runtime.unary(ctx, #{inspect(e["ref"])}, arg, #{inspect(mode)})"
-      )
+      Enum.map_join(arities, "\n", fn arity ->
+        {params, types, options} =
+          if arity == 3,
+            do: {", options", ", map() | list()", ", options, #{inspect(names)}"},
+            else: {"", "", ""}
+
+        Compiler.wrapper(
+          e["name"],
+          "ctx, arg" <> params,
+          ", " <> input_type(e["input"]) <> types,
+          Map.fetch!(@types, e["output"]),
+          String.trim(
+            "Call #{e["library"]}.#{e["symbol"]}.\n\n" <> projection_doc(e["input"], doc)
+          ),
+          "SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots}, #{inspect(result)}#{options})"
+        )
+      end)
     end
 
     rows =
       Enum.zip_with(entries, plan, fn entry, p ->
-        %{name: entry["name"], arity: 2, entry: entry, doc: Map.get(p, :doc, "")}
+        %{
+          name: entry["name"],
+          arities: Compiler.arities(p),
+          entry: entry,
+          doc: Map.get(p, :doc, "")
+        }
       end)
 
     header = "def digest(), do: " <> inspect(hash(exports))
@@ -185,7 +201,7 @@ defmodule SnakeBridge.Compiler.Static do
 
   defp projection_doc("compression", _),
     do:
-      "Pass bytes or a map with data (bytes), optional compresslevel (0..9) and mtime (nil or u32). Omitted options use upstream defaults."
+      "Pass bytes and optionally a binary-key map or list of pairs with compresslevel (0..9) and mtime (nil or u32). Omitted options use upstream defaults."
 
   defp projection_doc("bmp", _),
     do:
@@ -193,7 +209,7 @@ defmodule SnakeBridge.Compiler.Static do
 
   defp projection_doc(_, doc), do: doc
 
-  defp input_type("compression"), do: "Snakepit.Core.Value.Bytes.t() | map()"
+  defp input_type("compression"), do: "Snakepit.Core.Value.Bytes.t()"
   defp input_type(type) when type in ["reader", "bmp", "json_bytes"], do: @types["bytes"]
   defp input_type(type), do: Map.fetch!(@types, type)
 

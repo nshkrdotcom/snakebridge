@@ -283,7 +283,7 @@ defmodule Measure do
         attempt_id: id.(16),
         budget_ms: ctx.budget_ms,
         trace: %Snakepit.Core.Trace{trace_id: id.(16), span_id: id.(8)},
-        operation: %Snakepit.Core.Invocation{ref: ref, input: 9}
+        operation: %Snakepit.Core.Invocation{ref: ref, input: %{"value" => 9}}
       }
 
       result = ctx.executor.invoke(ctx.target, req, ctx.executor_options)
@@ -293,7 +293,9 @@ defmodule Measure do
     [
       {"worker", 8, 200, worker},
       {"runtime", 8, 200,
-       fn -> %{value: ^expected_scalar} = SnakeBridge.Runtime.unary(ctx, ref, 9, :copy) end},
+       fn ->
+         %{value: ^expected_scalar} = SnakeBridge.Runtime.call(ctx, ref, %{"value" => 9}, :copy)
+       end},
       {"scalar", 8, 200, fn -> scalar(lang, ctx) end},
       {"collection", 1024, 50, fn -> %{value: ^sorted} = list.(ctx, items) end},
       {"error", 0, 50, fn -> %{error: %{code: "foreign_error"}} = failure.() end},

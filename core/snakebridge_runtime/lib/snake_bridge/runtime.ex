@@ -26,65 +26,67 @@ defmodule SnakeBridge.Runtime do
     Value
   }
 
-  @doc "Submit one reviewed unary operation through the prepared executor."
-  def unary(%Context{} = ctx, ref, arg, mode) do
-    operation = %Invocation{ref: ref, input: arg}
+  @doc "Submit named semantic arguments. The installed definition controls the result."
+  def call(context, ref, slots, result, options \\ %{}, allowed \\ [])
 
-    cond do
-      mode not in [:copy, :retain] ->
-        reject(request(ctx, operation), Error.new(:invalid_result_policy))
+  def call(%Context{} = ctx, ref, slots, result, options, allowed) do
+    invocation = %Invocation{ref: ref, input: slots}
 
-      mode == :retain and ctx.result_policy == :strict_copy ->
-        reject(request(ctx, operation), Error.new(:invalid_result_policy))
-
-      mode == :retain and is_nil(ctx.scope) ->
-        reject(request(ctx, operation), Error.new(:scope_required))
-
-      true ->
-        submit(ctx, {:ok, operation})
+    with :ok <- result_allowed(ctx, result),
+         {:ok, input} <- bind(slots, options, allowed) do
+      submit(ctx, {:ok, %{invocation | input: input}})
+    else
+      {:error, error} -> reject(request(ctx, invocation), error)
     end
   end
 
-  def unary(ctx, _, _, _), do: rejection(ctx, Error.new(:invalid_context))
+  def call(ctx, _, _, _, _, _), do: rejection(ctx, Error.new(:invalid_context))
 
-  @doc "Generated positional interface. No native route or implementation supplied by the caller."
-  def generated(%Context{result_policy: mode} = ctx, ref, input)
-      when mode in [:copy, :strict_copy] and is_list(input),
-      do: submit(ctx, {:ok, %Invocation{ref: ref, input: input}})
+  defp result_allowed(%{result_policy: :strict_copy}, :handle),
+    do: {:error, Error.new(:invalid_result_policy)}
 
-  def generated(ctx, ref, _),
+  defp result_allowed(%{scope: nil}, :handle), do: {:error, Error.new(:scope_required)}
+  defp result_allowed(_, result) when result in [:copy, :handle], do: :ok
+  defp result_allowed(_, _), do: {:error, Error.new(:invalid_result_policy)}
+
+  defp bind(slots, opts, _) when opts == [] or opts == %{}, do: {:ok, slots}
+
+  defp bind(slots, opts, allowed)
+       when is_map(opts) and not is_struct(opts) and map_size(opts) <= 64,
+       do: bind(slots, Map.to_list(opts), allowed)
+
+  defp bind(slots, [{key, value} | rest], allowed)
+       when is_list(rest) and is_binary(key) and not is_map_key(slots, key) and
+              map_size(slots) < 64 do
+    if key in allowed,
+      do: bind(Map.put(slots, key, value), rest, allowed),
+      else: {:error, Error.new(:invalid_arguments)}
+  end
+
+  defp bind(_, _, _), do: {:error, Error.new(:invalid_arguments)}
+
+  @doc false
+  def shared_call(ctx, ref, [text], kwargs) when kwargs in [[], %{}],
+    do: call(ctx, ref, %{"arg0" => text}, :copy)
+
+  def shared_call(ctx, ref, _, _),
     do:
-      reject(request(ctx, %Invocation{ref: ref, input: nil}), Error.new(:invalid_semantic_input))
+      reject(request(ctx, %Invocation{ref: ref, input: %{}}), Error.new(:invalid_semantic_input))
 
-  @doc "Preserve omission, ordered keywords and result policy as bounded interface data."
-  def generated_python(%Context{result_policy: :ref, scope: nil} = ctx, ref, args, _kwargs)
-      when is_list(args),
-      do: reject(request(ctx, %Invocation{ref: ref, input: nil}), Error.new(:scope_required))
+  @doc false
+  def python_call(%Context{result_policy: :ref} = ctx, ref, _, _),
+    do: reject(request(ctx, %Invocation{ref: ref, input: %{}}), Error.new(:invalid_result_policy))
 
-  def generated_python(%Context{} = ctx, ref, args, kwargs) when is_list(args) do
+  def python_call(ctx, ref, args, kwargs) when is_list(args) do
     case Python.keyword_pairs(kwargs) do
-      {:ok, pairs} ->
-        input = %{
-          "args" => args,
-          "kwargs" => pairs,
-          "result_policy" => Atom.to_string(ctx.result_policy)
-        }
-
-        submit(ctx, {:ok, %Invocation{ref: ref, input: input}})
-
-      {:error, error} ->
-        reject(request(ctx, %Invocation{ref: ref, input: nil}), error)
+      {:ok, pairs} -> call(ctx, ref, %{"args" => args, "kwargs" => pairs}, :copy)
+      {:error, error} -> reject(request(ctx, %Invocation{ref: ref, input: %{}}), error)
     end
   end
 
-  def generated_python(ctx, ref, _, _),
+  def python_call(ctx, ref, _, _),
     do:
-      reject(request(ctx, %Invocation{ref: ref, input: nil}), Error.new(:invalid_semantic_input))
-
-  def shared_positional(ctx, ref, args, kwargs) when kwargs in [[], %{}],
-    do: generated(ctx, ref, args)
-
-  def shared_positional(ctx, _, _, _), do: rejection(ctx, Error.new(:invalid_semantic_input))
+      reject(request(ctx, %Invocation{ref: ref, input: %{}}), Error.new(:invalid_semantic_input))
 
   # Only an explicitly direct profile can execute this operation. Generated
   # identifiers on a caller-provided descriptor are rejected before selection.

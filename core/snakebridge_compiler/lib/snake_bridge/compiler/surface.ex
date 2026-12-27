@@ -248,9 +248,9 @@ defmodule SnakeBridge.Compiler.Surface do
         Map.merge(OperationIR.review(row.projection.ir), %{
           namespace: mod,
           name: name,
-          arity: row.projection.arity,
+          arities: Compiler.arities(row.projection),
           route: row.route,
-          execution: "unary",
+          execution: "single_result",
           cancellation: "no_rollback",
           limits: "core_value",
           errors: "snakepit_outcome",

@@ -29,7 +29,7 @@ defmodule SnakeBridge.Compiler.PublicAPI do
 
   defp pin(%{projection: p} = row, api) do
     with {:ok, shaped} <- shape(p, api["arguments"]),
-         true <- api["arity"] == shaped.arity do
+         true <- api["arities"] == Compiler.arities(shaped) do
       name = api["name"]
       {:ok, %{row | selection: %{row.selection | name: name}, projection: %{shaped | name: name}}}
     else
@@ -59,7 +59,7 @@ defmodule SnakeBridge.Compiler.PublicAPI do
       "route" => row.route,
       "module" => module,
       "name" => p.name,
-      "arity" => p.arity,
+      "arities" => Compiler.arities(p),
       "arguments" =>
         if(Map.get(p, :fixed) == nil and p.ir.language == :python,
           do: "args_kwargs",

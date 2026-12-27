@@ -1,4 +1,4 @@
-"""Reviewed single-argument Python exports for the linked serial profile."""
+"""Reviewed named arguments for the linked serial profile."""
 
 import io
 import hashlib
@@ -61,7 +61,7 @@ def file_digest(path):
 
 
 def export_row(row):
-    fields = {"name", "source_sha256", "library", "symbol", "input", "output", "language", "binding_id", "ref"}
+    fields = {"slot", "options", "name", "source_sha256", "library", "symbol", "input", "output", "language", "binding_id", "ref"}
     if type(row) is not dict or set(row) - {"sources"} != fields:
         raise ValueError("invalid export")
     if (row["language"] != "python" or not text(row["name"], 256)
@@ -73,6 +73,20 @@ def export_row(row):
                         ("json_bytes", "json"), ("reader", "bytes"), ("compression", "bytes"), ("bmp", "list")})
             or row["input"] == row["output"] == "handle"):
         raise ValueError("invalid export ownership policy")
+    rules = row["options"]
+    names = {row["slot"]}
+    if (type(rules) is not list or len(rules) >= 64 or
+            (rules and row["input"] not in ("compression", "json"))):
+        raise ValueError("invalid options")
+    for rule in rules:
+        if (type(rule) is not dict or set(rule) != {"name", "min", "max", "nullable"}
+                or rule["name"] in names or type(rule["nullable"]) is not bool
+                or type(rule["min"]) is not int or type(rule["max"]) is not int
+                or rule["min"] > rule["max"]):
+            raise ValueError("invalid option")
+        names.add(rule["name"])
+    if not all(type(k) is str and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", k) for k in names):
+        raise ValueError("invalid slot")
     sources = row.get("sources", {})
     if type(sources) is not dict or not all(
             re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", k, re.ASCII) and type(v) is str and _DIGEST.fullmatch(v)
@@ -313,7 +327,13 @@ class Handler:
         row, func = self.exports[op["name"]]
         if op["namespace"] != "python" or op["ref"] != row["ref"]:
             raise ValueError("unapproved export")
-        payload = op["payload"]
+        roots = op["payload"]
+        if roots["type"] != "slots":
+            raise ValueError("expected named arguments")
+        values = unique_pairs(roots["value"])
+        payload = values.pop(row["slot"])
+        if not row["options"] and values:
+            raise ValueError("unexpected arguments")
         if row["input"] == "handle":
             if scope is None or scope != self.scope:
                 raise ValueError("invalid scope")
@@ -322,13 +342,26 @@ class Handler:
             arg = self.buffer(payload["value"])
         else:
             kind = row["input"]
-            if kind == "compression" and payload["type"] == "map":
-                arg = unique_pairs((k, None if v == {"type": "null"} else load(v))
-                                   for k, v in payload["value"])
-                if "data" not in arg or arg.keys() - {"data", "compresslevel", "mtime"}:
-                    raise ValueError("unknown compression arguments")
+            domain = "bytes" if kind in ("compression", "reader", "bmp", "json_bytes") else kind
+            if row["options"]:
+                primary = load(payload, domain)
+                options = {}
+                for rule in row["options"]:
+                    name = rule["name"]
+                    if name in values:
+                        item = values.pop(name)
+                        if rule["nullable"] and item == {"type": "null"}:
+                            options[name] = None
+                        else:
+                            value = load(item, "i64")
+                            if not rule["min"] <= value <= rule["max"]:
+                                raise ValueError("option range")
+                            options[name] = value
+                if values:
+                    raise ValueError("unknown option")
+                arg = primary, options
             else:
-                arg = load(payload, "bytes" if kind in ("compression", "reader", "bmp", "json_bytes") else kind)
+                arg = load(payload, domain)
         if row["output"] == "handle" and (
             scope is None or self.scope != scope or len(self.objects) >= 32
         ):
@@ -369,8 +402,9 @@ class Handler:
                     result = reader.read(262_145)
                     if len(result) > 262_144:
                         raise ConversionLimit("reader output limit")
-            elif row["input"] == "compression" and type(arg) is dict:
-                result = func(arg.pop("data"), **arg)
+            elif row.get("options"):
+                primary, options = arg
+                result = func(primary, **options)
             elif row["input"] == "bmp":
                 with func(io.BytesIO(arg), formats=["BMP"]) as image:
                     result = list(image.size)

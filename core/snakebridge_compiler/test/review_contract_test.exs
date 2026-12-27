@@ -99,7 +99,7 @@ defmodule SnakeBridge.ReviewContractTest do
              Surface.plan([Map.put(library, :public_api, [%{pin | "route" => "missing"}])])
 
     assert {:error, :public_api_drift} =
-             Surface.plan([Map.put(library, :public_api, [%{pin | "arity" => 3}])])
+             Surface.plan([Map.put(library, :public_api, [%{pin | "arities" => [3]}])])
 
     assert {:ok, blocked} = Surface.plan([spec.("bytes")])
     assert [%{reason: "conflicting_type_policy"}] = hd(blocked.libraries).entries
@@ -157,7 +157,7 @@ defmodule SnakeBridge.ReviewContractTest do
 
     evidence = Map.new(rows, fn row -> {hd(row), evidence(row)} end)
     assert {source, table} = Static.python("Reviewed.Buffer", rows, evidence)
-    assert source =~ ":retain"
+    assert source =~ ":handle"
 
     assert Enum.map(JSON.decode!(table), &{&1["input"], &1["output"]}) ==
              [{"bytes", "bytes"}, {"bytes", "handle"}, {"handle", "i64"}]

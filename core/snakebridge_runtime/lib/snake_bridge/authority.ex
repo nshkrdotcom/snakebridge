@@ -16,20 +16,16 @@ defmodule SnakeBridge.Authority do
           binding_id: row.binding_id,
           adapter: __MODULE__,
           spec: row.spec,
-          result: result(row.spec)
+          result: :copy
         }
       end
 
     Catalog.new(pin, deployment_id, definitions)
   end
 
-  defp result(%{shared: true}), do: :copy
-  defp result(%{native: %{abi: "snakebridge.rust/1"}}), do: :copy
-  # General Python calls choose copy or scoped reference per invocation.
-  defp result(_), do: :dynamic
-
   @impl true
-  def lower(%Definition{spec: %{shared: true} = spec} = d, [text], false) when is_binary(text) do
+  def lower(%Definition{spec: %{shared: true} = spec} = d, %{"arg0" => text} = slots, false)
+      when map_size(slots) == 1 and is_binary(text) do
     # First explicit mapping only. A new shape needs a qualified conversion in
     # both directions. Never reuse a direct language shape by guessing.
     case {String.valid?(text), spec} do
@@ -37,10 +33,10 @@ defmodule SnakeBridge.Authority do
         {:error, Error.new(:invalid_semantic_input)}
 
       {true, %{contract: %{input: :utf8, output: :utf8, effects: :none}, native: %{abi: 2}}} ->
-        native(d, %{"args" => [text], "kwargs" => [], "result_policy" => "copy"}, false)
+        native(d, %{"args" => [text], "kwargs" => []}, false)
 
       {true, %{contract: %{input: :utf8, output: :utf8, effects: :none}}} ->
-        native(d, [text], false)
+        native(d, slots, false)
 
       _ ->
         {:error, Error.new(:unqualified_mapping)}
@@ -52,14 +48,12 @@ defmodule SnakeBridge.Authority do
 
   defp native(
          %Definition{ref: ref, spec: %{native: %{abi: 2} = desc}},
-         %{"args" => args, "kwargs" => pairs, "result_policy" => mode} = input,
-         scoped
+         %{"args" => args, "kwargs" => pairs} = input,
+         _scoped
        )
-       when map_size(input) == 3 and is_list(args) and is_list(pairs) and
-              mode in ["copy", "strict_copy", "ref"] do
-    with true <- mode != "ref" or scoped,
-         {:ok, %Operation{ref: ^ref} = op} <- Python.lower(desc, args, pairs) do
-      {:ok, %{op | payload: Map.put(op.payload, "result_policy", %{"mode" => mode})}}
+       when map_size(input) == 2 and is_list(args) and is_list(pairs) do
+    with {:ok, %Operation{ref: ^ref} = op} <- Python.lower(desc, args, pairs) do
+      {:ok, %{op | payload: Map.put(op.payload, "result_policy", %{"mode" => "copy"})}}
     else
       _ -> {:error, Error.new(:invalid_python_operation)}
     end
@@ -67,10 +61,12 @@ defmodule SnakeBridge.Authority do
 
   defp native(
          %Definition{ref: ref, spec: %{native: %{abi: "snakebridge.rust/1"} = desc}},
-         args,
+         slots,
          false
        )
-       when is_list(args) do
+       when is_map(slots) and map_size(slots) == length(desc.args) do
+    args = Enum.with_index(desc.args, fn _, i -> slots["arg#{i}"] end)
+
     case Rust.lower(%{scoped?: false, result_policy: :copy}, desc, args, %{}) do
       {:ok, %Operation{ref: ^ref} = op, nil} -> {:ok, op}
       _ -> {:error, Error.new(:unsupported_rust_call)}

@@ -251,13 +251,23 @@ impl Handler for Table {
         if (e.retain || e.borrow) && self.scope.as_ref() != Some(scope) {
             return Err("scope".into());
         }
+        let payload = &op["payload"];
+        if payload["type"] != "slots" {
+            return Err("expected slots".into());
+        }
+        let args = payload["value"]
+            .as_array()
+            .filter(|a| a.len() == 1)
+            .ok_or("argument count")?;
+        if args[0][0] != "value" {
+            return Err("unknown slot".into());
+        }
+        let arg = &args[0][1];
         if e.borrow {
-            if op["payload"]["type"] != "handle"
-                || op["payload"].as_object().map(|o| o.len()) != Some(2)
-            {
+            if arg["type"] != "handle" || arg.as_object().map(|o| o.len()) != Some(2) {
                 return Err("handle".into());
             }
-            let (_, data) = self.buffer(&op["payload"]["value"])?;
+            let (_, data) = self.buffer(&arg["value"])?;
             return (e.call)(
                 &json!({"type":"bytes","value":{"offset":0,"length":data.len()}}),
                 data,
@@ -266,7 +276,7 @@ impl Handler for Table {
         if e.retain && self.objects.len() >= 32 {
             return Err("limit".into());
         }
-        let (value, raw) = (e.call)(&op["payload"], b)?;
+        let (value, raw) = (e.call)(arg, b)?;
         if !e.retain {
             return Ok((value, raw));
         }
@@ -407,7 +417,7 @@ mod ownership_tests {
         let mut t = Table::new(BAD).unwrap();
         t.scope = Some(scope());
         let request = json!({"scope":scope(),"operation":{"namespace":"rust","name":"bad",
-            "ref":{"operation_id":"op","interface_id":"if"},"payload":{"type":"integer","value":"1"}}});
+            "ref":{"operation_id":"op","interface_id":"if"},"payload":{"type":"slots","value":[["value",{"type":"integer","value":"1"}]]}}});
         assert!(matches!(
             t.invoke(&request, &[], 1000),
             Err(HandlerError::InvalidResult(_))
@@ -445,7 +455,7 @@ mod ownership_tests {
         let (mut t, handles) = table(1);
         t.exports = BORROW;
         let request = json!({"scope":scope(),"operation":{"namespace":"rust","name":"copy",
-            "ref":{"operation_id":"op","interface_id":"if"},"payload":handles[0]}});
+            "ref":{"operation_id":"op","interface_id":"if"},"payload":{"type":"slots","value":[["value",handles[0]]]}}});
         for _ in 0..2 {
             let (value, bytes) = t.invoke(&request, &[], 1000).unwrap();
             assert_eq!(value["type"], "bytes");

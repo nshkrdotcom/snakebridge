@@ -92,7 +92,7 @@ defmodule Reference.DirectTest do
     ctx = make.(:external)
 
     assert %{status: :completed, result_validity: :valid, value: "ok"} =
-             SnakeBridge.Runtime.generated(ctx, ref, ["ok"])
+             SnakeBridge.Runtime.call(ctx, ref, %{"arg0" => "ok"}, :copy)
 
     assert %{
              status: :completed,
@@ -101,13 +101,13 @@ defmodule Reference.DirectTest do
              resource_safety: :quarantine,
              error: %{code: :invalid_foreign_result}
            } =
-             SnakeBridge.Runtime.generated(ctx, ref, ["bad"])
+             SnakeBridge.Runtime.call(ctx, ref, %{"arg0" => "bad"}, :copy)
 
-    assert %{status: :rejected} = SnakeBridge.Runtime.generated(ctx, ref, [42])
+    assert %{status: :rejected} = SnakeBridge.Runtime.call(ctx, ref, %{"arg0" => 42}, :copy)
     assert %{status: :rejected} = SnakeBridge.Runtime.invoke(ctx, native, ["ok"], %{})
 
     assert %{status: :rejected, error: %{code: :admission_denied}} =
-             SnakeBridge.Runtime.generated(make.(:embedded), ref, ["ok"])
+             SnakeBridge.Runtime.call(make.(:embedded), ref, %{"arg0" => "ok"}, :copy)
   end
 
   test "unsupported custody, embedded Python and remote authority do not start children" do

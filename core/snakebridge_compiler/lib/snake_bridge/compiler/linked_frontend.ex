@@ -394,7 +394,14 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             true -> :infallible
           end
 
-        semantics = %{input: input, output: output, errors: errors, conversion: adapter}
+        semantics = %{
+          input: input,
+          output: output,
+          errors: errors,
+          conversion: adapter,
+          slot: if(adapter == :compression, do: "data", else: "value"),
+          options: options(adapter)
+        }
 
         semantics =
           if adapter == :reader, do: Map.put(semantics, :output_limit, 262_144), else: semantics
@@ -432,4 +439,12 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         Map.merge(base, %{reason: reason, projection: nil})
     end
   end
+
+  defp options(:compression),
+    do: [
+      %{name: "compresslevel", min: 0, max: 9, nullable: false},
+      %{name: "mtime", min: 0, max: 4_294_967_295, nullable: true}
+    ]
+
+  defp options(_), do: []
 end

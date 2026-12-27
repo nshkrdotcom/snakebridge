@@ -123,6 +123,10 @@ defmodule SnakeBridge.Compiler.Rust do
 
   defp wrapper(row) do
     args = Enum.map_join(Enum.with_index(row.args), ", ", fn {_, i} -> "a#{i}" end)
+
+    slots =
+      Enum.map_join(Enum.with_index(row.args), ", ", fn {_, i} -> ~s|"arg#{i}" => a#{i}| end)
+
     params = if args == "", do: "ctx", else: "ctx, " <> args
     ref = Compiler.reference(row)
 
@@ -139,7 +143,7 @@ defmodule SnakeBridge.Compiler.Rust do
       spec,
       Map.fetch!(types, row.result),
       doc,
-      "SnakeBridge.Runtime.generated(ctx, #{inspect(ref)}, [#{args}])"
+      "SnakeBridge.Runtime.call(ctx, #{inspect(ref)}, %{#{slots}}, :copy)"
     )
   end
 

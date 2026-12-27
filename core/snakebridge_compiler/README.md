@@ -71,7 +71,7 @@ The composition integration fixture separately compiles generated source with
 documentation enabled, reads the resulting BEAM binary's `Docs` chunk and
 checks generated runtime calls.
 
-See the [generated consumer](../../guides/contract_development.md) for the linked unary compiler and live qualification commands.
+See the [generated consumer](../../guides/contract_development.md) for the linked compiler and live qualification commands.
 
 ## Explicit unary contracts
 
@@ -94,7 +94,7 @@ evidence, and public leaf export collisions fail.
 
 Use the [linked manifest](../../examples/libraries.json) with [the CLI or build API](../../examples/README.md#discover-and-review-bindings). Observer.Linked acquires inputs. LinkedFrontend classifies every candidate and builds OperationIR. Surface reviews the selection, checks a supplied plan ID and checks the emitter’s exported functions, interfaces and binding IDs. Static emits linked wrappers and guest tables. No dependency discovery runs during a call.
 
-Python observes public module members in the selected interpreter. Linked calls require a synchronous module function with one required positional input. Primitive live types, strings and matching stub alternatives reconcile separately for each position. Unknown defaults may be omitted. Contradictions block projection. The compression and image policies select observed call shapes. A byte hint alone cannot authorize opaque byte expansion.
+Python observes public module members in the selected interpreter. Linked calls require a synchronous module function with one required positional input. Primitive live types, strings and matching stub alternatives reconcile separately for each position. Public pins use an ordered `arities` list. Reviewed optional keywords generate a second arity with a binary-key map or list of pairs. Unknown defaults may be omitted. Contradictions block projection. The compression and image policies select observed call shapes. A byte hint alone cannot authorize opaque byte expansion.
 
 Use an absolute interpreter via `executable` and optionally pin the exact `python_version`. The review records actual interpreter evidence. PATH selection alone establishes no expected environment. Startup checks the approved root, recorded defining modules and loaded native package extensions once per module. Built-in and frozen modules use the interpreter executable. Imports already run before these checks. Provision trusted wheels, transitive libraries and interpreter separately.
 

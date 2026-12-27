@@ -94,8 +94,8 @@ class LinkedFailureTests(unittest.TestCase):
         h = handler()
         tagged = value_handle(h, "original")
         reference = dict(operation_id="operation", interface_id="interface")
-        h.exports["size"] = ({"input": "handle", "output": "i64", "ref": reference}, len)
-        operation = dict(namespace="python", name="size", ref=reference, payload=tagged)
+        h.exports["size"] = ({"input": "handle", "output": "i64", "ref": reference, "slot":"value", "options":[]}, len)
+        operation = dict(namespace="python", name="size", ref=reference, payload=dict(type="slots", value=[["value", tagged]]))
         for _ in range(2):
             prepared = h.prepare(operation, h.scope)
             result = h.invoke(prepared, 1000)
@@ -111,7 +111,7 @@ class LinkedFailureTests(unittest.TestCase):
             self.call(handler(), exiting)
 
     def test_static_rows_and_interpreter_identity_are_verified(self):
-        row = dict(name="bad", language="python", library="no_such_module", symbol="bad",
+        row = dict(slot="value", options=[], name="bad", language="python", library="no_such_module", symbol="bad",
                    input="handle", output="handle", source_sha256="a" * 64,
                    binding_id="b" * 64, ref=dict(operation_id="c" * 64, interface_id="d" * 64))
         with tempfile.TemporaryDirectory() as directory:

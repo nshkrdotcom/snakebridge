@@ -336,8 +336,18 @@ defmodule SnakeBridge.Compiler do
     stem <> "_outcome" <> String.replace_prefix(name, stem, "")
   end
 
+  def arities(%{ir: ir, arity: n}) do
+    if Map.get(ir.semantic, :options, []) == [], do: [n], else: [n, n + 1]
+  end
+
+  def arities(%{arities: arities}), do: arities
+  def arities(%{arity: n}), do: [n]
+
   def exports(rows) do
-    for row <- rows, name <- [row.name, outcome_name(row.name)], do: {name, row.arity}
+    for row <- rows,
+        arity <- arities(row),
+        name <- [row.name, outcome_name(row.name)],
+        do: {name, arity}
   end
 
   def validate_selection(rows) do
@@ -345,7 +355,10 @@ defmodule SnakeBridge.Compiler do
     pairs = Enum.map(rows, &reference(OperationIR.identity(&1.ir)))
 
     cond do
-      Enum.any?(rows, &(not name?(&1.name) or not arity?(&1.arity))) ->
+      length(signatures) > 2 * @max_selections or
+          Enum.any?(signatures, fn {_, name, arity} ->
+            not export_name?(name) or not arity?(arity)
+          end) ->
         {:error, :invalid_signature}
 
       Enum.uniq(signatures) != signatures ->
@@ -419,7 +432,7 @@ defmodule SnakeBridge.Compiler do
     do: %{"operation_id" => ids.operation_id, "interface_id" => ids.interface_id}
 
   defp call_site(ir) do
-    mode = if is_nil(ir.equivalence), do: "generated_python", else: "shared_positional"
+    mode = if is_nil(ir.equivalence), do: "python_call", else: "shared"
     {mode, inspect(reference(OperationIR.identity(ir)))}
   end
 
@@ -465,7 +478,10 @@ defmodule SnakeBridge.Compiler do
       types,
       "Snakepit.Core.Value.t()",
       doc,
-      "SnakeBridge.Runtime.#{mode}(ctx, #{ref}, [#{args}], %{})"
+      if(mode == "shared",
+        do: ~s|SnakeBridge.Runtime.call(ctx, #{ref}, %{"arg0" => #{args}}, :copy)|,
+        else: "SnakeBridge.Runtime.python_call(ctx, #{ref}, [#{args}], %{})"
+      )
     )
   end
 
@@ -483,7 +499,10 @@ defmodule SnakeBridge.Compiler do
       ", list(), map() | list()",
       "Snakepit.Core.Value.t()",
       doc,
-      "SnakeBridge.Runtime.#{mode}(context, #{ref}, args, kwargs)"
+      if(mode == "shared",
+        do: ~s|SnakeBridge.Runtime.shared_call(context, #{ref}, args, kwargs)|,
+        else: "SnakeBridge.Runtime.python_call(context, #{ref}, args, kwargs)"
+      )
     )
   end
 end

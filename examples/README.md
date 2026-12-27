@@ -80,7 +80,7 @@ alias Snakepit.Core.Value.Bytes
 {:ok, 4} = PythonExamples.getmodebands(ctx, "RGBA")
 ```
 
-For compression options, pass `%{"data" => bytes, "compresslevel" => 1, "mtime" => nil}`. The guest passes data positionally, sends only supplied keywords and preserves explicit Python None. Both image calls accept complete uncompressed 24-bit bottom-up BMPs with a 54-byte header, padded rows, at most 4096 on each axis and the normal 1 MiB value budget. They inspect dimensions without decoding pixels. Reader limits bound returned data. CPU and total library allocations still depend on the trusted implementation.
+Call `compress(ctx, bytes)` or `compress(ctx, bytes, %{"compresslevel" => 1, "mtime" => nil})`. The guest passes data positionally, sends only supplied keywords and preserves explicit Python None. Both image calls accept complete uncompressed 24-bit bottom-up BMPs with a 54-byte header, padded rows, at most 4096 on each axis and the normal 1 MiB value budget. They inspect dimensions without decoding pixels. Reader limits bound returned data. CPU and total library allocations still depend on the trusted implementation.
 
 Use the generated `*_outcome` function for the original receipt. See the [compiler scope](../core/snakebridge_compiler/README.md#linked-discovery) for limits.
 

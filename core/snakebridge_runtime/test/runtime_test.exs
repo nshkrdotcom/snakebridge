@@ -5,7 +5,7 @@ defmodule SnakeBridge.RuntimeTest do
   alias Snakepit.Core.{Outcome, Target, Trace}
 
   test "projection preserves refusal identity and quarantines malformed receipts" do
-    result = Runtime.unary(nil, nil, 0, :copy)
+    result = Runtime.call(nil, nil, %{"value" => 0}, :copy)
 
     assert {:error, %SnakeBridge.Error{kind: :rejected, code: :invalid_context, request_id: id}} =
              SnakeBridge.Result.project(result)

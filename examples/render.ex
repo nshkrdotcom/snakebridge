@@ -110,12 +110,23 @@ defmodule Render do
     ^bytes = :zlib.gunzip(compressed)
 
     {:ok, %Bytes{data: packed}} =
-      api.compress(ctx, %{"data" => %Bytes{data: bytes}, "compresslevel" => 1, "mtime" => nil})
+      api.compress(ctx, %Bytes{data: bytes}, %{"compresslevel" => 1, "mtime" => nil})
 
     ^bytes = :zlib.gunzip(packed)
 
     {:ok, %Bytes{data: <<31, 139, 8, _, 42::little-32, _::binary>>}} =
-      api.compress(ctx, %{"data" => %Bytes{data: bytes}, "mtime" => 42})
+      api.compress(ctx, %Bytes{data: bytes}, %{"mtime" => 42})
+
+    for options <- [
+          %{"mtime" => -1},
+          %{"compresslevel" => 10},
+          %{"unknown" => 2},
+          [{"mtime", 1}, {"mtime", 2}],
+          [{"data", nil}],
+          [{"mtime", 1} | :bad]
+        ] do
+      %{status: :rejected} = api.compress_outcome(ctx, %Bytes{data: bytes}, options)
+    end
 
     for bad <- ["invalid", :zlib.gzip(:binary.copy("x", 262_145))] do
       %{status: :completed, error: %{code: "foreign_error"}} =

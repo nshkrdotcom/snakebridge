@@ -164,7 +164,7 @@ defmodule Reference.GenerationTest do
 
     positional =
       Enum.map(review.public_api, fn
-        %{"name" => "describe"} = row -> %{row | "arguments" => "positional", "arity" => 2}
+        %{"name" => "describe"} = row -> %{row | "arguments" => "positional", "arities" => [2]}
         row -> row
       end)
 
@@ -218,7 +218,7 @@ defmodule Reference.GenerationTest do
           {:ok, catalog} = SnakeBridge.Authority.catalog("fixture-#{binding}", "release", [mod])
 
           req = %Request{
-            operation: %Invocation{ref: contract, input: ["λ"]},
+            operation: %Invocation{ref: contract, input: %{"arg0" => "λ"}},
             request_id: "intent",
             attempt_id: "attempt",
             budget_ms: 500,

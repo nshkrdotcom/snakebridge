@@ -6,7 +6,7 @@ Define observable results and failure cases first. Keep ExUnit cases async and i
 
 Run `./examples/run_all.sh` first for the [end-to-end examples](../examples/README.md). Use the following consumer for the wider contract and fault matrix.
 
-Use Linux with OTP 29, matching Elixir 1.20, Hex, uv with Python 3.13, Cargo and the pinned Rust toolchain. Clone snakepit and sub alongside snakebridge. From the Bridge root run
+Use Linux with OTP 28 or later, matching Elixir 1.18 or later, Hex, uv with Python 3.13, Cargo and the pinned Rust toolchain. Clone snakepit and sub alongside snakebridge. From the Bridge root run
 
 ```sh
 elixir scripts/check_boundaries.exs
@@ -98,4 +98,4 @@ require real generated artifacts, Sub custody and target OS cleanup evidence.
 
 ## Consumer versions
 
-Compiler, Runtime and Pit Core declare Elixir `~> 1.18`. The example Mix project and Sub adapters require Elixir 1.20 or later within their declared constraints. Use the qualified 1.20.5 / OTP 29 environment above for the whole stack. The lower package constraint alone does not establish a tested 1.18 installation. In examples, `MIX_ENV=client mix deps.tree --only client` should show just Runtime and Pit Core beneath the consumer.
+Compiler, Runtime and Pit Core declare Elixir `~> 1.18`. The examples and Sub adapters also accept Elixir 1.18. Sub source builds require both the Elixir build OTP and the running OTP to be at least 28. In examples, `MIX_ENV=client mix deps.tree --only client` should show just Runtime and Pit Core beneath the consumer.

@@ -53,9 +53,9 @@ defmodule Examples do
 
   defp check_runtime do
     unless (:os.type() == {:unix, :linux} or ExamplePaths.windows?()) and
-             System.otp_release() == "29" and
-             Version.match?(System.version(), "~> 1.20.0"),
-           do: fail("Use Linux or Windows with Elixir 1.20 on OTP 29")
+             String.to_integer(System.otp_release()) >= 28 and
+             Version.match?(System.version(), "~> 1.18"),
+           do: fail("Use Linux or Windows with Elixir 1.18+ on OTP 28+")
   end
 
   defp run(languages, samples, config \\ nil, channel \\ :stdio) do

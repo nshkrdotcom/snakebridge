@@ -152,6 +152,13 @@ defmodule Render do
   defp media("rust", api, ctx) do
     signed_json(fn text -> api.from_slice_outcome(ctx, %Bytes{data: text}) end, &JSON.decode!/1)
     signed_json(&api.from_str_outcome(ctx, &1), &JSON.decode!/1)
+    signed_json(&api.from_str_value_outcome(ctx, &1), &Function.identity/1)
+    data = %{"海" => [nil, true, -9_223_372_036_854_775_808, 9_223_372_036_854_775_807, 1.25]}
+    {:ok, text} = api.to_string(ctx, data)
+    {:ok, %Bytes{data: packed}} = api.to_vec(ctx, data)
+    ^data = JSON.decode!(text)
+    ^data = JSON.decode!(packed)
+    {:ok, ^data} = api.from_slice_value(ctx, %Bytes{data: packed})
     json = ~s({"z": [true,null], "a": "東京"})
     {:ok, compact} = api.from_slice(ctx, %Bytes{data: json})
     {:ok, ^compact} = api.from_str(ctx, json)

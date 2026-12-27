@@ -194,7 +194,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
        ) do
     [lib | prefix] = String.split(ns, "::")
 
-    for item <- items do
+    Enum.flat_map(items, fn item ->
       owner = item["owner"]
       parts = if owner, do: [hd(String.split(owner, "<")), item["name"]], else: [item["name"]]
       symbol = Enum.join(prefix ++ parts, "::")
@@ -216,8 +216,30 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             rust_shape(item, Map.get(policy, ns, :owned))
         end
 
-      row(:rust, lib, symbol, route, name, digest, item, shape, %{}, [])
-    end
+      base = row(:rust, lib, symbol, route, name, digest, item, shape, %{}, [])
+
+      case shape do
+        {input, "string", :deserialize_json} ->
+          [
+            base,
+            row(
+              :rust,
+              lib,
+              symbol,
+              route <> "#value",
+              name <> "_value",
+              digest,
+              item,
+              {input, "json", :parse_json},
+              %{},
+              []
+            )
+          ]
+
+        _ ->
+          [base]
+      end
+    end)
   end
 
   # A stub may narrow an untyped live callable. It never contributes a route.
@@ -339,12 +361,31 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   defp python_type(type), do: Map.get(@python, type, :unsupported)
 
   defp rust_shape(
-         %{"owner" => nil, "args" => [input], "result" => "Result<T>", "generic" => true},
-         :deserialize_json
+         %{
+           "owner" => nil,
+           "generic_conversion" => %{
+             "bound" => "Deserialize",
+             "borrow" => input,
+             "result" => "parameter"
+           }
+         },
+         :json
        )
-       when input in ["&[u8]", "&str"] do
-    {if(input == "&str", do: "string", else: "bytes"), "string", :deserialize_json}
-  end
+       when input in ["string", "bytes"], do: {input, "string", :deserialize_json}
+
+  defp rust_shape(
+         %{
+           "owner" => nil,
+           "generic_conversion" => %{
+             "bound" => "Serialize",
+             "borrow" => "parameter",
+             "result" => out
+           }
+         },
+         :json
+       )
+       when out in ["String", "Vec<u8>"],
+       do: {"json", if(out == "String", do: "string", else: "bytes"), :serialize_json}
 
   defp rust_shape(
          %{
@@ -430,7 +471,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           language: lang,
           origin: %{status: :declared, family: lib},
           item: symbol,
-          projection: "unary",
+          projection: to_string(adapter),
           kind: :call,
           abi: "owned/1",
           semantic: semantics,

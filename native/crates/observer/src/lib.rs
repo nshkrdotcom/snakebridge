@@ -140,6 +140,82 @@ pub fn inventory(
     )
 }
 
+// Relate a borrowed input and Result payload to the same generic binder.
+// The compiler still has to type-check the specialization in the actual guest.
+fn generic_conversion(sig: &syn::Signature) -> Option<Value> {
+    use syn::{GenericArgument, PathArguments, TypeParamBound, WherePredicate};
+    let mut types = sig.generics.type_params();
+    let param = types.next()?;
+    if types.next().is_some()
+        || sig.generics.const_params().next().is_some()
+        || sig.inputs.len() != 1
+    {
+        return None;
+    }
+    let FnArg::Typed(arg) = sig.inputs.first()? else {
+        return None;
+    };
+    let Type::Reference(input) = arg.ty.as_ref() else {
+        return None;
+    };
+    if input.mutability.is_some() {
+        return None;
+    }
+    let ReturnType::Type(_, output) = &sig.output else {
+        return None;
+    };
+    let Type::Path(result) = output.as_ref() else {
+        return None;
+    };
+    if result.qself.is_some() || result.path.segments.len() != 1 {
+        return None;
+    }
+    let segment = result.path.segments.first()?;
+    if segment.ident != "Result" {
+        return None;
+    }
+    let PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return None;
+    };
+    if args.args.len() != 1 {
+        return None;
+    }
+    let GenericArgument::Type(ok) = args.args.first()? else {
+        return None;
+    };
+    let binder = param.ident.to_string();
+    let predicates = sig
+        .generics
+        .where_clause
+        .iter()
+        .flat_map(|w| w.predicates.iter())
+        .filter_map(|p| match p {
+            WherePredicate::Type(t) if shape(&t.bounded_ty, 0).as_ref() == Some(&binder) => {
+                Some(&t.bounds)
+            }
+            _ => None,
+        })
+        .flatten();
+    for bound in param.bounds.iter().chain(predicates) {
+        let TypeParamBound::Trait(t) = bound else {
+            continue;
+        };
+        let name = &t.path.segments.last()?.ident;
+        if name == "Serialize" && shape(&input.elem, 0).as_ref() == Some(&binder) {
+            return Some(json!({"bound":"Serialize","borrow":"parameter","result":shape(ok,1)?}));
+        }
+        if name == "Deserialize" && shape(ok, 0).as_ref() == Some(&binder) {
+            let borrow = match input.elem.as_ref() {
+                Type::Slice(slice) if shape(&slice.elem, 0).as_deref() == Some("u8") => "bytes",
+                ty if shape(ty, 0).as_deref() == Some("str") => "string",
+                _ => return None,
+            };
+            return Some(json!({"bound":"Deserialize","borrow":borrow,"result":"parameter"}));
+        }
+    }
+    None
+}
+
 /// Record public declarations before applying any transport type restrictions.
 pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
     use quote::ToTokens;
@@ -191,6 +267,7 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
             "result": result,
             "conditions": conditions,
             "restricted": restricted,
+            "generic_conversion":generic_conversion(sig),
             "generic": !sig.generics.params.is_empty()
         }));
     };
@@ -221,6 +298,20 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
 mod tests {
     use super::inventory;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn conversion_follows_the_bound_type_parameter() {
+        let conversion = |source: &str| {
+            super::generic_conversion(&syn::parse_str::<syn::ItemFn>(source).unwrap().sig)
+        };
+        let renamed =
+            conversion("fn encode<Other: Serialize>(x:&Other)->Result<Vec<u8>> {todo!()}").unwrap();
+        assert_eq!(renamed["result"], "Vec<u8>");
+        assert!(
+            conversion("fn encode<Other: Serialize>(x:&str)->Result<Vec<u8>> {todo!()}").is_none()
+        );
+        assert!(conversion("fn encode<Other>(x:&Other)->Result<Vec<u8>> {todo!()}").is_none());
+    }
 
     #[test]
     fn supported_fallible_result_remains_explicit() {

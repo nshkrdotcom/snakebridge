@@ -105,7 +105,7 @@ defmodule SnakeBridge.Observer.Linked do
     if Map.has_key?(entry, "rename"), do: raise(ArgumentError, "use public_api for Rust names")
 
     adapters = %{
-      "deserialize_json" => :deserialize_json,
+      "json" => :json,
       "reader" => :reader,
       "image" => :image
     }

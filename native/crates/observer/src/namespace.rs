@@ -22,6 +22,55 @@ fn conditional(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
+// A crate-local re-export can name an item in a private module. Two
+// complementary visibility declarations still load exactly the same file.
+// Never use this proof for a path that needs the module itself to be public.
+fn visibility_pair(a: &syn::ItemMod, b: &syn::ItemMod) -> bool {
+    use syn::{punctuated::Punctuated, Meta, Token};
+    fn guard(m: &syn::ItemMod) -> Option<(bool, String)> {
+        if m.content.is_some() {
+            return None;
+        }
+        let mut condition = None;
+        for attr in &m.attrs {
+            if attr.path().is_ident("doc") {
+                continue;
+            }
+            if attr.path().is_ident("cfg_attr") {
+                let args = attr
+                    .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+                    .ok()?;
+                if args.len() == 2 && args[1].path().is_ident("doc") {
+                    continue;
+                }
+            }
+            if !attr.path().is_ident("cfg") || condition.is_some() {
+                return None;
+            }
+            let meta = attr.parse_args::<Meta>().ok()?;
+            let negated = meta.path().is_ident("not");
+            let expr = if negated {
+                meta.require_list().ok()?.parse_args::<Meta>().ok()?
+            } else {
+                meta
+            };
+            let kv = expr.require_name_value().ok()?;
+            if !kv.path.is_ident("feature") {
+                return None;
+            }
+            let syn::Expr::Lit(lit) = &kv.value else {
+                return None;
+            };
+            let syn::Lit::Str(feature) = &lit.lit else {
+                return None;
+            };
+            condition = Some((negated, feature.value()));
+        }
+        condition
+    }
+    matches!((guard(a),guard(b)),(Some((x,k)),Some((y,l))) if x!=y && k==l)
+}
+
 impl Graph {
     fn load(&mut self, path: &Path) -> Result<Vec<Item>, String> {
         let file = path.canonicalize().map_err(|e| e.to_string())?;
@@ -57,20 +106,18 @@ impl Graph {
             }
             let parent = &self.sources[&parts[..i]];
             let mut matches = parent.iter().filter_map(|item| match item {
-                Item::Mod(m)
-                    if m.ident == name
-                        && !conditional(&m.attrs)
-                        && (!public || matches!(m.vis, Visibility::Public(_))) =>
-                {
-                    Some(m)
-                }
+                Item::Mod(m) if m.ident == name => Some(m),
                 _ => None,
             });
             let Some(m) = matches.next() else {
                 return Ok(None);
             };
-            if matches.next().is_some() {
-                return Ok(None);
+            match matches.next() {
+                None if !conditional(&m.attrs)
+                    && (!public || matches!(m.vis, Visibility::Public(_))) => {}
+                Some(other) if !public && matches.next().is_none() && visibility_pair(m, other) => {
+                }
+                _ => return Ok(None),
             }
             dir.push(name);
             let key = &parts[..=i];

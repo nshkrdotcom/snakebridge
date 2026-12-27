@@ -69,7 +69,7 @@ Use the combined plan’s `id` for `REVIEWED_ID`. The destination must be new. I
 | orjson | `loads` and `dumps` exchange bytes and nested JSON values. The installed stub supplies type alternatives. The manifest narrows `Any` to JSON with string keys, finite numbers and signed 64-bit integers. |
 | gzip | The compression policy projects an observed compressor and opens an in-memory reader for `decompress`. A read beyond 256 KiB completes with a foreign error. Raw one-shot decompression has no approved projection. |
 | Pillow | `dimensions` projects lazy image opening to [width, height]. The runner also checks mode metadata and integer byte order. |
-| serde_json | `from_slice` and `from_str` parse into a concrete Value and return JSON text. |
+| serde_json | `from_slice` and `from_str` return normalized JSON text. The `_value` variants return structured Elixir data. `to_string`, `to_vec` and their pretty variants serialize structured data. |
 | flate2 | `gz_encoder_new`, `gz_decoder_new` and `multi_gz_decoder_new` read the constructed reader into at most 256 KiB. Overflow is a foreign error. The same policy discovers the Deflate and zlib constructors in `flate2::read`. Each format is checked against Erlang’s zlib module. |
 | image | `image_reader_into_dimensions` reads dimensions from BMP bytes. `guess_format` returns MIME text. |
 

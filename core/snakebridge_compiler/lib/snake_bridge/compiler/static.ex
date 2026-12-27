@@ -234,7 +234,8 @@ defmodule SnakeBridge.Compiler.Static do
            end),
          {source, exports} when is_binary(source) <-
            selected(module, "rust", rows, evidence, functions) do
-      {source, exports, dispatch(exports, functions)}
+      {source, exports,
+       dispatch(exports, fn e -> Map.fetch!(functions, e["library"] <> "::" <> e["symbol"]) end)}
     else
       false -> {:error, :unknown_resource_policy}
       error -> error
@@ -289,7 +290,7 @@ defmodule SnakeBridge.Compiler.Static do
       if language == "rust" do
         functions =
           Map.new(rows, fn %{ir: ir} ->
-            {ir.origin.family <> "::" <> ir.item,
+            {OperationIR.identity(ir).binding_id,
              %{
                "args" => ir.lowering.args,
                "result" => ir.lowering.result,
@@ -298,7 +299,12 @@ defmodule SnakeBridge.Compiler.Static do
              }}
           end)
 
-        [%{path: module <> "/main.rs", source: dispatch(exports, functions)}]
+        [
+          %{
+            path: module <> "/main.rs",
+            source: dispatch(exports, fn e -> Map.fetch!(functions, e["binding_id"]) end)
+          }
+        ]
       else
         []
       end
@@ -331,7 +337,26 @@ defmodule SnakeBridge.Compiler.Static do
     """
   end
 
-  defp call(path, %{"adapter" => :deserialize_json}, input) do
+  defp call(path, %{"adapter" => :serialize_json}, _) do
+    [crate | _] = String.split(path, "::")
+
+    """
+    {
+       let value = #{crate}::Value::read(v,b)?;
+       let encoded = #{path}(&value)#{@foreign};
+       if encoded.len()>1_048_576 {return Err(snakepit_guest::HandlerError::Foreign("JSON result limit".into()));}
+       encoded.write()
+    }
+    """
+  end
+
+  defp call(path, %{"adapter" => adapter}, input)
+       when adapter in [:deserialize_json, :parse_json] do
+    write =
+      if adapter == :parse_json,
+        do: "parsed.write()",
+        else: "snakebridge_guest::linked::normalized_json(parsed)"
+
     [crate | _] = String.split(path, "::")
 
     {read, arg} =
@@ -344,7 +369,7 @@ defmodule SnakeBridge.Compiler.Static do
       let mut data = #{read};
       snakebridge_guest::linked::signed_json(&mut data)?;
       let parsed = #{path}::<#{crate}::Value>(#{arg})#{@foreign};
-      snakebridge_guest::linked::normalized_json(parsed)
+      #{write}
     }
     """
   end
@@ -371,14 +396,14 @@ defmodule SnakeBridge.Compiler.Static do
     "#{path}(<#{input}>::read(v,b)?)#{suffix}.write()"
   end
 
-  defp dispatch(exports, functions) do
+  defp dispatch(exports, lookup) do
     arms =
       for e <- JSON.decode!(exports) do
         path = e["library"] <> "::" <> e["symbol"]
 
         """
         Export{retain: #{e["output"] == "handle"},borrow: #{e["input"] == "handle"},name: "#{e["name"]}",operation:"#{e["ref"]["operation_id"]}",interface:"#{e["ref"]["interface_id"]}",
-          call: |v,b| #{call(path, functions[path], e["input"])}},
+          call: |v,b| #{call(path, lookup.(e), e["input"])}},
         """
       end
 

@@ -21,6 +21,6 @@
     "profile": "linked",
     "manifest": "rust/Cargo.toml",
     "modules": ["example_api", "serde_json", "flate2::read", "image"],
-    "conversions": {"serde_json": "deserialize_json", "flate2::read": "reader", "image": "image"}
+    "conversions": {"serde_json": "json", "flate2::read": "reader", "image": "image"}
   }
 ]

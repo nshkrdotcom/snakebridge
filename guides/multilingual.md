@@ -1,6 +1,6 @@
 # Multilingual generation
 
-For the working unary subset see [Direct](direct.md) and integration/contracts/generate.exs. The observer reads trusted Python declarations and Rust source. The compiler returns the API, export table and Rust dispatch source. The host builds that source in integration/contracts/guest. The broader recipe and batch APIs below have separate acceptance cases.
+For a new linked library start with [onboarding](onboarding.md). For the lower-level contract consumer see [Direct](direct.md) and integration/contracts/generate.exs. The observer reads trusted Python declarations and Rust source. The compiler returns the API, export table and Rust dispatch source. The host builds that source in integration/contracts/guest. The broader recipe and batch APIs below have separate acceptance cases.
 
 ## Review before emission
 

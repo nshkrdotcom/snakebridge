@@ -69,6 +69,8 @@ defmodule Render do
   end
 
   defp media("python", api, ctx) do
+    copied_limits(&api.dumps_outcome(ctx, &1), &api.loads(ctx, &1))
+
     for n <- [9_998, 9_999] do
       items = List.duplicate(nil, n)
       {:ok, encoded} = api.dumps(ctx, items)
@@ -89,8 +91,8 @@ defmodule Render do
     %{status: :completed, error: %{code: "foreign_error"}} =
       api.render_outcome(ctx, String.duplicate("& ", 180_000))
 
-    %{status: :completed, error: %{code: "foreign_error"}} =
-      api.loads_outcome(ctx, %Bytes{data: JSON.encode!(String.duplicate("x", 1_048_574))})
+    large = String.duplicate("x", 1_048_574)
+    {:ok, ^large} = api.loads(ctx, %Bytes{data: JSON.encode!(large)})
 
     noise = for n <- 1..32_768, into: "", do: :crypto.hash(:sha256, <<n::32>>)
 
@@ -150,6 +152,7 @@ defmodule Render do
   end
 
   defp media("rust", api, ctx) do
+    copied_limits(&api.to_vec_outcome(ctx, &1), &api.from_slice_value(ctx, &1))
     signed_json(fn text -> api.from_slice_outcome(ctx, %Bytes{data: text}) end, &JSON.decode!/1)
     signed_json(&api.from_str_outcome(ctx, &1), &JSON.decode!/1)
     signed_json(&api.from_str_value_outcome(ctx, &1), &Function.identity/1)
@@ -189,6 +192,16 @@ defmodule Render do
     {:ok, "image/bmp"} = api.guess_format(ctx, %Bytes{data: "BM"})
     {:error, %SnakeBridge.Error{kind: :foreign_error}} = api.guess_format(ctx, %Bytes{data: "?"})
     IO.puts("  serde_json parsing · flate2 bounded readers · image inspect and crop")
+  end
+
+  defp copied_limits(encode, decode) do
+    nested = Enum.reduce(1..32, nil, fn _, child -> %{"x" => child} end)
+    %{status: :completed, value: %Bytes{} = encoded} = encode.(nested)
+    {:ok, ^nested} = decode.(encoded)
+    %{status: :rejected} = encode.(%{"x" => nested})
+    # Input fits even after escaping. JSON output exceeds the semantic byte limit.
+    %{status: :completed, error: %{code: "foreign_error"}} =
+      encode.(:binary.copy(<<0>>, 1_048_576))
   end
 
   defp signed_json(parse, decode) do

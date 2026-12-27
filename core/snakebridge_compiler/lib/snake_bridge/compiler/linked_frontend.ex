@@ -164,10 +164,26 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                        get_in(policy, [:alternatives, lib]) || [],
                        hint
                      ) do
-                  {:error, reason} -> reason
-                  stub -> python_shape(sig, hint, stub, get_in(policy, [:conversions, lib]))
+                  {:error, reason} ->
+                    reason
+
+                  stub ->
+                    python_shape(
+                      sig,
+                      hint,
+                      stub,
+                      get_in(policy, [:conversions, lib]),
+                      route in Map.get(policy, :reviewed, [])
+                    )
                 end
             end
+
+          %{"identity" => [^lib, _], "kind" => "construct", "signatures" => "unknown"} ->
+            if route in Map.get(policy, :constructors, []) and
+                 get_in(policy, [:types, route]) == {["bytes"], "handle"} and is_nil(stubs[route]) and
+                 not MapSet.member?(stub_failures, route),
+               do: {["bytes"], "handle", :direct},
+               else: "requires_sync_module_function"
 
           _ ->
             "requires_sync_module_function"
@@ -231,7 +247,14 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             "unsupported_identifier"
 
           true ->
-            rust_shape(item, Map.get(policy, ns, :owned))
+            shape = rust_shape(item, Map.get(policy, ns, :owned))
+
+            case {if(is_map(policy[ns]), do: policy[ns][route]), shape} do
+              {nil, _} -> shape
+              {:retain, {inputs, "bytes", :direct}} -> {inputs, "handle", :direct}
+              {:borrow, {["bytes"], out, :direct}} -> {["handle"], out, :direct}
+              _ -> "unsupported_resource_policy"
+            end
         end
 
       base = row(:rust, lib, symbol, route, name, digest, item, shape, %{}, [])
@@ -330,7 +353,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   @copied ~w(string bytes boolean float i64 json)
-  defp python_shape(%{"parameters" => params, "returns" => out}, hint, stub, conversion) do
+  defp python_shape(%{"parameters" => params, "returns" => out}, hint, stub, conversion, reviewed) do
     fixed = required(params)
     n = length(fixed)
     unknown = List.duplicate(nil, n)
@@ -360,6 +383,10 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
       conversion == "deserialize_json" and {inputs, output} == {["bytes"], "json"} ->
         {"json_bytes", "json", :deserialize_json}
+
+      reviewed and Enum.all?([output | inputs], &(&1 in ["list", "handle" | @copied])) and
+          ("handle" not in inputs or (inputs == ["handle"] and output != "handle")) ->
+        {inputs, output, :direct}
 
       Enum.any?(Enum.zip([inputs, fixed, x]), fn {type, p, t} ->
         type == "bytes" and (output == "bytes" or (p["type"] == "unknown" and t == nil))
@@ -522,7 +549,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         parameters = fixed ++ opts
 
         keywords =
-          if lang == :python do
+          if lang == :python and is_list(item["signatures"]) do
             native = hd(item["signatures"])["parameters"]
             keys = for %{"kind" => "keyword_only", "name" => key} <- native, do: key
             for p <- parameters, not p.required or p.name in keys, do: p.name
@@ -543,21 +570,16 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
         Map.merge(base, %{
           reason: nil,
-          projection: %{
-            doc: base.doc,
-            evidence: evidence,
-            ir: ir,
-            source: digest,
-            name: name,
-            arity: 1 + length(fixed),
-            fixed: OperationIR.fixed(ir)
-          }
+          projection: OperationIR.linked_projection(ir, name, digest, evidence, base.doc)
         })
 
       reason ->
         Map.merge(base, %{reason: reason, projection: nil})
     end
   end
+
+  defp fixed_parameters(:python, %{"signatures" => "unknown"}, input),
+    do: fixed_parameters(:rust, nil, input)
 
   defp fixed_parameters(:python, item, input) do
     params = required(hd(item["signatures"])["parameters"])

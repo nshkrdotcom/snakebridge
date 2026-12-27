@@ -269,11 +269,10 @@ defmodule Measure do
     name = if lang == "python", do: "sqrt", else: "square"
     expected_scalar = if lang == "python", do: 3.0, else: 81
 
-    ref =
+    %{"ref" => ref, "parameters" => [%{"name" => slot}]} =
       File.read!("generated/#{lang}.json")
       |> JSON.decode!()
       |> Enum.find(&(&1["name"] == name))
-      |> Map.fetch!("ref")
 
     worker = fn ->
       id = fn n -> Base.encode16(:crypto.strong_rand_bytes(n), case: :lower) end
@@ -283,7 +282,7 @@ defmodule Measure do
         attempt_id: id.(16),
         budget_ms: ctx.budget_ms,
         trace: %Snakepit.Core.Trace{trace_id: id.(16), span_id: id.(8)},
-        operation: %Snakepit.Core.Invocation{ref: ref, input: %{"value" => 9}}
+        operation: %Snakepit.Core.Invocation{ref: ref, input: %{slot => 9}}
       }
 
       result = ctx.executor.invoke(ctx.target, req, ctx.executor_options)
@@ -294,7 +293,7 @@ defmodule Measure do
       {"worker", 8, 200, worker},
       {"runtime", 8, 200,
        fn ->
-         %{value: ^expected_scalar} = SnakeBridge.Runtime.call(ctx, ref, %{"value" => 9}, :copy)
+         %{value: ^expected_scalar} = SnakeBridge.Runtime.call(ctx, ref, %{slot => 9}, :copy)
        end},
       {"scalar", 8, 200, fn -> scalar(lang, ctx) end},
       {"collection", 1024, 50, fn -> %{value: ^sorted} = list.(ctx, items) end},

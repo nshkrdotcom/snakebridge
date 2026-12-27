@@ -51,13 +51,14 @@ defmodule SnakeBridge.Compiler.Raster do
             row
             | route: route,
               selection: %{name: name},
-              projection: %{
-                p
-                | ir: contract,
-                  name: name,
-                  fixed: SnakeBridge.Compiler.OperationIR.fixed(contract),
-                  arity: 1 + length(semantic.parameters)
-              },
+              projection:
+                SnakeBridge.Compiler.OperationIR.linked_projection(
+                  contract,
+                  name,
+                  p.source,
+                  p.evidence,
+                  p.doc
+                ),
               provenance: [row.provenance | steps]
           }
         end

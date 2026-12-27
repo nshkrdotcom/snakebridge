@@ -337,7 +337,7 @@ defmodule SnakeBridge.Compiler do
   end
 
   def arities(%{ir: ir, arity: n}) do
-    if Enum.all?(Map.get(ir.semantic, :parameters, []), &(not match?(%{required: false}, &1))),
+    if not OperationIR.options?(ir),
       do: [n],
       else: [n, n + 1]
   end
@@ -433,11 +433,6 @@ defmodule SnakeBridge.Compiler do
   def reference(ids),
     do: %{"operation_id" => ids.operation_id, "interface_id" => ids.interface_id}
 
-  defp call_site(ir) do
-    mode = if is_nil(ir.equivalence), do: "python_call", else: "shared"
-    {mode, inspect(reference(OperationIR.identity(ir)))}
-  end
-
   def python_descriptor(%OperationIR{language: :python, abi: "snakebridge.python/2"} = ir) do
     Map.merge(OperationIR.identity(ir), %{
       abi: 2,
@@ -466,7 +461,7 @@ defmodule SnakeBridge.Compiler do
     params = Enum.join(["ctx" | names], ", ")
     args = Enum.join(names, ", ")
     types = Enum.map_join(names, "", fn _ -> ", Snakepit.Core.Value.t()" end)
-    {mode, ref} = call_site(binding.ir)
+    ref = inspect(reference(OperationIR.identity(binding.ir)))
     [sig] = binding.symbol.signatures
     signature = Enum.map_join(sig.parameters, ", ", & &1.name)
 
@@ -480,15 +475,15 @@ defmodule SnakeBridge.Compiler do
       types,
       "Snakepit.Core.Value.t()",
       doc,
-      if(mode == "shared",
+      if(binding.ir.equivalence,
         do: ~s|SnakeBridge.Runtime.call(ctx, #{ref}, %{"arg0" => #{args}}, :copy)|,
-        else: "SnakeBridge.Runtime.python_call(ctx, #{ref}, [#{args}], %{})"
+        else: "SnakeBridge.Runtime.call(ctx, #{ref}, {:python, [#{args}], %{}}, :copy)"
       )
     )
   end
 
   defp definition(binding) do
-    {mode, ref} = call_site(binding.ir)
+    ref = inspect(reference(OperationIR.identity(binding.ir)))
     origin = Enum.join(binding.symbol.identity, ".")
 
     doc =
@@ -501,9 +496,9 @@ defmodule SnakeBridge.Compiler do
       ", list(), map() | list()",
       "Snakepit.Core.Value.t()",
       doc,
-      if(mode == "shared",
-        do: ~s|SnakeBridge.Runtime.shared_call(context, #{ref}, args, kwargs)|,
-        else: "SnakeBridge.Runtime.python_call(context, #{ref}, args, kwargs)"
+      if(binding.ir.equivalence,
+        do: ~s|SnakeBridge.Runtime.call(context, #{ref}, {:shared, args, kwargs}, :copy)|,
+        else: "SnakeBridge.Runtime.call(context, #{ref}, {:python, args, kwargs}, :copy)"
       )
     )
   end

@@ -138,7 +138,7 @@ defmodule SnakeBridge.Observer.Linked do
   defp acquire(_, _, _),
     do: raise(ArgumentError, "invalid linked library or missing runtime observation approval")
 
-  defp python_inventory(exe, modules, receivers) do
+  def python_inventory(exe, modules, receivers, symbols \\ %{}) do
     {:ok, root} = SnakeBridge.Observer.python_path()
 
     for module <- Enum.sort(modules) do
@@ -152,7 +152,9 @@ defmodule SnakeBridge.Observer.Linked do
             module,
             "--surface",
             "linked"
-          ] ++ Enum.flat_map(receivers[module] || [], &["--receiver", &1])
+          ] ++
+            Enum.flat_map(symbols[module] || [], &["--symbol", &1]) ++
+            Enum.flat_map(receivers[module] || [], &["--receiver", &1])
         )
 
       case command(exe, args, module) do
@@ -331,47 +333,6 @@ defmodule SnakeBridge.Observer.Linked do
       _ ->
         raise ArgumentError, "Cargo could not build #{name} for #{host}"
     end
-  end
-
-  def rust(observer, path, library, symbols) do
-    {data, 0} = System.cmd(observer, ["--source", path, library | symbols])
-    %{"functions" => functions, "failures" => failures} = JSON.decode!(data)
-
-    unless failures == %{} and
-             Enum.sort(Map.keys(functions)) ==
-               Enum.sort(Enum.map(symbols, &(library <> "::" <> &1))),
-           do: raise(ArgumentError, "Rust observation does not match selected symbols")
-
-    {:ok, source} = SnakeBridge.Build.bounded_read(path, 4_194_304)
-    digest = Base.encode16(:crypto.hash(:sha256, source), case: :lower)
-    Map.new(functions, fn {k, v} -> {k, Map.put(v, "source_sha256", digest)} end)
-  end
-
-  def python(exe, rows, opts \\ []) do
-    accepted =
-      if Keyword.keyword?(opts), do: Keyword.get(opts, :accept_unavailable, []), else: nil
-
-    unless Keyword.keyword?(opts) and Keyword.keys(opts) in [[], [:accept_unavailable]] and
-             is_list(accepted) and Enum.all?(accepted, &is_binary/1) and
-             Enum.uniq(accepted) == accepted,
-           do: raise(ArgumentError, "invalid explicit signature review")
-
-    {:ok, root} = SnakeBridge.Observer.python_path()
-
-    controls =
-      ["--linked-selection", JSON.encode!(rows)] ++
-        Enum.flat_map(accepted, &["--accept-unavailable", &1])
-
-    args =
-      SnakeBridge.Env.bundled_args(
-        [{root, "snakebridge_observe"}],
-        [],
-        "snakebridge_observe",
-        controls
-      )
-
-    {data, 0} = System.cmd(exe, args)
-    JSON.decode!(data)
   end
 
   @doc "Seal portable reviewed evidence, bind the prepared installation, then publish its pin."

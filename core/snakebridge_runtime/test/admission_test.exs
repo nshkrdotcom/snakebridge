@@ -148,7 +148,7 @@ defmodule SnakeBridge.AdmissionTest do
              Runtime.invoke(ref_ctx, descriptor, [], %{})
 
     assert %{status: :rejected, error: %{code: :invalid_result_policy}} =
-             Runtime.python_call(ref_ctx, OperationRef.new("op", "if"), [], [])
+             Runtime.call(ref_ctx, OperationRef.new("op", "if"), {:python, [], []}, :copy)
 
     refute_received {:invoked, _}
   end

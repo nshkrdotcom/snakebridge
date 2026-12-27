@@ -73,28 +73,19 @@ checks generated runtime calls.
 
 See the [generated consumer](../../guides/contract_development.md) for the linked compiler and live qualification commands.
 
-## Explicit unary contracts
+## Explicit selections
 
-`SnakeBridge.Observer.Linked.python/3` runs selected imports through the bounded
-observer. It records each callable route, declared input/output, source digest
-and `observed` or `unavailable` signature status. A proven arity mismatch always
-fails. An unavailable signature requires explicit
-`accept_unavailable: [export_name]` supplied by the reviewing build. This is a
-review assertion, not fabricated introspection. The compiler checks the evidence
-against the exact selected row; no symbol receives an implicit exemption.
-
-The explicit Rust fixture projection supports its declared owned unary types and
-the fallible outputs `Result<i64,String>` and `Result<Vec<u8>,String>`. It preserves the actual `Err` text as a completed foreign
-error. Other Result shapes, pointers, nested types and borrowed ABIs remain
-unsupported. Resource policies are copy, retain or borrow; one export cannot
-combine handle input and handle output. Qualified Rust paths own source
-evidence, and public leaf export collisions fail.
+The contract consumer uses the ordinary Python inventory and Cargo dependency
+graph. Explicit selections enter the same Surface review and emitter. A scoped
+constructor with no inspectable signature needs a separate trusted declaration.
+A missing symbol, contradictory signature or unsupported ownership policy blocks
+the selected plan. Runtime callers cannot change these declarations.
 
 ## Linked discovery
 
 Use the [linked manifest](../../examples/libraries.json) with [the CLI or build API](../../examples/README.md#discover-and-review-bindings). Observer.Linked acquires inputs. LinkedFrontend classifies every candidate and builds OperationIR. Surface reviews the selection, checks a supplied plan ID and checks the emitter’s exported functions, interfaces and binding IDs. Static emits linked wrappers and guest tables. No dependency discovery runs during a call.
 
-Python observes public module members in the selected interpreter. Linked calls require a synchronous module function with one required positional input. Primitive live types, strings and matching stub alternatives reconcile separately for each position. Public pins use an ordered `arities` list. Reviewed optional keywords generate a second arity with a binary-key map or list of pairs. Unknown defaults may be omitted. Contradictions block projection. The compression and image policies select observed call shapes. A byte hint alone cannot authorize opaque byte expansion.
+Python observes public module members in the selected interpreter. Linked calls require a synchronous module function with a verified argument mapping. Primitive live types, strings and matching stub alternatives reconcile separately for each position. Public pins use an ordered `arities` list. Reviewed optional keywords generate a second arity with a binary-key map or list of pairs. Unknown defaults may be omitted. Contradictions block projection. The compression and image policies select observed call shapes. A byte hint alone cannot authorize opaque byte expansion.
 
 Use an absolute interpreter via `executable` and optionally pin the exact `python_version`. The review records actual interpreter evidence. PATH selection alone establishes no expected environment. Startup checks the approved root, recorded defining modules and loaded native package extensions once per module. Built-in and frozen modules use the interpreter executable. Imports already run before these checks. Provision trusted wheels, transitive libraries and interpreter separately.
 

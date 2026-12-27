@@ -32,7 +32,22 @@ defmodule SnakeBridge.Compiler.OperationIR do
     }
   end
 
-  def fixed(ir), do: for(%{required: true, name: name} <- ir.semantic.parameters, do: name)
+  def linked_projection(ir, name, source, evidence, doc) do
+    fixed = for %{required: true, name: key} <- ir.semantic.parameters, do: key
+
+    %{
+      ir: ir,
+      name: name,
+      source: source,
+      evidence: evidence,
+      doc: doc,
+      fixed: fixed,
+      arity: 1 + length(fixed)
+    }
+  end
+
+  def options?(ir),
+    do: Enum.any?(Map.get(ir.semantic, :parameters, []), &match?(%{required: false}, &1))
 
   @doc "A reviewed declaration enters the same selection, identity and emission path as discovery."
   def declared(language, signature, evidence), do: Schema.declare(language, signature, evidence)

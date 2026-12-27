@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Compiler.Static do
   @moduledoc "Deterministic compiler for reviewed linked exports."
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Observation, OperationIR}
+  alias SnakeBridge.Compiler.OperationIR
 
   @types %{
     "boolean" => "boolean()",
@@ -13,123 +13,6 @@ defmodule SnakeBridge.Compiler.Static do
     "list" => "[integer()]",
     "handle" => "Snakepit.Core.Handle.t()"
   }
-
-  def python(module, rows, evidence), do: selected(module, "python", rows, evidence, %{})
-
-  defp selected(module, language, rows, evidence, native) do
-    with true <-
-           Compiler.module?(module) and
-             hd(String.split(module, ".")) not in ["Elixir", "Snakepit", "SnakeBridge"],
-         true <- is_map(evidence) and Observation.bounded_list?(rows, 4096) and rows != [],
-         {:ok, plan} <-
-           Observation.collect(Enum.sort(rows), &project(&1, language, evidence, native)),
-         :ok <- Compiler.validate_selection(plan) do
-      {artifact, exports} = emit(module, language, plan)
-      {artifact.source, exports}
-    else
-      false -> {:error, :invalid_static_selection}
-      error -> error
-    end
-  end
-
-  defp project([name, library, symbol, input, output], language, evidence, native) do
-    {observed, digest} = source(language, name, library, symbol, evidence)
-
-    with :ok <- validate_export(name, library, symbol, input, output) do
-      cond do
-        language == "python" and not python_evidence?(observed, library, symbol, input, output) ->
-          {:error, {:invalid_static_evidence, name}}
-
-        language == "python" and observed["signature"] == "unavailable" and
-            not observed["accepted"] ->
-          {:error, {:unreviewed_signature, name}}
-
-        not (is_binary(digest) and Regex.match?(~r/\A[0-9a-f]{64}\z/, digest)) ->
-          {:error, {:invalid_source_digest, name}}
-
-        true ->
-          project_ir(language, name, library, symbol, input, output, native, digest)
-      end
-    end
-  end
-
-  defp project(_, _, _, _), do: {:error, :invalid_export}
-
-  defp project_ir(language, name, library, symbol, input, output, native, digest) do
-    raw = native[library <> "::" <> symbol]
-
-    errors =
-      cond do
-        language == "python" -> :python_exception
-        fallible?(raw["result"]) -> :foreign_error
-        true -> :infallible
-      end
-
-    lang = if language == "rust", do: :rust, else: :python
-
-    ir =
-      OperationIR.linked(
-        lang,
-        library,
-        symbol,
-        :direct,
-        [OperationIR.required("value", input)],
-        output,
-        errors,
-        %{args: raw["args"], result: raw["result"], keywords: []}
-      )
-
-    {:ok, %{name: name, arity: 1 + length(OperationIR.fixed(ir)), ir: ir, source: digest}}
-  end
-
-  defp source(language, name, library, symbol, evidence) do
-    key =
-      if language == "rust" and is_binary(library) and is_binary(symbol),
-        do: library <> "::" <> symbol,
-        else: name
-
-    observed = evidence[key]
-
-    digest =
-      if(language == "rust",
-        do: observed,
-        else: if(is_map(observed), do: observed["source_sha256"])
-      )
-
-    {observed, digest}
-  end
-
-  defp validate_export(name, library, symbol, input, output) do
-    plain = ~r/\A[a-z][a-z0-9_]*\z/
-
-    cond do
-      not Compiler.name?(name) ->
-        {:error, :invalid_export_name}
-
-      not (is_binary(library) and byte_size(library) <= 256 and Regex.match?(plain, library) and
-             is_binary(symbol) and byte_size(symbol) <= 256 and Regex.match?(plain, symbol)) ->
-        {:error, {:invalid_symbol, name}}
-
-      not (Map.has_key?(@types, input) and Map.has_key?(@types, output)) ->
-        {:error, {:unsupported_type, name}}
-
-      input == "handle" and output == "handle" ->
-        {:error, {:unsupported_resource_policy, name}}
-
-      true ->
-        :ok
-    end
-  end
-
-  defp python_evidence?(evidence, library, symbol, input, output) when is_map(evidence) do
-    Enum.sort(Map.keys(evidence)) == ~w(accepted callable declared signature source_sha256) and
-      evidence["callable"] == %{"module" => library, "path" => String.split(symbol, ".")} and
-      evidence["declared"] == %{"input" => input, "output" => output} and
-      evidence["signature"] in ["observed", "unavailable"] and is_boolean(evidence["accepted"]) and
-      (evidence["signature"] != "observed" or evidence["accepted"])
-  end
-
-  defp python_evidence?(_, _, _, _, _), do: false
 
   defp emit(module, language, plan) do
     entries =
@@ -236,55 +119,6 @@ defmodule SnakeBridge.Compiler.Static do
 
   defp fallible?("Result<" <> _), do: true
   defp fallible?(_), do: false
-
-  def rust(module, functions, policies)
-      when is_map(functions) and is_map(policies) and map_size(functions) in 1..4096 do
-    with true <- Enum.all?(Map.keys(policies), &Map.has_key?(functions, &1)),
-         {:ok, rows} <- Observation.collect(Enum.sort(functions), &rust_row(&1, policies)),
-         evidence =
-           Map.new(functions, fn {path, f} ->
-             {path, f["source_sha256"]}
-           end),
-         {source, exports} when is_binary(source) <-
-           selected(module, "rust", rows, evidence, functions) do
-      {source, exports,
-       dispatch(exports, fn e -> Map.fetch!(functions, e["library"] <> "::" <> e["symbol"]) end)}
-    else
-      false -> {:error, :unknown_resource_policy}
-      error -> error
-    end
-  end
-
-  def rust(_, _, _), do: {:error, :invalid_rust_input}
-
-  defp rust_row(
-         {path, %{"args" => [arg], "result" => result, "hidden" => false, "deprecated" => false}},
-         policies
-       )
-       when is_binary(path) do
-    policy = Map.get(policies, path, :copy)
-
-    with [lib, symbol] <- String.split(path, "::"),
-         true <-
-           not fallible?(arg) and Map.has_key?(@rust, arg) and
-             Map.has_key?(@rust, result),
-         true <-
-           policy == :copy or (policy == :retain and result == "Vec<u8>") or
-             (policy == :borrow and arg == "Vec<u8>") do
-      {:ok,
-       [
-         symbol,
-         lib,
-         symbol,
-         if(policy == :borrow, do: "handle", else: @rust[arg]),
-         if(policy == :retain, do: "handle", else: @rust[result])
-       ]}
-    else
-      _ -> {:error, {:invalid_rust_binding, path}}
-    end
-  end
-
-  defp rust_row(_, _), do: {:error, :unsupported_signature}
 
   @doc false
   def owned_types(args, out) do

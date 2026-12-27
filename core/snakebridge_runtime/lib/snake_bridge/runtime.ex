@@ -30,9 +30,10 @@ defmodule SnakeBridge.Runtime do
   def call(context, ref, slots, result, options \\ %{}, allowed \\ [])
 
   def call(%Context{} = ctx, ref, slots, result, options, allowed) do
-    invocation = %Invocation{ref: ref, input: slots}
+    invocation = %Invocation{ref: ref, input: if(is_map(slots), do: slots, else: %{})}
 
     with :ok <- result_allowed(ctx, result),
+         :ok <- input_allowed(ctx, slots),
          {:ok, input} <- bind(slots, options, allowed) do
       submit(ctx, {:ok, %{invocation | input: input}})
     else
@@ -49,7 +50,21 @@ defmodule SnakeBridge.Runtime do
   defp result_allowed(_, result) when result in [:copy, :handle], do: :ok
   defp result_allowed(_, _), do: {:error, Error.new(:invalid_result_policy)}
 
-  defp bind(slots, opts, _) when opts == [] or opts == %{}, do: {:ok, slots}
+  defp input_allowed(%Context{result_policy: :ref}, {:python, _, _}),
+    do: {:error, Error.new(:invalid_result_policy)}
+
+  defp input_allowed(_, _), do: :ok
+
+  defp bind({:shared, [text], kwargs}, %{}, []) when kwargs in [[], %{}],
+    do: {:ok, %{"arg0" => text}}
+
+  defp bind({:python, args, kwargs}, %{}, []) when is_list(args) do
+    with {:ok, pairs} <- Python.keyword_pairs(kwargs),
+         do: {:ok, %{"args" => args, "kwargs" => pairs}}
+  end
+
+  defp bind({_, _, _}, _, _), do: {:error, Error.new(:invalid_semantic_input)}
+  defp bind(slots, opts, _) when is_map(slots) and opts in [[], %{}], do: {:ok, slots}
 
   defp bind(slots, opts, allowed)
        when is_map(opts) and not is_struct(opts) and map_size(opts) <= 64,
@@ -64,29 +79,6 @@ defmodule SnakeBridge.Runtime do
   end
 
   defp bind(_, _, _), do: {:error, Error.new(:invalid_arguments)}
-
-  @doc false
-  def shared_call(ctx, ref, [text], kwargs) when kwargs in [[], %{}],
-    do: call(ctx, ref, %{"arg0" => text}, :copy)
-
-  def shared_call(ctx, ref, _, _),
-    do:
-      reject(request(ctx, %Invocation{ref: ref, input: %{}}), Error.new(:invalid_semantic_input))
-
-  @doc false
-  def python_call(%Context{result_policy: :ref} = ctx, ref, _, _),
-    do: reject(request(ctx, %Invocation{ref: ref, input: %{}}), Error.new(:invalid_result_policy))
-
-  def python_call(ctx, ref, args, kwargs) when is_list(args) do
-    case Python.keyword_pairs(kwargs) do
-      {:ok, pairs} -> call(ctx, ref, %{"args" => args, "kwargs" => pairs}, :copy)
-      {:error, error} -> reject(request(ctx, %Invocation{ref: ref, input: %{}}), error)
-    end
-  end
-
-  def python_call(ctx, ref, _, _),
-    do:
-      reject(request(ctx, %Invocation{ref: ref, input: %{}}), Error.new(:invalid_semantic_input))
 
   # Only an explicitly direct profile can execute this operation. Generated
   # identifiers on a caller-provided descriptor are rejected before selection.

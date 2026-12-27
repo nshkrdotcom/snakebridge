@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[[bin]]
+name = "reviewed-guest"
+path = "src/main.rs"
+
 [dependencies]
 snakepit-guest = {path = "../../../../snakepit/native/crates/guest"}
 snakebridge-guest = {path = "../../../native/crates/guest"}

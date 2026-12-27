@@ -93,14 +93,7 @@ def observe(module, symbols, timeout_ms, max_output_bytes, *, manifest_sha256=No
         arguments.extend(["--receiver", name])
     for symbol in symbols:
         arguments.extend(["--symbol", symbol])
-    return run_worker("snakebridge_observe.worker", arguments, timeout_ms, max_output_bytes)
-
-
-def observe_linked(rows, accepted, timeout_ms, max_output_bytes):
-    return run_worker("linked", [json.dumps(rows), json.dumps(accepted)], timeout_ms, max_output_bytes)
-
-
-def run_worker(entry, arguments, timeout_ms, max_output_bytes):
+    entry = "snakebridge_observe.worker"
     root = str(Path(__file__).resolve().parent.parent)
     # Explicit prepared roots are inherited by the isolated contained child.
     roots = list(dict.fromkeys([root] + [p for p in sys.path if p and os.path.isabs(p)]))
@@ -139,9 +132,7 @@ def run_worker(entry, arguments, timeout_ms, max_output_bytes):
 
 def main():
     parser = argparse.ArgumentParser(description="Observe selected Python symbols explicitly")
-    parser.add_argument("--module")
-    parser.add_argument("--linked-selection", help="explicit reviewed unary rows as JSON")
-    parser.add_argument("--accept-unavailable", action="append", default=[])
+    parser.add_argument("--module", required=True)
     parser.add_argument("--source")
     parser.add_argument("--receiver", action="append", default=[])
     parser.add_argument("--symbol", action="append", default=[])
@@ -154,19 +145,8 @@ def main():
     options = parser.parse_args()
     if not 1 <= options.timeout_ms <= 300_000 or not 1024 <= options.max_output_bytes <= 16_777_216 or len(options.symbol) + len(options.receiver) > 256:
         parser.error("invalid observation limits")
-    if bool(options.module) == bool(options.linked_selection):
-        parser.error("select one module or linked selection")
-    if options.linked_selection and (options.source or options.symbol or options.manifest_sha256):
-        parser.error("linked selection does not accept module controls")
-    if not options.linked_selection and options.accept_unavailable:
-        parser.error("signature review is a linked selection control")
     try:
-        if options.linked_selection:
-            if len(options.linked_selection.encode("utf-8")) > 1_048_576:
-                raise ValueError("selection_limit")
-            data = observe_linked(json.loads(options.linked_selection), options.accept_unavailable,
-                                  options.timeout_ms, options.max_output_bytes)
-        elif options.source:
+        if options.source:
             if options.symbol or options.manifest_sha256:
                 parser.error("source inventory requires selection at plan time")
             from .static_inventory import inventory

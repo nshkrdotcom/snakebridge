@@ -16,36 +16,48 @@ rows = [
   ~w(compress zlib compress bytes bytes)
 ]
 
-evidence =
-  SnakeBridge.Observer.Linked.python(Path.expand(ContractPaths.python()), rows,
-    accept_unavailable: ["retain"]
-  )
+alias SnakeBridge.Compiler.{LinkedFrontend, Surface}
+alias SnakeBridge.Observer.Linked
 
-{source, exports} = SnakeBridge.Compiler.Static.python("PyExample", rows, evidence)
+symbols = Enum.group_by(rows, &Enum.at(&1, 1), &Enum.at(&1, 2))
 
-SnakeBridge.Observer.Linked.publish("generated/lib/python.ex", source)
-SnakeBridge.Observer.Linked.publish("generated/python.json", exports)
+inventories =
+  Linked.python_inventory(Path.expand(ContractPaths.python()), Map.keys(symbols), %{}, symbols)
+
+declarations =
+  for [_, lib, name, input, output] <- rows, into: %{}, do: {[lib, name], {[input], output}}
+
+names = for [name, lib, symbol, _, _] <- rows, into: %{}, do: {[lib, symbol], name}
+
+python =
+  LinkedFrontend.library(:python, "PyExample", inventories, %{
+    types: declarations,
+    reviewed: Map.keys(declarations),
+    rename: names,
+    constructors: [["builtins", "bytearray"]]
+  })
+  |> Map.put(:preferred, Map.keys(names))
+
 observer = Path.expand(ContractPaths.observer())
 
-numbers =
-  SnakeBridge.Observer.Linked.rust(
-    observer,
-    "fixtures/numbers/src/lib.rs",
-    "numbers",
-    ~w(square order invert retain size barrier pressure nonfinite)
-  )
+modules = Linked.rust_inventory(observer, Path.expand("guest/Cargo.toml"), ~w(numbers hex_facade))
 
-hex =
-  SnakeBridge.Observer.Linked.rust(observer, "fixtures/hex_facade/lib.rs", "hex_facade", [
-    "encode"
+rust =
+  LinkedFrontend.library(:rust, "RustExample", modules, %{
+    "numbers" => %{"numbers::retain" => :retain, "numbers::size" => :borrow}
+  })
+  |> Map.put(:preferred, [
+    "hex_facade::encode"
+    | Enum.map(
+        ~w(square order invert retain size barrier pressure nonfinite),
+        &("numbers::" <> &1)
+      )
   ])
 
-{rust, table, main} =
-  SnakeBridge.Compiler.Static.rust("RustExample", Map.merge(numbers, hex), %{
-    "numbers::retain" => :retain,
-    "numbers::size" => :borrow
-  })
+{:ok, builds} = Surface.generate([python, rust])
 
-SnakeBridge.Observer.Linked.publish("generated/lib/rust.ex", rust)
-SnakeBridge.Observer.Linked.publish("generated/rust.json", table)
-SnakeBridge.Observer.Linked.publish("guest/src/main.rs", main)
+for %{report: %{language: lang}, elixir: [wrapper], guest: [exports | native]} <- builds do
+  Linked.publish("generated/lib/#{lang}.ex", wrapper.source)
+  Linked.publish("generated/#{lang}.json", exports.source)
+  for file <- native, do: Linked.publish("guest/src/main.rs", file.source)
+end

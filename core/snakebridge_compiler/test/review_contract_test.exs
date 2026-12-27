@@ -1,7 +1,6 @@
 defmodule SnakeBridge.ReviewContractTest do
   use ExUnit.Case, async: true
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.Static
 
   defp observation(module, path) do
     %{
@@ -15,16 +14,6 @@ defmodule SnakeBridge.ReviewContractTest do
 
   defp normalize(symbol),
     do: Compiler.normalize(%{"schema" => "snakebridge.observation/2", "symbols" => [symbol]})
-
-  defp evidence([_, library, symbol, input, output], status \\ "observed", accepted \\ true) do
-    %{
-      "source_sha256" => String.duplicate("a", 64),
-      "callable" => %{"module" => library, "path" => [symbol]},
-      "declared" => %{"input" => input, "output" => output},
-      "signature" => status,
-      "accepted" => accepted
-    }
-  end
 
   test "reviewed import module and attribute path are explicit and identity-bound" do
     symbol = observation("urllib.parse", ["quote"])
@@ -173,80 +162,49 @@ defmodule SnakeBridge.ReviewContractTest do
     refute a.binding_id == b.binding_id
   end
 
-  test "unavailable unary signature requires accepted matching declaration" do
-    row = ~w(retain builtins bytearray bytes handle)
+  test "observed ownership policy keeps source identity, fallibility and collisions visible" do
+    alias Compiler.{Surface, LinkedFrontend}
 
-    assert {:error, {:unreviewed_signature, "retain"}} =
-             Static.python("Reviewed.Buffer", [row], %{
-               "retain" => evidence(row, "unavailable", false)
-             })
+    source = fn lib, name, result ->
+      %{
+        "namespace" => lib,
+        "resolution" => %{},
+        "source_sha256" => String.duplicate("a", 64),
+        "items" => [
+          %{
+            "owner" => nil,
+            "name" => name,
+            "args" => ["Vec<u8>"],
+            "generic" => false,
+            "restricted" => false,
+            "result" => result
+          }
+        ]
+      }
+    end
 
-    assert {source, exports} =
-             Static.python("Reviewed.Buffer", [row], %{
-               "retain" => evidence(row, "unavailable", true)
-             })
+    lib = fn modules, policy ->
+      LinkedFrontend.library(:rust, "Reviewed.Buffer", modules, policy)
+    end
 
-    assert is_binary(source) and is_binary(exports)
-    mismatched = put_in(evidence(row)["callable"]["module"], "other")
+    a = source.("alpha", "copy", "Vec<u8>")
+    b = source.("beta", "size", "Result<i64,String>")
 
-    assert {:error, {:invalid_static_evidence, "retain"}} =
-             Static.python("Reviewed.Buffer", [row], %{"retain" => mismatched})
-  end
+    spec =
+      lib.([a, b], %{"alpha" => %{"alpha::copy" => :retain}, "beta" => %{"beta::size" => :borrow}})
 
-  test "static ownership combinations are closed and unsupported signatures typed" do
-    row = ~w(both library both handle handle)
+    assert {:ok, [%{guest: [table, driver]}]} = Surface.generate([spec])
 
-    assert {:error, {:unsupported_resource_policy, "both"}} =
-             Static.python("Reviewed.Buffer", [row], %{"both" => evidence(row)})
+    assert Enum.map(JSON.decode!(table.source), &{hd(&1["parameters"])["type"], &1["output"]}) ==
+             [{"bytes", "handle"}, {"handle", "i64"}]
 
-    function = %{
-      "args" => ["i64"],
-      "result" => "Result<Vec<i64>,String>",
-      "hidden" => false,
-      "deprecated" => false,
-      "source_sha256" => String.duplicate("a", 64)
-    }
+    assert driver.source =~ "map_err(snakepit_guest::HandlerError::Foreign)"
 
-    assert {:error, {:invalid_rust_binding, "lib::call"}} =
-             Static.rust("Reviewed.Rust", %{"lib::call" => function}, %{})
+    assert {:error, {:review_required, ["name_collision"]}} =
+             Surface.generate([lib.([a, source.("beta", "copy", "Vec<u8>")], %{})])
 
-    supported = %{function | "result" => "Result<i64,String>"}
-    assert {_, _, driver} = Static.rust("Reviewed.Rust", %{"lib::call" => supported}, %{})
-    assert driver =~ "map_err(snakepit_guest::HandlerError::Foreign)"
-    refute driver =~ "map_err(|_|"
-  end
-
-  test "the three reviewed ownership modes emit exact policy declarations" do
-    rows = [
-      ~w(copy library copy bytes bytes),
-      ~w(retain library retain bytes handle),
-      ~w(size library size handle i64)
-    ]
-
-    evidence = Map.new(rows, fn row -> {hd(row), evidence(row)} end)
-    assert {source, table} = Static.python("Reviewed.Buffer", rows, evidence)
-    assert source =~ ":handle"
-
-    assert Enum.map(JSON.decode!(table), &{hd(&1["parameters"])["type"], &1["output"]}) ==
-             [{"bytes", "bytes"}, {"bytes", "handle"}, {"handle", "i64"}]
-  end
-
-  test "source evidence uses qualified Rust identity and export collisions are rejected" do
-    f = %{"args" => ["i64"], "result" => "i64", "hidden" => false, "deprecated" => false}
-
-    functions = %{
-      "alpha::echo" => Map.put(f, "source_sha256", String.duplicate("a", 64)),
-      "beta::other" => Map.put(f, "source_sha256", String.duplicate("b", 64))
-    }
-
-    assert {_, table, _} = Static.rust("Reviewed.Rust", functions, %{})
-    rows = JSON.decode!(table)
-
-    assert Enum.find(rows, &(&1["library"] == "beta"))["source_sha256"] ==
-             String.duplicate("b", 64)
-
-    duplicate = Map.put(functions, "beta::echo", functions["beta::other"])
-    assert {:error, {:duplicate_export, _}} = Static.rust("Reviewed.Rust", duplicate, %{})
+    assert {:error, {:review_required, _}} =
+             Surface.generate([lib.([b], %{"beta" => %{"beta::size" => :retain}})])
   end
 
   test "text provenance rejects invalid UTF8 before semantic identity" do

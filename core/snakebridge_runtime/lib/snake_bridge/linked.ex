@@ -53,7 +53,7 @@ defmodule SnakeBridge.Linked do
              lang in ["python", "rust"] do
     Enum.all?(rules, &rule?/1) and
       Enum.uniq_by(rules, & &1["name"]) == rules and
-      (lang == "python" or keys == []) and
+      (keys == [] or (lang == "python" and Enum.all?(rules, &(&1["type"] in @types)))) and
       Enum.filter(Enum.map(rules, & &1["name"]), &(&1 in keys)) == keys and
       Enum.all?(rules, &(&1["required"] or &1["name"] in keys)) and
       types?(rules, output, lang)

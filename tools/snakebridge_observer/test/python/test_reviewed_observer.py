@@ -1,6 +1,4 @@
 """Review evidence and bounded acquisition through the production observer."""
-import importlib.util
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,73 +6,32 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2] / "priv/python"
-SPEC = importlib.util.spec_from_file_location("linked_observer", ROOT / "linked.py")
-linked = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(linked)
 
 
 class ReviewedObserverTests(unittest.TestCase):
-    def run_linked(self, source, rows, *options):
+    def run_linked(self, source, *options):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "reviewed_fixture.py").write_text(source)
             env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), directory]))
             return subprocess.run([sys.executable, "-m", "snakebridge_observe",
-                                   "--linked-selection", json.dumps(rows), *options],
+                                   "--module", "reviewed_fixture", "--surface", "linked",
+                                   "--symbol", "echo", *options],
                                   env=env, encoding="utf-8", capture_output=True, timeout=5)
 
-    def test_signature_evidence_and_exact_selected_route(self):
-        result = self.run_linked("def echo(value):\n return value\n",
-                                 [["echo", "reviewed_fixture", "echo", "i64", "i64"]])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        evidence = json.loads(result.stdout)["echo"]
-        self.assertEqual(evidence["signature"], "observed")
-        self.assertEqual(evidence["callable"], {"module": "reviewed_fixture", "path": ["echo"]})
-        self.assertEqual(evidence["declared"], {"input": "i64", "output": "i64"})
-        self.assertTrue(evidence["accepted"])
-        self.assertEqual(len(evidence["source_sha256"]), 64)
-
-    def test_unavailable_signature_needs_explicit_review_and_bad_arity_rejects(self):
-        rows = [["retain", "builtins", "bytearray", "bytes", "handle"]]
-        unavailable = self.run_linked("", rows)
-        self.assertEqual(unavailable.returncode, 0, unavailable.stderr)
-        self.assertEqual(json.loads(unavailable.stdout)["retain"]["signature"], "unavailable")
-        self.assertFalse(json.loads(unavailable.stdout)["retain"]["accepted"])
-        reviewed = self.run_linked("", rows, "--accept-unavailable", "retain")
-        self.assertTrue(json.loads(reviewed.stdout)["retain"]["accepted"])
-        with tempfile.TemporaryDirectory() as directory:
-            base, launcher = Path(directory, "base.exe"), Path(directory, "launcher.exe")
-            base.write_bytes(b"interpreter")
-            launcher.write_bytes(b"redirector")
-            expected = hashlib.sha256(base.read_bytes()).hexdigest()
-            with patch.object(sys, "platform", "win32"), \
-                    patch.object(sys, "executable", str(launcher)), \
-                    patch.object(sys, "_base_executable", str(base)):
-                evidence = linked.observe(rows[0], ["retain"])
-            self.assertEqual(evidence["source_sha256"], expected)
-        bad = self.run_linked("def echo(first, second):\n return first\n",
-                              [["echo", "reviewed_fixture", "echo", "i64", "i64"]],
-                              "--accept-unavailable", "echo")
-        self.assertNotEqual(bad.returncode, 0)
-
     def test_import_stdout_cannot_corrupt_result_and_is_bounded(self):
-        rows = [["echo", "reviewed_fixture", "echo", "i64", "i64"]]
         noise = "import os\nprint('hello')\nos.write(1,b'raw noise')\ndef echo(v):\n return v\n"
-        result = self.run_linked(noise, rows)
+        result = self.run_linked(noise)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("echo", json.loads(result.stdout))
-        overflow = self.run_linked("print('x' * 100000)\ndef echo(v):\n return v\n", rows,
+        self.assertEqual(json.loads(result.stdout)["symbols"][0]["identity"], ["reviewed_fixture","echo"])
+        overflow = self.run_linked("print('x' * 100000)\ndef echo(v):\n return v\n",
                                    "--max-output-bytes", "4096")
         self.assertNotEqual(overflow.returncode, 0)
         self.assertIn("observation_output_limit", overflow.stderr)
 
-    def test_duplicate_selection_rejected_and_blocked_import_is_bounded(self):
-        rows = [["echo", "reviewed_fixture", "echo", "i64", "i64"]]
-        duplicate = self.run_linked("def echo(v):\n return v\n", rows + rows)
-        self.assertNotEqual(duplicate.returncode, 0)
-        blocked = self.run_linked("import threading\nthreading.Event().wait()\n", rows, "--timeout-ms", "50")
+    def test_blocked_import_is_bounded(self):
+        blocked = self.run_linked("import threading\nthreading.Event().wait()\n", "--timeout-ms", "50")
         self.assertNotEqual(blocked.returncode, 0)
         self.assertIn("observation_timeout", blocked.stderr)
 
@@ -85,7 +42,7 @@ class ReviewedObserverTests(unittest.TestCase):
                       "child=subprocess.Popen([sys.executable,'-c','import threading;threading.Event().wait(30)'])\n"
                       f"Path({str(marker)!r}).write_text(str(child.pid))\n"
                       "def echo(value):\n return value\n")
-            result = self.run_linked(source, [["echo", "reviewed_fixture", "echo", "i64", "i64"]],
+            result = self.run_linked(source,
                                      "--timeout-ms", "1000")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("observation_timeout", result.stderr)

@@ -73,6 +73,16 @@ The observer finds erf, erfc and both inverses without a function list. Preparat
 
 The observer checks selected modules in installed `name-stubs` directories, then adjacent stub files. It records source hashes and the partial marker. Live availability remains authoritative. A stub can supply a supported missing type, including a quoted simple name. It cannot add an absent callable. Positional order, keyword names, omissibility and parameter kinds must agree. The compiler rejects ambiguous overloads and unsupported declarations. It does not evaluate defaults or implement a Python type checker. For the underlying conventions see [Python typing distribution](https://typing.python.org/en/latest/spec/distributing.html) and [historical positional-only names](https://typing.python.org/en/latest/spec/historical.html).
 
+## Which calls can be generated
+
+The linked compiler builds a single ordered list of up to 64 named parameters. Call the Elixir function with a context followed by each required value. A zero-input function takes only the context. Supply reviewed optional arguments as a final binary-key map or list of pairs. Omission preserves the native default. Explicit nil requires a nullable rule. The Python guest uses the installed keyword placement, including required keyword-only arguments.
+
+For Python the manifest's `types` entry lists required input domains in declaration order and the result last. For example, `"math.isclose": ["float", "float", "boolean"]` exposes `isclose(ctx, a, b)` with native default tolerances. For a true zero-input function supply just the result type. A hint cannot override contrary evidence. Input domains can select among disjoint stub overloads with the same calling convention. A return hint alone cannot resolve ambiguity. Open-ended positional and keyword tails are never forwarded.
+
+For Rust the stable observer uses the selected Cargo features for feature predicates, including nested all, any and not. It follows direct crate-local grouped re-exports and renamed free functions. It relates a reader argument to its implementation type parameter independent of the parameter's name. Ordinary owned functions may have zero or multiple parameters. Unknown target conditions, glob imports, arbitrary alias chains, macros and unsupported specializations do not confer call authority. Review unresolved imports and compile selected calls together. Nightly and rustdoc JSON are unnecessary for the build.
+
+Regenerate the wrapper, export table and guest as one reviewed unit when changing the compiler. Earlier tables with a distinguished first input are rejected.
+
 ## What an approved plan covers
 
 The Python evidence includes the worker, observation runner, static reader, package initializer and term encoder, along with the actual interpreter hash. Changing them requires a fresh review, even when the generated names stay identical.

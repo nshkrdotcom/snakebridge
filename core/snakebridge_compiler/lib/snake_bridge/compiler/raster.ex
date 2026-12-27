@@ -99,16 +99,16 @@ defmodule SnakeBridge.Compiler.Raster do
     unless ~w(bmp png) -- features == [], do: raise(ArgumentError, "raster requires bmp and png")
 
     for {owner, name, args, out} <- [
-          {"ImageReader<R>", "with_format", ~w(R ImageFormat), "Self"},
-          {"ImageReader<R>", "limits", ~w(self Limits), "()"},
-          {"ImageReader<R>", "decode", ["self"], "ImageResult<DynamicImage>"},
+          {"ImageReader", "with_format", ~w($owner0 ImageFormat), "Self"},
+          {"ImageReader", "limits", ~w(self Limits), "()"},
+          {"ImageReader", "decode", ["self"], "ImageResult<DynamicImage>"},
           {"DynamicImage", "width", ["self"], "u32"},
           {"DynamicImage", "height", ["self"], "u32"},
           {"DynamicImage", "color", ["self"], "color::ColorType"},
           {"DynamicImage", "crop_imm", ~w(self u32 u32 u32 u32), "DynamicImage"},
-          {"DynamicImage", "write_to", ~w(self W ImageFormat), "ImageResult<()>"}
+          {"DynamicImage", "write_to", ~w(self $method0 ImageFormat), "ImageResult<()>"}
         ] do
-      case Enum.filter(items, &(&1["owner"] == owner and &1["name"] == name)) do
+      case Enum.filter(items, &(&1["owner_name"] == owner and &1["name"] == name)) do
         [%{"restricted" => false, "args" => ^args, "result" => ^out} = item] -> item
         _ -> raise ArgumentError, "unverified raster method #{name}"
       end

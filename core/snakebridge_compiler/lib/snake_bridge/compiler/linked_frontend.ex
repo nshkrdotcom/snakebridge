@@ -19,7 +19,12 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             Enum.map(modules, fn m ->
               exports =
                 for source <- m["unprojected_imports"] || [] do
-                  name = List.last(String.split(source, "::"))
+                  name =
+                    source
+                    |> String.split("::")
+                    |> List.last()
+                    |> String.split(" as ")
+                    |> List.last()
 
                   public =
                     if Regex.match?(~r/^[A-Za-z_][A-Za-z0-9_]*$/, name),
@@ -208,8 +213,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     [lib | prefix] = String.split(ns, "::")
 
     Enum.flat_map(items, fn item ->
-      owner = item["owner"]
-      parts = if owner, do: [hd(String.split(owner, "<")), item["name"]], else: [item["name"]]
+      owner = item["owner_name"]
+      parts = if owner, do: [owner, item["name"]], else: [item["name"]]
       symbol = Enum.join(prefix ++ parts, "::")
       route = lib <> "::" <> symbol
       name = Enum.map_join(parts, "_", &Macro.underscore/1)
@@ -454,19 +459,22 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
        do: {"bytes", "string", :mime_type}
 
   defp rust_shape(
-         %{"owner" => owner, "result" => owner, "args" => args, "generic" => false},
+         %{
+           "owner" => owner,
+           "parameterized_owner" => true,
+           "result" => result,
+           "args" => ["$owner0" | tail],
+           "generic" => false
+         },
          :reader
        )
-       when is_binary(owner) and
-              args in [["R"], ["R", "Compression"], ["R", "crate::Compression"]] do
-    if String.ends_with?(owner, "<R>"),
-      do: {"bytes", "bytes", :reader},
-      else: "unsupported_reader"
-  end
+       when result in [owner, "Self"] and tail in [[], ["Compression"], ["crate::Compression"]],
+       do: {"bytes", "bytes", :reader}
 
   defp rust_shape(
          %{
-           "owner" => "ImageReader<R>",
+           "owner_name" => "ImageReader",
+           "parameterized_owner" => true,
            "args" => ["self"],
            "result" => "ImageResult<(u32,u32)>",
            "generic" => false

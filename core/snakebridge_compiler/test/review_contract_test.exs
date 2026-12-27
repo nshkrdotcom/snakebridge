@@ -110,6 +110,69 @@ defmodule SnakeBridge.ReviewContractTest do
     assert [%{reason: "conflicting_type_policy"}] = hd(blocked.libraries).entries
   end
 
+  test "overload resolution uses inputs, and placement changes the binding alone" do
+    alias Compiler.{LinkedFrontend, Surface}
+    route = ["sample", "pick"]
+
+    sig = fn kind, domain, result ->
+      %{
+        "parameters" => [
+          %{
+            "name" => "x",
+            "kind" => kind,
+            "type" => "unknown",
+            "default" => %{"status" => "missing"},
+            "alternatives" => [domain]
+          }
+        ],
+        "returns" => "unknown",
+        "alternatives" => [result]
+      }
+    end
+
+    plan = fn kind, other ->
+      stub =
+        for {domain, result} <- [{"int", "int"}, {other, "str"}] do
+          %{"identity" => route, "overload" => true, "signatures" => [sig.(kind, domain, result)]}
+        end
+
+      observed = %{
+        "root" => "sample",
+        "failures" => [],
+        "stub" => %{"symbols" => stub},
+        "environment" => %{
+          "modules" => [
+            %{"identity" => ["sample"], "content_sha256" => String.duplicate("a", 64)}
+          ]
+        },
+        "symbols" => [
+          %{
+            "identity" => route,
+            "kind" => "call",
+            "activity" => "sync",
+            "signatures" => [sig.(kind, "int", "int")]
+          }
+        ]
+      }
+
+      library =
+        LinkedFrontend.library(:python, "Reviewed.Sample", [observed], %{
+          types: %{route => {["i64"], "i64"}}
+        })
+
+      {:ok, snapshot} = Surface.plan([library])
+      [entry] = hd(snapshot.libraries).entries
+      entry
+    end
+
+    assert %{reason: "ambiguous_stub_overload"} = plan.("keyword_only", "int")
+    a = plan.("positional_only", "str").operation
+    b = plan.("keyword_only", "str").operation
+    assert a.operation_id == b.operation_id
+    assert a.interface_id == b.interface_id
+    refute a.binding_id == b.binding_id
+  end
+
   test "unavailable unary signature requires accepted matching declaration" do
     row = ~w(retain builtins bytearray bytes handle)
 

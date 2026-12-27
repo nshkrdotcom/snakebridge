@@ -220,10 +220,34 @@ fn generic_conversion(sig: &syn::Signature) -> Option<Value> {
 pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
     use quote::ToTokens;
     let mut rows = Vec::new();
-    let mut record = |owner: Option<&Type>,
+    let mut record = |implementation: Option<&syn::ItemImpl>,
                       sig: &syn::Signature,
-                      attrs: &[syn::Attribute],
-                      owner_attrs: &[syn::Attribute]| {
+                      attrs: &[syn::Attribute]| {
+        let owner = implementation.map(|i| i.self_ty.as_ref());
+        let owner_attrs = implementation.map_or(&[][..], |i| i.attrs.as_slice());
+        let owner_name = owner.and_then(|ty| match ty {
+            Type::Path(p) if p.qself.is_none() && p.path.segments.len() == 1 => {
+                Some(p.path.segments.first()?.ident.to_string())
+            }
+            _ => None,
+        });
+        let parameter = implementation.and_then(|i| {
+            let ident = &i.generics.type_params().next()?.ident;
+            let Type::Path(p) = i.self_ty.as_ref() else {
+                return None;
+            };
+            let syn::PathArguments::AngleBracketed(a) = &p.path.segments.last()?.arguments else {
+                return None;
+            };
+            match a.args.first()? {
+                syn::GenericArgument::Type(Type::Path(t))
+                    if a.args.len() == 1 && t.path.is_ident(ident) =>
+                {
+                    Some(ident)
+                }
+                _ => None,
+            }
+        });
         let tokens = |ty: &Type| ty.to_token_stream().to_string().replace(' ', "");
         let args: Vec<_> = sig
             .inputs
@@ -232,6 +256,19 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
                 // A borrow lasts only for this call. Keep the exact lifetime in signature.
                 FnArg::Typed(p) => match &*p.ty {
                     Type::Reference(r) if r.mutability.is_none() => format!("&{}", tokens(&r.elem)),
+                    Type::Path(t) if parameter.is_some_and(|id| t.path.is_ident(id)) => {
+                        "$owner0".into()
+                    }
+                    Type::Path(t)
+                        if implementation.is_some()
+                            && sig
+                                .generics
+                                .type_params()
+                                .next()
+                                .is_some_and(|param| t.path.is_ident(&param.ident)) =>
+                    {
+                        "$method0".into()
+                    }
                     ty => tokens(ty),
                 },
                 FnArg::Receiver(_) => "self".into(),
@@ -261,6 +298,8 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
             });
         rows.push(json!({
             "owner": owner.map(tokens),
+            "owner_name":owner_name,
+            "parameterized_owner":parameter.is_some(),
             "name": sig.ident.to_string(),
             "signature": sig.to_token_stream().to_string(),
             "args": args,
@@ -273,14 +312,12 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
     };
     for item in items {
         match item {
-            Item::Fn(f) if matches!(f.vis, Visibility::Public(_)) => {
-                record(None, &f.sig, &f.attrs, &[])
-            }
+            Item::Fn(f) if matches!(f.vis, Visibility::Public(_)) => record(None, &f.sig, &f.attrs),
             Item::Impl(i) if i.trait_.is_none() => {
                 for member in &i.items {
                     if let syn::ImplItem::Fn(f) = member {
                         if matches!(f.vis, Visibility::Public(_)) {
-                            record(Some(&i.self_ty), &f.sig, &f.attrs, &i.attrs);
+                            record(Some(i), &f.sig, &f.attrs);
                         }
                     }
                 }
@@ -298,6 +335,21 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
 mod tests {
     use super::inventory;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn reader_input_tracks_the_owner_binder_and_rejects_concrete_specializations() {
+        let file = syn::parse_file(
+            "impl<Source: Read> Reader<Source> {
+          pub fn new(r:Source)->Self{todo!()}
+        }
+        impl Reader<R> {pub fn other(r:R)->Self{todo!()}}",
+        )
+        .unwrap();
+        let rows = super::declarations(&file.items).unwrap();
+        assert_eq!(rows[0]["args"][0], "$owner0");
+        assert_eq!(rows[1]["args"][0], "R");
+        assert_eq!(rows[1]["parameterized_owner"], false);
+    }
 
     #[test]
     fn conversion_follows_the_bound_type_parameter() {

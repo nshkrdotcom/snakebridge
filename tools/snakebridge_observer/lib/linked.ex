@@ -203,7 +203,9 @@ defmodule SnakeBridge.Observer.Linked do
           Path.dirname(manifest)
         )
 
-      {json, 0} = System.cmd(observer, ["--namespace", path | scope])
+      {json, 0} =
+        System.cmd(observer, ["--namespace", path, JSON.encode!(resolution["features"]) | scope])
+
       %{"sources" => sources} = inventory = JSON.decode!(json)
       true = sources[Path.basename(path)] == resolution["module_sha256"]
 

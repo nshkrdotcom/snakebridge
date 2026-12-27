@@ -9,9 +9,11 @@ fn main() -> Result<(), String> {
     if args.peek().map(String::as_str) == Some("--namespace") {
         args.next();
         let root = args.next().ok_or("missing crate root")?;
+        let features = serde_json::from_str(&args.next().ok_or("missing selected Cargo features")?)
+            .map_err(|e| e.to_string())?;
         println!(
             "{}",
-            namespace::discover(root.as_ref(), &args.collect::<Vec<_>>())?
+            namespace::discover(root.as_ref(), &args.collect::<Vec<_>>(), features)?
         );
         return Ok(());
     }

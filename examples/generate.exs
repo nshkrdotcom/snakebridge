@@ -26,13 +26,30 @@ files =
     [wrapper] = build.elixir
     [exports | native] = build.guest
 
-    [
-      {path, JSON.encode!(%{review: review, inventory: inventory})},
-      {"generated/lib/#{language}.ex", wrapper.source},
-      {"generated/#{language}.json", exports.source}
-    ] ++
-      Enum.map(native, &{"rust/generated/" <> Path.basename(&1.path), &1.source})
+    outputs =
+      [
+        {path, JSON.encode!(%{review: review, inventory: inventory})},
+        {"generated/lib/#{language}.ex", wrapper.source},
+        {"generated/#{language}.json", exports.source}
+      ] ++
+        Enum.map(native, &{"rust/generated/" <> Path.basename(&1.path), &1.source})
+
+    {entry, build.report, outputs}
   end
 
 # Every requested plan must pass its pin before any output is replaced.
-for group <- files, {path, bytes} <- group, do: Observer.publish(path, bytes)
+for {_, _, group} <- files, {path, bytes} <- group, do: Observer.publish(path, bytes)
+
+for {entry, report, [_, {wrapper, _}, {exports, _} | native]} <- files do
+  lang = entry["language"]
+
+  {exe, digest} =
+    Observer.build_guest(
+      entry,
+      __DIR__,
+      Enum.map(native, fn {file, _} -> Path.expand(file) end),
+      report
+    )
+
+  Observer.seal(lang, Path.expand(exe), digest, wrapper, exports)
+end

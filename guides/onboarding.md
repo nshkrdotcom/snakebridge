@@ -72,3 +72,9 @@ The observer finds erf, erfc and both inverses without a function list. Preparat
 ## Type evidence
 
 The observer checks selected modules in installed `name-stubs` directories, then adjacent stub files. It records source hashes and the partial marker. Live availability remains authoritative. A stub can supply a supported missing type, including a quoted simple name. It cannot add an absent callable. Positional order, keyword names, omissibility and parameter kinds must agree. The compiler rejects ambiguous overloads and unsupported declarations. It does not evaluate defaults or implement a Python type checker. For the underlying conventions see [Python typing distribution](https://typing.python.org/en/latest/spec/distributing.html) and [historical positional-only names](https://typing.python.org/en/latest/spec/historical.html).
+
+## What an approved plan covers
+
+The Python evidence includes the worker, observation runner, static reader, package initializer and term encoder, along with the actual interpreter hash. Changing them requires a fresh review, even when the generated names stay identical.
+
+Rust preparation targets the rustc host in release mode. Use a normal dependency, including its Cargo alias where applicable. The compiler checks the selected binary and resolved library artifacts from Cargo, including cached units. A feature union from development dependencies can disagree with the actual release. Resolve that conflict in the author package or isolate the guest package. The command refuses to approve a mismatch. It rechecks source resolution after the build. Cargo configuration, build scripts and the local toolchain remain trusted.

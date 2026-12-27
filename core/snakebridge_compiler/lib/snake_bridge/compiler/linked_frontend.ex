@@ -36,7 +36,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               Map.merge(m["resolution"], Map.take(m, ~w(namespace sources)))
               |> Map.put("unresolved", exports)
             end),
-          else: Enum.map(modules, &Map.take(&1, ~w(root environment)))
+          else: Enum.map(modules, &Map.take(&1, ~w(root environment interpreter_sha256)))
         ),
       "coverage" =>
         if(language == :python,

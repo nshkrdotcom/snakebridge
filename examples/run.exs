@@ -77,11 +77,6 @@ defmodule Examples do
 
     IO.puts("Preparing the runtime…")
 
-    if "rust" in languages do
-      command("cargo", ~w(build --locked --release --manifest-path rust/Cargo.toml))
-    end
-
-    command("mix", ~w(run --no-start prepare.exs) ++ languages)
     cases = for lang <- languages, sample <- samples, do: [lang, sample]
 
     if channel == :local do

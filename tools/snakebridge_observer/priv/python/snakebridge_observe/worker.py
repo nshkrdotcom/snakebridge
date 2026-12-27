@@ -67,6 +67,16 @@ def _content_digest(path, budget, limit=16_777_216):
             os.close(descriptor)
 
 
+def observer_digest(budget):
+    digest = hashlib.sha256()
+    for name in ("__init__.py", "__main__.py", "worker.py", "static_inventory.py", "etf.py"):
+        value = _content_digest(str(Path(__file__).with_name(name)), budget)
+        if value == "unknown":
+            return value
+        digest.update(value.encode("ascii"))
+    return digest.hexdigest()
+
+
 def environment_evidence(module, observations, manifest_sha256=None):
     if manifest_sha256 is not None and not _DIGEST.fullmatch(manifest_sha256):
         raise ValueError("invalid_manifest_digest")
@@ -99,7 +109,7 @@ def environment_evidence(module, observations, manifest_sha256=None):
     return {
         "schema": "snakebridge.environment/1",
         "observer": {"name": "snakebridge_observe", "version": "1.0.0",
-                     "content_sha256": _content_digest(__file__, budget)},
+                     "content_sha256": observer_digest(budget)},
         "python": {"implementation": sys.implementation.name, "version": sys.version.split()[0],
                    "cache_tag": sys.implementation.cache_tag or "unknown",
                    "platform": sysconfig.get_platform(), "soabi": sysconfig.get_config_var("SOABI") or "unknown"},
@@ -291,6 +301,8 @@ def main():
         environment = environment_evidence(module, observations, options.manifest_sha256)
     extra = {}
     if options.surface == "linked":
+        program = sys._base_executable if os.name == "nt" else sys.executable
+        extra["interpreter_sha256"] = _content_digest(os.path.realpath(program), [134217728], 134217728)
         stub = installed_stub(options.module, getattr(module, "__file__", None), sys.path)
         if stub:
             extra["stub"] = stub

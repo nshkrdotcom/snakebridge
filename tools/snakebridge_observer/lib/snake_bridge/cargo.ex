@@ -48,4 +48,47 @@ defmodule SnakeBridge.Observer.Cargo do
       _ -> {:error, :invalid_build_input}
     end
   end
+
+  def executable!(artifacts, id, name, main, dir) do
+    paths =
+      for %{
+            "package_id" => ^id,
+            "executable" => exe,
+            "target" => %{"kind" => ["bin"], "name" => ^name, "src_path" => path}
+          } <- artifacts,
+          is_binary(exe),
+          Path.expand(path) == main,
+          Path.dirname(Path.expand(exe)) == dir,
+          do: Path.expand(exe)
+
+    case paths do
+      [exe] -> exe
+      _ -> raise ArgumentError, "no unique host release artifact for #{main}"
+    end
+  end
+
+  def verify_library!(artifacts, id, unit, dir) do
+    crate = unit["crate"]
+    deps = Path.join(dir, "deps")
+
+    matches =
+      for %{
+            "package_id" => ^id,
+            "features" => features,
+            "filenames" => files,
+            "target" => %{"name" => ^crate, "kind" => kinds}
+          } <- artifacts,
+          Enum.any?(kinds, &(&1 in ["lib", "rlib"])),
+          Enum.any?(files, &(Path.dirname(Path.expand(&1)) in [dir, deps])),
+          do: Enum.sort(features)
+
+    unless matches == [unit["features"]],
+      do:
+        raise(
+          ArgumentError,
+          "#{unit["namespace"]} expected target features #{inspect(unit["features"])}, got #{inspect(matches)}"
+        )
+
+    :ok
+  end
 end

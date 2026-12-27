@@ -5,7 +5,6 @@ defmodule ExamplePaths do
 
   def windows?, do: @windows
   def relay, do: binary("../../snakepit/native/target", "release/snakepit-local")
-  def guest, do: binary("rust/target", "release/example-guest")
 
   defp binary(root, name) do
     target = System.get_env("CARGO_TARGET_DIR") || Path.expand(root, __DIR__)

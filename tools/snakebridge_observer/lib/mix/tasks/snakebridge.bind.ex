@@ -48,6 +48,9 @@ defmodule Mix.Tasks.Snakebridge.Bind do
           "mix snakebridge.bind LIBRARIES.json (--plan | DIRECTORY [--expect-plan ID [--prepare]]) [--full]"
         )
     end
+  rescue
+    e in [ArgumentError, File.Error, Linked.ObservationError, ErlangError] ->
+      Mix.raise(Exception.message(e))
   end
 
   defp prepare(manifest, dir, mode, pin) do
@@ -69,15 +72,15 @@ defmodule Mix.Tasks.Snakebridge.Bind do
     compile = fn %{report: report, elixir: [wrapper], guest: [exports | source]} ->
       entry = Enum.find(entries, &(&1["module"] == report.module))
       native = fn artifact -> Path.join([dir, "native", artifact.path]) end
-      launcher = Linked.build_guest(entry, root, Enum.map(source, native))
+      launcher = Linked.build_guest(entry, root, Enum.map(source, native), report)
       {entry, launcher, Path.join([dir, "lib", wrapper.path]), native.(exports)}
     end
 
     case SnakeBridge.Build.prepare(specs, dir, mode, pin, compile) do
       {:ok, targets} ->
-        for {entry, launcher, wrapper, exports} <- targets do
+        for {entry, {launcher, digest}, wrapper, exports} <- targets do
           releases = Path.join(dir <> ".releases", entry["module"])
-          Linked.seal(entry["language"], launcher, :local, wrapper, exports, releases)
+          Linked.seal(entry["language"], launcher, digest, wrapper, exports, releases)
           Mix.shell().info("Prepared #{entry["module"]} in #{releases}")
         end
 
@@ -86,9 +89,6 @@ defmodule Mix.Tasks.Snakebridge.Bind do
           "Preparation failed #{inspect(reason)}. Check --plan and use a fresh directory for changed source."
         )
     end
-  rescue
-    e in [ArgumentError, File.Error, Linked.ObservationError, ErlangError] ->
-      Mix.raise(Exception.message(e))
   end
 
   defp inputs(manifest, mode),

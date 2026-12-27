@@ -173,22 +173,14 @@ defmodule SnakeBridge.Observer.Linked do
   @doc "Resolve public namespaces and their crate-local re-exports from locked Cargo library targets."
   def rust_inventory(observer, manifest, modules) do
     {rustc, host, metadata} = cargo_project(manifest)
-    %{"packages" => packages, "resolve" => %{"root" => root, "nodes" => nodes}} = metadata
     lock = Path.join(metadata["workspace_root"], "Cargo.lock")
-    project = Enum.find(packages, &(&1["id"] == root))
-    node = Enum.find(nodes, &(&1["id"] == root))
+    {cargo, 0} = System.cmd("cargo", ["--version"])
+    manifest_id = digest(bounded!(manifest))
 
     for namespace <- Enum.sort(modules) do
       [crate | scope] = String.split(namespace, "::")
 
-      id =
-        if crate == project["name"],
-          do: root,
-          else:
-            (case Enum.filter(node["deps"], &(&1["name"] == crate)) do
-               [%{"pkg" => pkg}] -> pkg
-               _ -> raise ArgumentError, "missing or ambiguous host dependency #{crate}"
-             end)
+      id = package_id!(metadata, crate)
 
       {:ok, _, path, resolution} =
         SnakeBridge.Observer.Cargo.resolve(
@@ -208,15 +200,41 @@ defmodule SnakeBridge.Observer.Linked do
 
       Map.merge(inventory, %{
         "namespace" => namespace,
-        "resolution" => resolution,
+        "resolution" =>
+          Map.merge(resolution, %{
+            "cargo" => String.trim(cargo),
+            "profile" => "release",
+            "manifest_sha256" => manifest_id
+          }),
         "source_sha256" => digest(SnakeBridge.Compiler.Identity.ordered_json(sources))
       })
+    end
+  end
+
+  defp package_id!(metadata, crate) do
+    %{"packages" => packages, "resolve" => %{"root" => root, "nodes" => nodes}} = metadata
+    project = Enum.find(packages, &(&1["id"] == root))
+    node = Enum.find(nodes, &(&1["id"] == root))
+    own = for t <- project["targets"], t["name"] == crate and "lib" in t["kind"], do: root
+
+    deps =
+      for dep <- node["deps"],
+          dep["name"] == crate,
+          Enum.any?(dep["dep_kinds"], &is_nil(&1["kind"])),
+          do: dep["pkg"]
+
+    case own ++ deps do
+      [id] -> id
+      _ -> raise ArgumentError, "missing or ambiguous normal dependency #{crate}"
     end
   end
 
   defp cargo_project(manifest) do
     {rustc, 0} = System.cmd("rustc", ["-vV"])
     [_, host] = Regex.run(~r/^host: (\S+)/m, rustc)
+
+    if System.get_env("CARGO_BUILD_TARGET") not in [nil, host],
+      do: raise(ArgumentError, "only host Cargo target #{host} is supported")
 
     args = [
       "metadata",
@@ -235,11 +253,14 @@ defmodule SnakeBridge.Observer.Linked do
     end
   end
 
-  def build_guest(%{"language" => "python"} = entry, root, []) do
-    executable(entry, root)
+  def build_guest(%{"language" => "python"} = entry, root, [], report) do
+    case Enum.uniq(Enum.map(report.resolution, & &1["interpreter_sha256"])) do
+      [hash] when is_binary(hash) and byte_size(hash) == 64 -> {executable(entry, root), hash}
+      _ -> raise ArgumentError, "Python observations must agree on a known interpreter digest"
+    end
   end
 
-  def build_guest(%{"language" => "rust", "manifest" => file}, root, [main]) do
+  def build_guest(%{"language" => "rust", "manifest" => file} = entry, root, [main], report) do
     manifest = Path.expand(file, root)
     {_, host, meta} = cargo_project(manifest)
     id = meta["resolve"]["root"]
@@ -272,22 +293,29 @@ defmodule SnakeBridge.Observer.Linked do
 
     case System.cmd("cargo", args) do
       {messages, 0} ->
-        paths =
+        artifacts =
           for line <- String.split(messages, "\n", trim: true),
-              %{
-                "reason" => "compiler-artifact",
-                "package_id" => ^id,
-                "executable" => exe,
-                "target" => %{"name" => ^name, "src_path" => path}
-              } <- [JSON.decode!(line)],
-              is_binary(exe),
-              Path.expand(path) == main,
-              do: exe
+              %{"reason" => "compiler-artifact"} = artifact <- [JSON.decode!(line)],
+              do: artifact
 
-        case paths do
-          [exe] -> Path.expand(exe)
-          _ -> raise ArgumentError, "no unique Cargo artifact for #{main}"
+        dir = Path.expand(Path.join([meta["target_directory"], host, "release"]))
+        exe = SnakeBridge.Observer.Cargo.executable!(artifacts, id, name, main, dir)
+
+        for unit <- report.resolution do
+          [crate | _] = String.split(unit["namespace"], "::")
+
+          SnakeBridge.Observer.Cargo.verify_library!(
+            artifacts,
+            package_id!(meta, crate),
+            unit,
+            dir
+          )
         end
+
+        if library(entry, root).observation["resolution"] != report.resolution,
+          do: raise(ArgumentError, "Rust sources or resolution changed during build")
+
+        {exe, fingerprint(exe)}
 
       _ ->
         raise ArgumentError, "Cargo could not build #{name} for #{host}"
@@ -339,8 +367,7 @@ defmodule SnakeBridge.Observer.Linked do
   def seal(language, launcher, executable_sha, wrapper, exports, root \\ nil)
       when language in ["python", "rust"] do
     unless Path.type(launcher) == :absolute and
-             (executable_sha == :local or
-                (is_binary(executable_sha) and Regex.match?(~r/\A[0-9a-f]{64}\z/, executable_sha))),
+             (is_binary(executable_sha) and Regex.match?(~r/\A[0-9a-f]{64}\z/, executable_sha)),
            do: raise(ArgumentError, "invalid prepared executable")
 
     files = %{"wrapper.ex" => bounded!(wrapper), "exports.json" => bounded!(exports)}
@@ -352,7 +379,7 @@ defmodule SnakeBridge.Observer.Linked do
 
     actual = fingerprint(program)
 
-    unless executable_sha in [:local, actual],
+    unless executable_sha == actual,
       do: raise(ArgumentError, "prepared executable changed")
 
     environment = inventory(binding["environment_roots"])

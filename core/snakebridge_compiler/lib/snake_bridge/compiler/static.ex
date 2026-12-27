@@ -194,7 +194,7 @@ defmodule SnakeBridge.Compiler.Static do
   defp projection_doc(_, doc), do: doc
 
   defp input_type("compression"), do: "Snakepit.Core.Value.Bytes.t() | map()"
-  defp input_type(type) when type in ["reader", "bmp"], do: @types["bytes"]
+  defp input_type(type) when type in ["reader", "bmp", "json_bytes"], do: @types["bytes"]
   defp input_type(type), do: Map.fetch!(@types, type)
 
   defp hash(data), do: Base.encode16(:crypto.hash(:sha256, data), case: :lower)
@@ -321,9 +321,21 @@ defmodule SnakeBridge.Compiler.Static do
   end
 
   defp call(path, %{"adapter" => :deserialize_json}, input) do
-    owned = if input == "string", do: "String", else: "Vec<u8>"
     [crate | _] = String.split(path, "::")
-    "#{path}::<#{crate}::Value>(&<#{owned}>::read(v,b)?)#{@foreign}.to_string().write()"
+
+    {read, arg} =
+      if input == "string",
+        do: {"String::read(v,b)?.into_bytes()", "std::str::from_utf8(&data)#{@foreign}"},
+        else: {"Vec::<u8>::read(v,b)?", "&data"}
+
+    """
+    {
+      let mut data = #{read};
+      snakebridge_guest::linked::signed_json(&mut data)?;
+      let parsed = #{path}::<#{crate}::Value>(#{arg})#{@foreign};
+      snakebridge_guest::linked::normalized_json(parsed)
+    }
+    """
   end
 
   defp call(path, %{"adapter" => :dimensions}, _) do

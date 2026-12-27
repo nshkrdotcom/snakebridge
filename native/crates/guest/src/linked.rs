@@ -476,3 +476,90 @@ mod ownership_tests {
         .is_empty());
     }
 }
+
+/// Check integer tokens before conversion to f64 or duplicate-key collapse.
+/// Leave JSON syntax and string decoding to the selected foreign parser.
+pub fn signed_json(data: &mut [u8]) -> HandlerResult<()> {
+    let mut i = 0;
+    while i < data.len() {
+        let start = i;
+        i += 1;
+        match data[start] {
+            b'"' => {
+                while i < data.len() {
+                    let ch = data[i];
+                    i += 1;
+                    match ch {
+                        b'"' => break,
+                        b'\\' => i += 1,
+                        _ => {}
+                    }
+                }
+            }
+            b'-' | b'0'..=b'9' => {
+                let mut float = false;
+                while i < data.len() && b"0123456789.eE+-".contains(&data[i]) {
+                    float |= matches!(data[i], b'.' | b'e' | b'E');
+                    i += 1;
+                }
+                if !float {
+                    let negative = data[start] == b'-';
+                    let digits = &data[start + usize::from(negative)..i];
+                    let bound = if negative {
+                        b"9223372036854775808"
+                    } else {
+                        b"9223372036854775807"
+                    };
+                    if digits.len() > 19 || (digits.len() == 19 && digits > bound.as_slice()) {
+                        return Err(HandlerError::Foreign("integer range".into()));
+                    }
+                    if negative && digits == b"0" {
+                        // serde_json otherwise materializes integer -0 as a float.
+                        data[start] = b' ';
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+pub fn normalized_json(value: Value) -> Output {
+    fn visit(v: &Value, depth: usize, nodes: &mut usize) -> HandlerResult<usize> {
+        if depth > 32 || *nodes == 0 {
+            return Err(HandlerError::Foreign("JSON structure limit".into()));
+        }
+        *nodes -= 1;
+        let mut bytes = 0;
+        match v {
+            Value::Array(items) => {
+                for item in items {
+                    bytes += visit(item, depth + 1, nodes)?;
+                }
+            }
+            Value::Object(items) => {
+                *nodes = nodes
+                    .checked_sub(items.len())
+                    .ok_or_else(|| HandlerError::Foreign("JSON key limit".into()))?;
+                for (key, item) in items {
+                    bytes += key.len() + visit(item, depth + 1, nodes)?;
+                }
+            }
+            Value::Number(n) if n.is_f64() => bytes = 8,
+            Value::Number(n) => bytes = n.to_string().len(),
+            Value::String(s) => bytes = s.len(),
+            Value::Bool(_) => bytes = 1,
+            Value::Null => {}
+        }
+        Ok(bytes)
+    }
+    if visit(&value, 0, &mut 10_000)? > 1_048_576 {
+        return Err(HandlerError::Foreign("JSON value limit".into()));
+    }
+    let text = value.to_string();
+    if text.len() > 1_048_576 {
+        return Err(HandlerError::Foreign("JSON byte limit".into()));
+    }
+    text.write()
+}

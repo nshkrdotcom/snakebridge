@@ -20,6 +20,8 @@ defmodule SnakeBridge.Linked do
   def supported?(%{"language" => "python", "input" => kind, "output" => "bytes"})
       when kind in ["reader", "compression"], do: true
 
+  def supported?(%{"language" => "python", "input" => "json_bytes", "output" => "json"}), do: true
+
   def supported?(%{"language" => language, "input" => "bmp", "output" => "list"})
       when language in ["rust", "python"], do: true
 
@@ -45,7 +47,8 @@ defmodule SnakeBridge.Linked do
       (is_nil(args["mtime"]) or args["mtime"] in 0..4_294_967_295)
   end
 
-  defp valid(kind, %Bytes{data: data}) when kind in ["compression", "reader"], do: is_binary(data)
+  defp valid(kind, %Bytes{data: data}) when kind in ["json_bytes", "compression", "reader"],
+    do: is_binary(data)
 
   # Admit only complete, uncompressed 24-bit BMPs. Bound dimensions before
   # either library sees a header or allocates decoder state.

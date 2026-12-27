@@ -70,7 +70,7 @@ def export_row(row):
             or type(row["input"]) is not str or type(row["output"]) is not str
             or not ((row["input"] in _TYPES and row["output"] in _TYPES)
                     or (row["input"], row["output"]) in {
-                        ("reader", "bytes"), ("compression", "bytes"), ("bmp", "list")})
+                        ("json_bytes", "json"), ("reader", "bytes"), ("compression", "bytes"), ("bmp", "list")})
             or row["input"] == row["output"] == "handle"):
         raise ValueError("invalid export ownership policy")
     sources = row.get("sources", {})
@@ -118,6 +118,33 @@ def check(kind, value):
     elif kind == "bytes" and len(value) > MAX_BYTES:
         raise ConversionLimit("bytes limit")
     return value
+
+
+def check_integer_tokens(data):
+    """Guard integer lexemes before the parser rounds or drops duplicate keys."""
+    i = 0
+    while i < len(data):
+        byte = data[i]
+        i += 1
+        if byte == 34:
+            while i < len(data):
+                char = data[i]
+                i += 1
+                if char == 34:
+                    break
+                if char == 92:
+                    i += 1
+        elif byte == 45 or 48 <= byte <= 57:
+            negative = byte == 45
+            start = i if negative else i - 1
+            floating = False
+            while i < len(data) and data[i] in b"0123456789.eE+-":
+                floating |= data[i] in b".eE"
+                i += 1
+            if not floating:
+                bound = b"9223372036854775808" if negative else b"9223372036854775807"
+                if i - start > 19 or (i - start == 19 and data[start:i] > bound):
+                    raise ConversionLimit("integer range")
 
 
 def json_value(value, *, encode, depth=0, budget=None):
@@ -301,7 +328,7 @@ class Handler:
                 if "data" not in arg or arg.keys() - {"data", "compresslevel", "mtime"}:
                     raise ValueError("unknown compression arguments")
             else:
-                arg = load(payload, "bytes" if kind in ("compression", "reader", "bmp") else kind)
+                arg = load(payload, "bytes" if kind in ("compression", "reader", "bmp", "json_bytes") else kind)
         if row["output"] == "handle" and (
             scope is None or self.scope != scope or len(self.objects) >= 32
         ):
@@ -348,6 +375,8 @@ class Handler:
                 with func(io.BytesIO(arg), formats=["BMP"]) as image:
                     result = list(image.size)
             else:
+                if row["input"] == "json_bytes":
+                    check_integer_tokens(arg)
                 result = func(arg)
         except Exception as error:
             return failure("foreign_error", error, foreign=True)

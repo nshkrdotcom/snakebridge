@@ -7,7 +7,7 @@
     "modules": ["markdown", "orjson", "gzip", "PIL.Image"],
     "rename": {"markdown.markdown": "render", "PIL.Image.open": "dimensions", "gzip.open": "decompress"},
     "alternatives": {"orjson": [["bytes", "bytes"], ["Any", "json"]]},
-    "conversions": {"gzip": "compression", "PIL.Image": "image"}
+    "conversions": {"orjson": "deserialize_json", "gzip": "compression", "PIL.Image": "image"}
   },
   {
     "language": "rust",

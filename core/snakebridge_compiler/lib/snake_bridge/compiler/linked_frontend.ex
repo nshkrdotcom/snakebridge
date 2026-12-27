@@ -255,6 +255,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       conversion == "compression" or (conversion == "image" and input == :unsupported) ->
         specialize(conversion, [first | rest], out)
 
+      conversion == "deserialize_json" and {input, output} == {"bytes", "json"} ->
+        {"json_bytes", "json", :deserialize_json}
+
       input == "bytes" and (output == "bytes" or (first["type"] == "unknown" and x == nil)) ->
         "requires_reviewed_byte_conversion"
 

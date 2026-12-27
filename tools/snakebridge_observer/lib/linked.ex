@@ -44,8 +44,10 @@ defmodule SnakeBridge.Observer.Linked do
         end)
     }
 
-    unless Enum.all?(policy.conversions, fn {_, v} -> v in ["compression", "image"] end),
-      do: raise(ArgumentError, "unsupported Python conversion")
+    unless Enum.all?(policy.conversions, fn {_, v} ->
+             v in ["compression", "image", "deserialize_json"]
+           end),
+           do: raise(ArgumentError, "unsupported Python conversion")
 
     inventory = python_inventory(exe, modules)
 

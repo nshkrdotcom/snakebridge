@@ -6,14 +6,14 @@ defmodule SnakeBridge.Compiler.PublicAPI do
   alias SnakeBridge.Compiler
   alias SnakeBridge.Compiler.Identity
 
-  def apply_to(rows, nil), do: {:ok, rows}
+  def apply_to(rows, nil, _), do: {:ok, rows}
 
-  def apply_to(rows, api) when is_list(api) do
+  def apply_to(rows, api, routes) when is_list(api) do
     indexed = Map.new(api, &{&1["route"], &1})
 
     with true <- length(api) == map_size(indexed),
          true <- Enum.all?(api, &(is_map(&1) and Compiler.name?(&1["name"]))),
-         true <- Enum.all?(Map.keys(indexed), fn key -> Enum.any?(rows, &(&1.route == key)) end) do
+         true <- Enum.all?(Map.keys(indexed), &MapSet.member?(routes, &1)) do
       Compiler.Observation.collect(rows, fn row -> pin(row, indexed[row.route]) end)
     else
       _ -> {:error, :invalid_public_api}
@@ -22,7 +22,7 @@ defmodule SnakeBridge.Compiler.PublicAPI do
     _ -> {:error, :invalid_public_api}
   end
 
-  def apply_to(_, _), do: {:error, :invalid_public_api}
+  def apply_to(_, _, _), do: {:error, :invalid_public_api}
 
   defp pin(row, nil), do: {:ok, row}
   defp pin(%{projection: nil}, _), do: {:error, :projection_unavailable}

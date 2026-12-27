@@ -76,11 +76,11 @@ defmodule SnakeBridge.Compiler.Surface do
          true <- Identity.valid_origin?(obs["library_origin"]),
          {:ok, frontend} <- Frontend.select(lang, Map.get(lib, :frontend)),
          {:ok, inventory} <- frontend.inventory(obs, mod),
-         :ok <- validate_inventory(inventory, lang),
-         {:ok, projected} <- PublicAPI.apply_to(inventory, Map.get(lib, :public_api)),
-         {:ok, qualified} <- qualify(projected, Map.get(lib, :equivalences, %{})),
+         {:ok, routes} <- validate_inventory(inventory, lang),
+         {:ok, projected} <- PublicAPI.apply_to(inventory, Map.get(lib, :public_api), routes),
+         {:ok, qualified} <- qualify(projected, Map.get(lib, :equivalences, %{}), routes),
          rows = Enum.sort_by(qualified, & &1.route),
-         {:ok, rules} <- rules(lib, rows, mode) do
+         {:ok, rules} <- rules(lib, routes, mode) do
       entries = Enum.map(rows, &decide(&1, rules, mod))
       selected = Enum.filter(entries, &(&1.status == "selected"))
       limit = if mode == :preferred, do: 64, else: 1024
@@ -163,8 +163,8 @@ defmodule SnakeBridge.Compiler.Surface do
 
   # The planner projects review data from IR. Frontends cannot provide an
   # independent version of the semantic contract or omit the public arity.
-  defp qualify(rows, mappings) when is_map(mappings) do
-    if Enum.all?(Map.keys(mappings), fn route -> Enum.any?(rows, &(&1.route == route)) end) do
+  defp qualify(rows, mappings, routes) when is_map(mappings) do
+    if Enum.all?(Map.keys(mappings), &MapSet.member?(routes, &1)) do
       Observation.collect(rows, fn row ->
         qualify_row(row, mappings)
       end)
@@ -173,7 +173,7 @@ defmodule SnakeBridge.Compiler.Surface do
     end
   end
 
-  defp qualify(_, _), do: {:error, :unqualified_mapping}
+  defp qualify(_, _, _), do: {:error, :unqualified_mapping}
 
   defp qualify_row(row, mappings) do
     case Map.fetch(mappings, row.route) do
@@ -205,38 +205,43 @@ defmodule SnakeBridge.Compiler.Surface do
         false
     end
 
-    if Observation.bounded_list?(rows, 4096) and Enum.all?(rows, valid) and
-         length(Enum.uniq_by(rows, & &1.route)) == length(rows),
-       do: :ok,
-       else: {:error, :invalid_frontend_inventory}
-  end
-
-  defp rules(lib, rows, mode) do
-    routes = MapSet.new(rows, & &1.route)
-    include = if mode == :preferred, do: Map.get(lib, :preferred, :auto), else: :auto
-    exclude = Map.get(lib, :exclude, [])
-
-    valid = fn xs ->
-      is_list(xs) and length(xs) == length(Enum.uniq(xs)) and
-        Enum.all?(xs, &MapSet.member?(routes, &1))
-    end
-
-    if valid.(exclude) and
-         (include == :auto or
-            (valid.(include) and MapSet.disjoint?(MapSet.new(include), MapSet.new(exclude)))) do
-      {:ok, %{mode: mode, include: include, exclude: exclude}}
+    with true <- Observation.bounded_list?(rows, 4096) and Enum.all?(rows, valid),
+         routes = MapSet.new(rows, & &1.route),
+         true <- MapSet.size(routes) == length(rows) do
+      {:ok, routes}
     else
-      {:error, :invalid_selection_rules}
+      false -> {:error, :invalid_frontend_inventory}
     end
   end
+
+  defp rules(lib, routes, mode) do
+    include = if mode == :preferred, do: Map.get(lib, :preferred, :auto), else: :auto
+
+    with {:ok, excluded} <- route_set(Map.get(lib, :exclude, []), routes),
+         {:ok, included} <-
+           if(include == :auto, do: {:ok, :auto}, else: route_set(include, routes)),
+         true <- included == :auto or MapSet.disjoint?(included, excluded) do
+      {:ok, %{mode: mode, include: included, exclude: excluded}}
+    else
+      _ -> {:error, :invalid_selection_rules}
+    end
+  end
+
+  defp route_set(list, routes) when is_list(list) do
+    set = MapSet.new(list)
+    if MapSet.size(set) == length(list) and MapSet.subset?(set, routes), do: {:ok, set}
+  end
+
+  defp route_set(_, _), do: :error
 
   defp decide(row, rules, mod) do
-    requested = rules.include != :auto and row.route in rules.include
+    requested = rules.include != :auto and MapSet.member?(rules.include, row.route)
 
     {status, reason} =
       selection(row, rules, requested)
 
     name = row.selection.name
+    evidence_ref = digest(row.provenance)
 
     operation =
       if status == "selected" do
@@ -249,7 +254,7 @@ defmodule SnakeBridge.Compiler.Surface do
           cancellation: "no_rollback",
           limits: "core_value",
           errors: "snakepit_outcome",
-          provenance_ref: digest(row.provenance),
+          provenance_ref: evidence_ref,
           origin: row.projection.ir.origin.family,
           origin_status: to_string(row.projection.ir.origin.status),
           projection: row.projection.ir.projection
@@ -262,14 +267,14 @@ defmodule SnakeBridge.Compiler.Surface do
       status: status,
       reason: reason,
       operation: operation,
-      evidence_ref: digest(row.provenance)
+      evidence_ref: evidence_ref
     }
   end
 
   defp selection(row, rules, requested) do
     cond do
       row.reason != nil -> {if(requested, do: "blocked", else: "unsupported"), row.reason}
-      row.route in rules.exclude -> {"excluded", "consumer"}
+      MapSet.member?(rules.exclude, row.route) -> {"excluded", "consumer"}
       requested -> {"selected", "consumer"}
       rules.mode == :full -> {"selected", "supported"}
       rules.include == :auto and row.root -> {"selected", "public_root"}
@@ -282,12 +287,6 @@ defmodule SnakeBridge.Compiler.Surface do
 
   defp emit_library(report, %{frontend: frontend, rows: rows}, id) do
     ops = for %{status: "selected", operation: op} <- report.entries, do: op
-
-    expected =
-      ops
-      |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id})
-      |> Enum.uniq()
-      |> Enum.sort()
 
     with {:ok, build} <- frontend.emit(report.module, rows, report.evidence_id) do
       declared =
@@ -304,6 +303,8 @@ defmodule SnakeBridge.Compiler.Surface do
         Map.new(ops, fn op ->
           {%{"operation_id" => op.operation_id, "interface_id" => op.interface_id}, op.binding_id}
         end)
+
+      expected = expected_bindings |> Map.keys() |> Enum.sort()
 
       if expected == build.interfaces and expected_bindings == build.bindings and
            declared == Enum.sort(emitted) do

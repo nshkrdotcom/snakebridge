@@ -84,6 +84,20 @@ defmodule SnakeBridge.ReviewContractTest do
     assert [%{"name" => "mixed_case"} = pin] = hd(plan.libraries).public_api
     assert {:ok, ^plan} = Surface.plan([Map.put(library, :public_api, [pin])])
 
+    route_key = pin["route"]
+
+    assert {:error, :invalid_selection_rules} =
+             Surface.plan([Map.merge(library, %{preferred: [route_key], exclude: [route_key]})])
+
+    assert {:error, :invalid_selection_rules} =
+             Surface.plan([Map.put(library, :preferred, [route_key, route_key])])
+
+    assert {:error, :unqualified_mapping} =
+             Surface.plan([Map.put(library, :equivalences, %{"missing" => nil})])
+
+    assert {:error, :invalid_public_api} =
+             Surface.plan([Map.put(library, :public_api, [%{pin | "route" => "missing"}])])
+
     assert {:error, :public_api_drift} =
              Surface.plan([Map.put(library, :public_api, [%{pin | "arity" => 3}])])
 

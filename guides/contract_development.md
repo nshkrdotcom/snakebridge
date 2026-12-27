@@ -6,7 +6,7 @@ Define observable results and failure cases first. Keep ExUnit cases async and i
 
 Run `./examples/run_all.sh` first for the [end-to-end examples](../examples/README.md). Use the following consumer for the wider contract and fault matrix.
 
-Use Linux with OTP 28 or later, matching Elixir 1.18 or later, Hex, uv with Python 3.13, Cargo and the pinned Rust toolchain. Clone snakepit and sub alongside snakebridge. From the Bridge root run
+Use Linux with OTP 28 or later, matching Elixir 1.18 or later, Hex, uv with Python 3.13, Cargo and the pinned Rust toolchain. Clone snakepit and the [pinned Sub checkout](https://github.com/nshkrdotcom/snakepit#start-here) as `sub_pinned` alongside snakebridge. From the Bridge root run
 
 ```sh
 elixir scripts/check_boundaries.exs

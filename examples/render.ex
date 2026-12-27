@@ -134,13 +134,7 @@ defmodule Render do
       %{status: :rejected} = api.compress_outcome(ctx, %Bytes{data: bytes}, options)
     end
 
-    for bad <- ["invalid", :zlib.gzip(:binary.copy("x", 262_145))] do
-      %{status: :completed, error: %{code: "foreign_error"}} =
-        api.decompress_outcome(ctx, %Bytes{data: bad})
-    end
-
-    limit = :binary.copy("x", 262_144)
-    {:ok, %Bytes{data: ^limit}} = api.decompress(ctx, %Bytes{data: :zlib.gzip(limit)})
+    gzip_members(&api.decompress/2, ctx, :all)
     raster(api, ctx, &api.dimensions/2)
     {:ok, 4} = api.getmodebands(ctx, "RGBA")
     {:ok, "RGB"} = api.getmodebase(ctx, "RGBA")
@@ -183,15 +177,33 @@ defmodule Render do
       {:ok, %Bytes{data: ^bytes}} = decode.(ctx, %Bytes{data: pack.(bytes)})
     end
 
-    for bad <- ["invalid", :zlib.gzip(:binary.copy("x", 262_145))] do
-      {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} =
-        api.gz_decoder_new(ctx, %Bytes{data: bad})
-    end
-
+    gzip_members(&api.gz_decoder_new/2, ctx, :first)
+    gzip_members(&api.multi_gz_decoder_new/2, ctx, :all)
     raster(api, ctx, &api.image_reader_into_dimensions/2)
     {:ok, "image/bmp"} = api.guess_format(ctx, %Bytes{data: "BM"})
     {:error, %SnakeBridge.Error{kind: :foreign_error}} = api.guess_format(ctx, %Bytes{data: "?"})
     IO.puts("  serde_json parsing · flate2 bounded readers · image inspect and crop")
+  end
+
+  defp gzip_members(decode, ctx, members) do
+    a = :zlib.gzip("a")
+    expected = if members == :first, do: "a", else: "ab"
+    {:ok, %Bytes{data: ^expected}} = decode.(ctx, %Bytes{data: a <> :zlib.gzip("b")})
+    trailing = decode.(ctx, %Bytes{data: a <> "invalid"})
+
+    case members do
+      :first -> {:ok, %Bytes{data: "a"}} = trailing
+      :all -> {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} = trailing
+    end
+
+    limit = :binary.copy("x", 262_144)
+
+    for bad <- ["invalid", binary_part(a, 0, byte_size(a) - 1), :zlib.gzip(limit <> "x")] do
+      {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} =
+        decode.(ctx, %Bytes{data: bad})
+    end
+
+    {:ok, %Bytes{data: ^limit}} = decode.(ctx, %Bytes{data: :zlib.gzip(limit)})
   end
 
   defp copied_limits(encode, decode) do

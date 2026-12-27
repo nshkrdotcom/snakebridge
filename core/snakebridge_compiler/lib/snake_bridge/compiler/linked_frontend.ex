@@ -123,6 +123,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     stubs = Enum.group_by(get_in(observed, ["stub", "symbols"]) || [], & &1["identity"])
 
+    stub_failures = MapSet.new(get_in(observed, ["stub", "failures"]) || [], & &1["identity"])
+
     constants =
       for %{"kind" => "get", "identity" => [^lib, k], "integer" => n} <- symbols,
           into: %{},
@@ -140,18 +142,27 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             "activity" => "sync",
             "signatures" => [sig]
           } ->
-            if Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/, lib) and
-                 Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*\z/, symbol) do
-              stub = stub_types(stubs[route], sig, get_in(policy, [:alternatives, lib]) || [])
+            cond do
+              not Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/, lib) or
+                  not Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*\z/, symbol) ->
+                "unsupported_identifier"
 
-              python_shape(
-                sig,
-                get_in(policy, [:types, route]),
-                stub,
-                get_in(policy, [:conversions, lib])
-              )
-            else
-              "unsupported_identifier"
+              MapSet.member?(stub_failures, route) ->
+                "unsupported_stub_declaration"
+
+              true ->
+                case stub_types(stubs[route], sig, get_in(policy, [:alternatives, lib]) || []) do
+                  {:error, reason} ->
+                    reason
+
+                  stub ->
+                    python_shape(
+                      sig,
+                      get_in(policy, [:types, route]),
+                      stub,
+                      get_in(policy, [:conversions, lib])
+                    )
+                end
             end
 
           _ ->
@@ -246,33 +257,52 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   # A stub may narrow an untyped live callable. It never contributes a route.
-  defp stub_types(
-         [%{"signatures" => [%{"parameters" => [first | rest], "alternatives" => out}]}],
-         %{"parameters" => [_ | runtime]},
-         preferences
-       )
-       when is_list(preferences) and length(rest) == length(runtime) do
-    compatible =
-      first["kind"] in ["positional_only", "positional_or_keyword"] and
-        Enum.all?(
-          rest,
-          &(&1["kind"] in ["var_keyword", "var_positional"] or
-              &1["default"]["status"] == "present_unknown")
-        )
+  defp stub_types(nil, _, _), do: nil
 
-    if compatible do
-      choose = fn choices ->
-        case choices do
-          [single] when is_map_key(@python, single) -> @python[single]
-          _ -> Enum.find_value(preferences, fn {name, type} -> if name in choices, do: type end)
-        end
+  defp stub_types(rows, live, preferences) do
+    if length(rows) > 1 and not Enum.all?(rows, &(&1["overload"] == true)) do
+      {:error, "duplicate_stub_declaration"}
+    else
+      case Enum.uniq(Enum.map(rows, &stub_signature(&1, live, preferences))) do
+        [one] -> one
+        _ -> {:error, "ambiguous_stub_overload"}
       end
-
-      {choose.(first["alternatives"]), choose.(out)}
     end
   end
 
-  defp stub_types(_, _, _), do: nil
+  defp stub_signature(
+         %{"signatures" => [%{"parameters" => [first | _] = params, "alternatives" => out}]},
+         %{"parameters" => runtime},
+         preferences
+       ) do
+    if length(params) == length(runtime) and Enum.zip(params, runtime) |> Enum.all?(&same_slot?/1) do
+      {choose(first["alternatives"], preferences), choose(out, preferences)}
+    else
+      {:error, "conflicting_stub_signature"}
+    end
+  end
+
+  defp stub_signature(_, _, _), do: {:error, "unsupported_stub_signature"}
+
+  defp same_slot?({stub, live}) do
+    name = stub["name"]
+
+    legacy =
+      stub["kind"] == "positional_or_keyword" and String.starts_with?(name, "__") and
+        not String.ends_with?(name, "__")
+
+    kind = if legacy, do: "positional_only", else: stub["kind"]
+
+    kind == live["kind"] and (kind == "positional_only" or name == live["name"]) and
+      stub["default"]["status"] == "missing" == (live["default"]["status"] == "missing")
+  end
+
+  defp choose([], _), do: nil
+  defp choose([single], _) when is_map_key(@python, single), do: @python[single]
+
+  defp choose(choices, preferences) do
+    Enum.find_value(preferences, :unsupported, fn {name, type} -> if name in choices, do: type end)
+  end
 
   defp python_shape(%{"parameters" => [first | rest], "returns" => out}, hint, stub, conversion) do
     optional =

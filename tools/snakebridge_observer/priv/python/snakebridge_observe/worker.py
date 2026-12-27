@@ -217,6 +217,32 @@ def observe(module, qualified):
     return result
 
 
+def installed_stub(module, source, search):
+    """Search one selected module, never import stub code or walk package trees."""
+    from .static_inventory import inventory
+    name, *rest = module.split(".")
+    for directory in search:
+        root = Path(directory, name + "-stubs")
+        base = root.joinpath(*rest)
+        candidates = [base / "__init__.pyi"]
+        if rest:
+            candidates.append(base.with_suffix(".pyi"))
+        for path in candidates:
+            if path.is_file():
+                marker = root / "py.typed"
+                partial = False
+                if marker.is_file():
+                    with marker.open("rb") as file:
+                        partial = b"partial" in file.read(4096).splitlines()
+                return dict(inventory(module, path, stub=True), origin="stub_package", partial=partial)
+    if source:
+        source = Path(source)
+        path = source.with_name(source.name.split(".")[0] + ".pyi")
+        if path.is_file():
+            return dict(inventory(module, path, stub=True), origin="adjacent")
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--module", required=True)
@@ -264,12 +290,10 @@ def main():
                                  "availability": "missing" if str(error) == "missing_symbol" else "inspection_error"})
         environment = environment_evidence(module, observations, options.manifest_sha256)
     extra = {}
-    if options.surface == "linked" and getattr(module, "__file__", None):
-        from .static_inventory import inventory
-        source = Path(module.__file__)
-        path = source.with_name(source.name.split(".")[0] + ".pyi")
-        if path.is_file():
-            extra["stub"] = inventory(options.module, path, stub=True)
+    if options.surface == "linked":
+        stub = installed_stub(options.module, getattr(module, "__file__", None), sys.path)
+        if stub:
+            extra["stub"] = stub
             environment["stubs"] = "observed"
     json.dump({**extra, "schema": "snakebridge.observation/2", "root": options.module,
                "coverage": "explicit" if options.symbol else "module_" + options.surface, "symbols": observations, "failures": failures,

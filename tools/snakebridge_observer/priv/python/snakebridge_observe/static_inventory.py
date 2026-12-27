@@ -4,6 +4,16 @@ import hashlib
 
 
 def annotation(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        try:
+            expr = ast.parse(node.value, mode="eval").body
+        except SyntaxError:
+            return []
+        if isinstance(expr, ast.Name):
+            return [expr.id]
+        return []
+    if isinstance(node, ast.Constant) and node.value is None:
+        return ["None"]
     if isinstance(node, ast.Name):
         return [node.id]
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
@@ -18,11 +28,16 @@ def inventory(module, path, *, stub=False):
         raise ValueError("source_limit")
     evidence = {"source": "python_ast", "sha256": hashlib.sha256(raw).hexdigest()}
     symbols, failures = [], []
+    def overload(decorator):
+        return (isinstance(decorator, ast.Name) and decorator.id == "overload" or
+                isinstance(decorator, ast.Attribute) and decorator.attr == "overload" and
+                isinstance(decorator.value, ast.Name) and decorator.value.id in ("typing", "typing_extensions"))
     for item in ast.parse(raw).body:
         if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) or item.name.startswith("_"):
             continue
         route = [module, item.name]
-        if (item.decorator_list or isinstance(item, ast.AsyncFunctionDef) or
+        overloaded = stub and len(item.decorator_list) == 1 and overload(item.decorator_list[0])
+        if ((item.decorator_list and not overloaded) or isinstance(item, ast.AsyncFunctionDef) or
                 any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in ast.walk(item))):
             failures.append({"identity": route, "availability": "inspection_error",
                              "reason": "requires_reviewed_lowering"})
@@ -52,6 +67,7 @@ def inventory(module, path, *, stub=False):
                         "signatures": [{"parameters": parameters, "provenance": evidence}],
                         "doc": ast.get_docstring(item) or ""})
         if stub:
+            symbols[-1]["overload"] = overloaded
             symbols[-1]["signatures"][0]["alternatives"] = annotation(item.returns)
-    return {"schema": "snakebridge.observation/2", "root": module, "symbols": symbols,
+    return {**({"sha256": evidence["sha256"]} if stub else {}), "schema": "snakebridge.observation/2", "root": module, "symbols": symbols,
             "failures": failures, "coverage": "source_module_public_functions"}

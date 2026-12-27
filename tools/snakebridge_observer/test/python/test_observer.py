@@ -12,14 +12,35 @@ ROOT = Path(__file__).resolve().parents[2] / "priv" / "python"
 
 
 class ObserverTests(unittest.TestCase):
-    def run_observer(self, source, *args):
+    def run_observer(self, source, *args, stub=None):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "observed_fixture.py").write_bytes(source.encode("utf-8"))
+            if stub is not None:
+                package = Path(directory, "observed_fixture-stubs")
+                package.mkdir()
+                (package / "__init__.pyi").write_bytes(stub.encode())
+                (package / "py.typed").write_bytes(b"partial\n")
             environment = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), directory]))
             return subprocess.run(
                 [sys.executable, "-m", "snakebridge_observe", "--module", "observed_fixture", *args],
                 env=environment, encoding="utf-8", capture_output=True, timeout=5,
             )
+
+    def test_separate_partial_stubs_provide_inert_overload_evidence(self):
+        stub = """raise RuntimeError("never execute stub code")
+@overload
+def convert(s: "str") -> str: ...
+@overload
+def convert(s: bytes) -> bytes: ...
+"""
+        result = self.run_observer("def convert(s): return s", "--surface", "linked", stub=stub)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        evidence = json.loads(result.stdout)["stub"]
+        self.assertEqual(evidence["origin"], "stub_package")
+        self.assertTrue(evidence["partial"])
+        self.assertEqual(evidence["sha256"], hashlib.sha256(stub.encode()).hexdigest())
+        self.assertEqual([s["signatures"][0]["parameters"][0]["alternatives"]
+                          for s in evidence["symbols"] if s["overload"]], [["str"], ["bytes"]])
 
     def test_none_static_receiver_and_constructor_shape(self):
         result = self.run_observer(

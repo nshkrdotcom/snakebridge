@@ -143,3 +143,7 @@ Run `elixir examples/run.exs both CONFIG` with a local Independent configuration
 ### Direct local guest traffic
 
 Use **elixir examples/run.exs local** for both languages, or **elixir examples/run.exs local independent CONFIG** with a local Independent configuration. The runner builds the optional Pit helper for this target. Both channels use the same reviewed exports and serial request semantics. The local channel closes guest stdin after authentication bootstrap. A channel failure ends that client. Remote agents use stdio.
+
+### Compressed input boundaries
+
+Python decompress and Rust multi_gz_decoder_new process concatenated gzip members and reject trailing non-member text. The Python reader accepts an empty stream and gzip zero padding. Rust gz_decoder_new returns the first member and ignores further bytes. The Rust Deflate and zlib constructors read one stream. Use the single-stream calls only when ignoring trailing data is acceptable. The reader ceiling is 262,144 output bytes across the call. Malformed gzip, a truncated checksum or excess output produces a completed error. The example exercises the same guest again at the exact ceiling.

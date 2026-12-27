@@ -68,3 +68,7 @@ The observer finds erf, erfc and both inverses without a function list. Preparat
 - For a changed input use a fresh destination, adjust the Rust bin path to match and review again. An old pin cannot approve new evidence. A failed compile can leave verified source ready for retry.
 - A missing executable calls for checking the environment directory or observer build. An invalid custody error calls for checking that the selected host includes the adapter. A plan with omissions calls for reviewing the available type evidence and supported conversions.
 - The local workflow assumes a controlled project, interpreter, toolchain, dependency cache and target directory. A plan pin does not authenticate all build inputs. Keep production approval and installation policy separate.
+
+## Type evidence
+
+The observer checks selected modules in installed `name-stubs` directories, then adjacent stub files. It records source hashes and the partial marker. Live availability remains authoritative. A stub can supply a supported missing type, including a quoted simple name. It cannot add an absent callable. Positional order, keyword names, omissibility and parameter kinds must agree. The compiler rejects ambiguous overloads and unsupported declarations. It does not evaluate defaults or implement a Python type checker. For the underlying conventions see [Python typing distribution](https://typing.python.org/en/latest/spec/distributing.html) and [historical positional-only names](https://typing.python.org/en/latest/spec/historical.html).

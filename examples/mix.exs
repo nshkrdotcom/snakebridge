@@ -16,11 +16,11 @@ defmodule SnakeBridgeExamples.MixProject do
         {:snakebridge, path: "../apps/snakebridge", only: [:dev, :prod, :independent, :both]},
         {:snakebridge_runtime, path: "../core/snakebridge_runtime"},
         {:snakepit_core, path: "../../snakepit/core/snakepit_core"},
-        {:sub_core, path: "../../sub/core/sub_core", only: [:prod, :independent, :both]},
+        {:sub_core, path: "../../sub_pinned/core/sub_core", only: [:prod, :independent, :both]},
         {:snakepit_sub, path: "../../snakepit/extensions/snakepit_sub", only: [:prod, :both]},
         {:snakepit_sub_ind,
          path: "../../snakepit/extensions/snakepit_sub_ind", only: [:independent, :both]},
-        {:sub_ind, path: "../../sub/apps/sub_ind", only: [:independent, :both]}
+        {:sub_ind, path: "../../sub_pinned/apps/sub_ind", only: [:independent, :both]}
       ]
     ]
   end

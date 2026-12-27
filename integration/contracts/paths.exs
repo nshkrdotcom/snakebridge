@@ -8,7 +8,7 @@ defmodule ContractPaths do
   def guest, do: binary("guest/target", "release/reviewed-guest")
 
   def startup_fixture,
-    do: binary("../../../sub/native/target", "release/examples/startup_fixture")
+    do: binary("../../../sub_pinned/native/target", "release/examples/startup_fixture")
 
   defp binary(root, name) do
     if @windows,

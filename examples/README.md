@@ -14,14 +14,14 @@ checkout link. Changes to SDK source invalidate the local wheel cache.
 
 ## Prerequisites
 
-Keep `snakebridge`, `snakepit` and `sub` as sibling source checkouts. Use Elixir 1.18 or later built for OTP 28 or later, a compatible OTP runtime with Mix and Hex, a native toolchain (`cc` on Linux or MSVC on Windows), rustup with Rust 1.98.0 and Cargo, and uv for Python. Both languages use Rust to build the Sub guardian. If needed, install Hex with `mix local.hex` and the toolchain with `rustup toolchain install 1.98.0`. uv selects or downloads CPython 3.13 and manages `examples/.venv`.
+Keep `snakebridge`, `snakepit` and [`sub_pinned`](https://github.com/nshkrdotcom/snakepit#start-here) as sibling source checkouts. Use Elixir 1.18 or later built for OTP 28 or later, a compatible OTP runtime with Mix and Hex, a native toolchain (`cc` on Linux or MSVC on Windows), rustup with Rust 1.98.0 and Cargo, and uv for Python. Both languages use Rust to build the Sub guardian. If needed, install Hex with `mix local.hex` and the toolchain with `rustup toolchain install 1.98.0`. uv selects or downloads CPython 3.13 and manages `examples/.venv`.
 
 Run `elixir examples/run.exs check` to check the tools and print their versions. Normal runs summarize preparation and show command output on failure. Missing prerequisites, failed builds, unexpected HTML or unconfirmed shutdown make the runner exit nonzero.
 
 On native Windows, use Windows Terminal with the Sub development signing certificate and toolchain described in [Sub](https://github.com/nshkrdotcom/sub). From SnakeBridge run
 
 ```powershell
-& ..\sub\scripts\dev.ps1 -Thumbprint $thumbprint -Run { elixir.bat examples/run.exs }
+& ..\sub_pinned\scripts\dev.ps1 -Thumbprint $thumbprint -Run { elixir.bat examples/run.exs }
 ```
 
 Use your approved certificate thumbprint. The runner uses the signed Cargo target. A restrictive Windows parent Job can deny Independent placement. Keep the policy enabled and inspect any reservation before retrying.

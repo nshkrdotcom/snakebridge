@@ -13,7 +13,7 @@ SnakeBridge generates Elixir functions for selected Python and Rust library oper
 
 ## Run the examples
 
-Keep [Snakepit](https://github.com/nshkrdotcom/snakepit), [Sub](https://github.com/nshkrdotcom/sub) and SnakeBridge in sibling directories named `snakepit`, `sub` and `snakebridge`. Use Elixir 1.18 or later built for OTP 28 or later, a compatible OTP runtime, Mix and Hex, uv for Python 3.13, Rust 1.98 with Cargo, and a native build toolchain.
+Keep [Snakepit](https://github.com/nshkrdotcom/snakepit), [Sub](https://github.com/nshkrdotcom/sub) and SnakeBridge in sibling directories named `snakepit`, [`sub_pinned`](https://github.com/nshkrdotcom/snakepit#start-here) and `snakebridge`. Use Elixir 1.18 or later built for OTP 28 or later, a compatible OTP runtime, Mix and Hex, uv for Python 3.13, Rust 1.98 with Cargo, and a native build toolchain.
 
 From the SnakeBridge root on Linux or WSL, run
 

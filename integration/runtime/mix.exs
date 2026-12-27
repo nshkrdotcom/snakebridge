@@ -10,7 +10,7 @@ defmodule SnakeBridge.RuntimeFixture.MixProject do
       deps: [
         {:snakebridge_compiler, path: "../../core/snakebridge_compiler", runtime: false},
         {:snakepit_sub, path: "../../../snakepit/extensions/snakepit_sub"},
-        {:sub_core, path: "../../../sub/core/sub_core"},
+        {:sub_core, path: "../../../sub_pinned/core/sub_core"},
         {:snakepit_pool, path: "../../../snakepit/core/snakepit_pool"},
         {:snakepit_runtime, path: "../../../snakepit/core/snakepit_runtime"},
         {:snakebridge, path: "../../apps/snakebridge"},

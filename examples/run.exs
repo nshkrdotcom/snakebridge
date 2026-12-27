@@ -32,9 +32,9 @@ defmodule Examples do
   defp preflight(languages, versions) do
     check_runtime()
 
-    for path <- ~w(../../snakepit/core/snakepit/mix.exs ../../sub/native/Cargo.lock),
+    for path <- ~w(../../snakepit/core/snakepit/mix.exs ../../sub_pinned/native/Cargo.lock),
         not File.regular?(path),
-        do: fail("Missing #{path}. Check out snakepit and sub beside snakebridge")
+        do: fail("Missing #{path}. Check out snakepit and sub_pinned beside snakebridge")
 
     tools = ~w(mix rustup cargo rustc) ++ if(ExamplePaths.windows?(), do: [], else: ["cc"])
 

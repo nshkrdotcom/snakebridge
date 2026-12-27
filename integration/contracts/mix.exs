@@ -11,7 +11,7 @@ defmodule SnakeBridge.Contracts.MixProject do
       deps: [
         {:stream_data, "1.4.0", only: :test},
         {:snakepit_sub, path: "../../../snakepit/extensions/snakepit_sub"},
-        {:sub_core, path: "../../../sub/core/sub_core"},
+        {:sub_core, path: "../../../sub_pinned/core/sub_core"},
         {:snakepit_pool, path: "../../../snakepit/core/snakepit_pool"},
         {:snakebridge, path: "../../apps/snakebridge"},
         {:snakebridge_observer,

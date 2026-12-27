@@ -207,6 +207,14 @@ defmodule Render do
   end
 
   defp copied_limits(encode, decode) do
+    exact = [:binary.copy("x", 1_048_568), 0]
+    {:ok, ^exact} = decode.(%Bytes{data: JSON.encode!(exact)})
+    over = [:binary.copy("x", 1_048_569), 0]
+    %{status: :rejected} = encode.(over)
+
+    {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} =
+      decode.(%Bytes{data: JSON.encode!(over)})
+
     nested = Enum.reduce(1..32, nil, fn _, child -> %{"x" => child} end)
     %{status: :completed, value: %Bytes{} = encoded} = encode.(nested)
     {:ok, ^nested} = decode.(encoded)

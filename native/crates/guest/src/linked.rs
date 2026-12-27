@@ -419,8 +419,7 @@ fn validate_json(value: &Value) -> HandlerResult<()> {
                     bytes += key.len() + visit(item, depth + 1, nodes)?;
                 }
             }
-            Value::Number(n) if n.is_f64() => bytes = 8,
-            Value::Number(n) => bytes = n.to_string().len(),
+            Value::Number(_) => bytes = 8,
             Value::String(s) => bytes = s.len(),
             Value::Bool(_) => bytes = 1,
             Value::Null => {}

@@ -201,7 +201,7 @@ def json_value(value, *, encode, depth=0, budget=None):
         if kind == "i64" and not -(2**63) <= value < 2**63:
             raise ConversionLimit("integer range")
         if kind != "string":
-            budget[1] -= 8 if kind == "float" else 1 if kind == "boolean" else len(str(value))
+            budget[1] -= 1 if kind == "boolean" else 8
             if budget[1] < 0:
                 raise ConversionLimit("JSON byte limit")
         return dump(value, kind)

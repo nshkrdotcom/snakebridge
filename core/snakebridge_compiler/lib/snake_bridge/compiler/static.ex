@@ -1,5 +1,5 @@
 defmodule SnakeBridge.Compiler.Static do
-  @moduledoc "Deterministic compiler for reviewed unary exports."
+  @moduledoc "Deterministic compiler for reviewed linked exports."
   alias SnakeBridge.Compiler
   alias SnakeBridge.Compiler.{Observation, OperationIR}
 
@@ -155,7 +155,7 @@ defmodule SnakeBridge.Compiler.Static do
         |> Map.merge(Map.get(projection, :evidence, %{}))
       end
 
-    exports = JSON.encode!(entries)
+    exports = Compiler.Identity.ordered_json(entries)
 
     render = fn %{entry: e, doc: doc, arities: arities} ->
       result = if e["output"] == "handle", do: :handle, else: :copy

@@ -2,19 +2,25 @@ defmodule Mix.Tasks.Snakebridge.Bind do
   @moduledoc "Binds a reviewed observation to generated client operations."
   use Mix.Task
   alias SnakeBridge.Compiler.{Identity, Surface}
-  alias SnakeBridge.Observer.Cargo
+  alias SnakeBridge.Observer.{Cargo, Linked}
   @shortdoc "Generate documented Python and Rust bindings from a trusted library list"
 
   def run(args) do
     Mix.Task.run("compile")
 
     {flags, paths} =
-      OptionParser.parse!(args, strict: [full: :boolean, plan: :boolean, expect_plan: :string])
+      OptionParser.parse!(args,
+        strict: [full: :boolean, prepare: :boolean, plan: :boolean, expect_plan: :string]
+      )
 
     mode = if flags[:full], do: :full, else: :preferred
 
-    case {flags[:plan], paths} do
-      {true, [manifest]} ->
+    case {flags[:plan], flags[:prepare], paths} do
+      {nil, true, [manifest, directory]} ->
+        if !flags[:expect_plan], do: Mix.raise("--prepare requires --expect-plan ID from --plan")
+        prepare(manifest, Path.expand(directory), mode, flags[:expect_plan])
+
+      {true, nil, [manifest]} ->
         case Surface.plan(inputs(manifest, mode), mode) do
           {:ok, review} ->
             Mix.shell().info(JSON.encode!(Surface.review(review)))
@@ -23,7 +29,7 @@ defmodule Mix.Tasks.Snakebridge.Bind do
             Mix.raise("Planning failed #{inspect(reason)}")
         end
 
-      {nil, [manifest, directory]} ->
+      {nil, nil, [manifest, directory]} ->
         case SnakeBridge.Build.libraries(
                inputs(manifest, mode),
                directory,
@@ -39,18 +45,62 @@ defmodule Mix.Tasks.Snakebridge.Bind do
 
       _ ->
         Mix.raise(
-          "mix snakebridge.bind LIBRARIES.json (--plan | NEW_DIRECTORY [--expect-plan ID]) [--full]"
+          "mix snakebridge.bind LIBRARIES.json (--plan | DIRECTORY [--expect-plan ID [--prepare]]) [--full]"
         )
     end
   end
 
-  defp inputs(manifest, mode) do
+  defp prepare(manifest, dir, mode, pin) do
+    entries = entries(manifest)
+    root = Path.dirname(Path.expand(manifest))
+
+    for entry <- entries do
+      unless entry["profile"] == "linked" and
+               (entry["language"] == "rust" or is_binary(entry["environment"]) or
+                  is_binary(entry["executable"])),
+             do:
+               Mix.raise(
+                 "--prepare needs linked entries with an explicit Python environment or Rust manifest"
+               )
+    end
+
+    specs = Enum.map(entries, &library(&1, root, mode))
+
+    compile = fn %{report: report, elixir: [wrapper], guest: [exports | source]} ->
+      entry = Enum.find(entries, &(&1["module"] == report.module))
+      native = fn artifact -> Path.join([dir, "native", artifact.path]) end
+      launcher = Linked.build_guest(entry, root, Enum.map(source, native))
+      {entry, launcher, Path.join([dir, "lib", wrapper.path]), native.(exports)}
+    end
+
+    case SnakeBridge.Build.prepare(specs, dir, mode, pin, compile) do
+      {:ok, targets} ->
+        for {entry, launcher, wrapper, exports} <- targets do
+          releases = Path.join(dir <> ".releases", entry["module"])
+          Linked.seal(entry["language"], launcher, :local, wrapper, exports, releases)
+          Mix.shell().info("Prepared #{entry["module"]} in #{releases}")
+        end
+
+      {:error, reason} ->
+        Mix.raise(
+          "Preparation failed #{inspect(reason)}. Check --plan and use a fresh directory for changed source."
+        )
+    end
+  rescue
+    e in [ArgumentError, File.Error, Linked.ObservationError, ErlangError] ->
+      Mix.raise(Exception.message(e))
+  end
+
+  defp inputs(manifest, mode),
+    do: Enum.map(entries(manifest), &library(&1, Path.dirname(manifest), mode))
+
+  defp entries(manifest) do
     libraries = read_json(manifest)
 
     unless is_list(libraries) and length(libraries) in 1..128,
       do: Mix.raise("Invalid library list")
 
-    Enum.map(libraries, &library(&1, Path.dirname(manifest), mode))
+    libraries
   end
 
   defp library(%{"profile" => "linked", "preferred" => _}, _, :full),

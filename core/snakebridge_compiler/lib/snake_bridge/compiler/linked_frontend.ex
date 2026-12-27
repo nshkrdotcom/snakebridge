@@ -1,6 +1,6 @@
 defmodule SnakeBridge.Compiler.LinkedFrontend do
   @moduledoc """
-  Lower observed declarations to the linked, one-argument ABI.
+  Lower observed declarations to the linked, named-slot ABI.
   Policies resolve missing types or specialize a family of native signatures.
   They cannot introduce candidates.
   """

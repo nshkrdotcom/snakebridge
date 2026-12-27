@@ -30,6 +30,28 @@ defmodule Reference.GenerationTest do
   end
 
   @tag :scratch
+  test "preparation rechecks immutable sources before and after compilation", %{tmp_dir: dir} do
+    inputs = specs()
+    {:ok, plan} = Surface.plan(inputs)
+    destination = Path.join(dir, "prepared")
+
+    run = fn compile ->
+      SnakeBridge.Build.prepare(inputs, destination, :preferred, plan.id, compile)
+    end
+
+    assert {:ok, names} = run.(& &1.report.module)
+    assert {:ok, ^names} = run.(& &1.report.module)
+
+    assert {:error, {:generation_changed, _}} =
+             run.(fn build ->
+               for file <- build.elixir,
+                   do: File.write!(Path.join([destination, "lib", file.path]), "# edited")
+             end)
+
+    assert {:error, {:generation_changed, _}} = run.(fn _ -> flunk("compiled altered source") end)
+  end
+
+  @tag :scratch
   test "B1 preferred is small, full accounts for nested exports and docs survive compilation", %{
     tmp_dir: dir
   } do

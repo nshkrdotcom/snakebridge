@@ -225,31 +225,71 @@ defmodule SnakeBridge.Build do
 
   @doc "Stage one immutable multilingual build with documented clients and guest modules."
   def libraries(libraries, destination, mode \\ :preferred, expected \\ nil) do
-    publish(destination, fn stage -> libraries_at(libraries, stage, mode, expected) end)
+    with {:ok, builds} <- Compiler.Surface.generate(libraries, mode, expected) do
+      {files, report} = library_files(builds)
+      publish(destination, &write_source(&1, files, report))
+    end
   end
 
-  defp libraries_at(libraries, destination, mode, expected) do
-    with {:ok, builds} <- Compiler.Surface.generate(libraries, mode, expected) do
-      files =
-        for build <- builds,
-            {folder, artifacts} <- [{"lib", build.elixir}, {"native", build.guest}],
-            artifact <- artifacts do
-          %{path: Path.join(folder, artifact.path), source: artifact.source}
-        end
-
-      report = %{
-        libraries: Enum.map(builds, & &1.report),
-        files: Enum.map(files, &%{path: &1.path, sha256: digest(&1.source)})
-      }
-
-      pending = Path.join(destination, ".inventory.pending")
-
-      with :ok <- write_artifacts(destination, files),
-           :ok <- File.write(pending, JSON.encode!(report), [:exclusive]),
-           :ok <- File.rename(pending, Path.join(destination, "inventory.json")) do
-        {:ok, report}
-      end
+  @doc "Prepare only source that matches the exact approved generation, including retries."
+  def prepare(libraries, destination, mode, expected, compile) when is_binary(expected) do
+    with {:ok, builds} <- Compiler.Surface.generate(libraries, mode, expected),
+         {files, report} = library_files(builds),
+         :ok <- ensure_source(destination, files, report),
+         targets = Enum.map(builds, compile),
+         :ok <- verify_source(destination, files) do
+      {:ok, targets}
     end
+  end
+
+  defp ensure_source(destination, files, report) do
+    case vacant(destination) do
+      :ok ->
+        with {:ok, _} <- publish(destination, &write_source(&1, files, report)), do: :ok
+
+      {:error, :destination_exists} ->
+        verify_source(destination, files)
+
+      error ->
+        error
+    end
+  end
+
+  defp verify_source(destination, files) do
+    paths = Enum.map(files, & &1.path)
+
+    with {:ok, %{type: :directory}} <- File.lstat(destination),
+         {:ok, actual} <- tree(destination, "", 0),
+         true <- Enum.sort(actual) == Enum.sort(paths) do
+      Enum.reduce_while(files, :ok, fn %{path: path, source: source}, :ok ->
+        case bounded_read(Path.join(destination, path), byte_size(source)) do
+          {:ok, ^source} -> {:cont, :ok}
+          _ -> {:halt, {:error, {:generation_changed, path}}}
+        end
+      end)
+    else
+      _ -> {:error, :generation_file_set_changed}
+    end
+  end
+
+  defp library_files(builds) do
+    files =
+      for build <- builds,
+          {folder, artifacts} <- [{"lib", build.elixir}, {"native", build.guest}],
+          artifact <- artifacts do
+        %{path: Path.join(folder, artifact.path), source: artifact.source}
+      end
+
+    report = %{
+      libraries: Enum.map(builds, & &1.report),
+      files: Enum.map(files, &%{path: &1.path, sha256: digest(&1.source)})
+    }
+
+    {files ++ [%{path: "inventory.json", source: Compiler.Identity.ordered_json(report)}], report}
+  end
+
+  defp write_source(destination, files, report) do
+    with :ok <- write_artifacts(destination, files), do: {:ok, report}
   end
 
   def publish(destination, build) do

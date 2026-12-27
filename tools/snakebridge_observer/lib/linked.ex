@@ -172,25 +172,8 @@ defmodule SnakeBridge.Observer.Linked do
 
   @doc "Resolve public namespaces and their crate-local re-exports from locked Cargo library targets."
   def rust_inventory(observer, manifest, modules) do
-    {rustc, 0} = System.cmd("rustc", ["-vV"])
-    [_, host] = Regex.run(~r/^host: (\S+)/m, rustc)
-
-    {data, 0} =
-      System.cmd("cargo", [
-        "metadata",
-        "--filter-platform",
-        host,
-        "--format-version",
-        "1",
-        "--locked",
-        "--manifest-path",
-        manifest
-      ])
-
-    %{"packages" => packages, "resolve" => %{"root" => root, "nodes" => nodes}} =
-      metadata =
-      JSON.decode!(data)
-
+    {rustc, host, metadata} = cargo_project(manifest)
+    %{"packages" => packages, "resolve" => %{"root" => root, "nodes" => nodes}} = metadata
     lock = Path.join(metadata["workspace_root"], "Cargo.lock")
     project = Enum.find(packages, &(&1["id"] == root))
     node = Enum.find(nodes, &(&1["id"] == root))
@@ -226,8 +209,88 @@ defmodule SnakeBridge.Observer.Linked do
       Map.merge(inventory, %{
         "namespace" => namespace,
         "resolution" => resolution,
-        "source_sha256" => digest(canonical(sources))
+        "source_sha256" => digest(SnakeBridge.Compiler.Identity.ordered_json(sources))
       })
+    end
+  end
+
+  defp cargo_project(manifest) do
+    {rustc, 0} = System.cmd("rustc", ["-vV"])
+    [_, host] = Regex.run(~r/^host: (\S+)/m, rustc)
+
+    args = [
+      "metadata",
+      "--filter-platform",
+      host,
+      "--format-version",
+      "1",
+      "--locked",
+      "--manifest-path",
+      manifest
+    ]
+
+    case System.cmd("cargo", args) do
+      {data, 0} -> {rustc, host, JSON.decode!(data)}
+      _ -> raise ArgumentError, "cannot resolve locked Cargo project #{manifest}"
+    end
+  end
+
+  def build_guest(%{"language" => "python"} = entry, root, []) do
+    executable(entry, root)
+  end
+
+  def build_guest(%{"language" => "rust", "manifest" => file}, root, [main]) do
+    manifest = Path.expand(file, root)
+    {_, host, meta} = cargo_project(manifest)
+    id = meta["resolve"]["root"]
+
+    targets =
+      for %{"id" => ^id, "targets" => ts} <- meta["packages"],
+          t <- ts,
+          t["kind"] == ["bin"],
+          Path.expand(t["src_path"]) == main,
+          do: t["name"]
+
+    name =
+      case targets do
+        [bin] -> bin
+        _ -> raise ArgumentError, "declare one [[bin]] target in #{manifest} with path #{main}"
+      end
+
+    args = [
+      "build",
+      "--locked",
+      "--release",
+      "--manifest-path",
+      manifest,
+      "--target",
+      host,
+      "--bin",
+      name,
+      "--message-format=json-render-diagnostics"
+    ]
+
+    case System.cmd("cargo", args) do
+      {messages, 0} ->
+        paths =
+          for line <- String.split(messages, "\n", trim: true),
+              %{
+                "reason" => "compiler-artifact",
+                "package_id" => ^id,
+                "executable" => exe,
+                "target" => %{"name" => ^name, "src_path" => path}
+              } <- [JSON.decode!(line)],
+              is_binary(exe),
+              Path.expand(path) == main,
+              do: exe
+
+        case paths do
+          [exe] -> Path.expand(exe)
+          _ -> raise ArgumentError, "no unique Cargo artifact for #{main}"
+        end
+
+      _ ->
+        raise ArgumentError, "Cargo could not build #{name} for #{host}"
     end
   end
 
@@ -273,10 +336,11 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   @doc "Seal portable reviewed evidence, bind the prepared installation, then publish its pin."
-  def seal(language, launcher, executable_sha, wrapper, exports)
+  def seal(language, launcher, executable_sha, wrapper, exports, root \\ nil)
       when language in ["python", "rust"] do
     unless Path.type(launcher) == :absolute and
-             is_binary(executable_sha) and Regex.match?(~r/\A[0-9a-f]{64}\z/, executable_sha),
+             (executable_sha == :local or
+                (is_binary(executable_sha) and Regex.match?(~r/\A[0-9a-f]{64}\z/, executable_sha))),
            do: raise(ArgumentError, "invalid prepared executable")
 
     files = %{"wrapper.ex" => bounded!(wrapper), "exports.json" => bounded!(exports)}
@@ -286,18 +350,20 @@ defmodule SnakeBridge.Observer.Linked do
 
     {binding, program} = installation(language, launcher)
 
-    unless fingerprint(program) == executable_sha,
+    actual = fingerprint(program)
+
+    unless executable_sha in [:local, actual],
       do: raise(ArgumentError, "prepared executable changed")
 
     environment = inventory(binding["environment_roots"])
 
     manifest =
-      canonical(%{
+      SnakeBridge.Compiler.Identity.ordered_json(%{
         "schema" => 1,
         "language" => language,
         "target" => to_string(:erlang.system_info(:system_architecture)),
         "files" => Map.new(files, fn {name, bytes} -> {name, digest(bytes)} end),
-        "executable_sha256" => executable_sha,
+        "executable_sha256" => actual,
         "environment" => environment
       })
 
@@ -305,7 +371,7 @@ defmodule SnakeBridge.Observer.Linked do
       do: raise(ArgumentError, "release manifest limit")
 
     pin = digest(manifest)
-    root = Path.expand("releases", Path.dirname(exports))
+    root = root || Path.expand("releases", Path.dirname(exports))
     destination = Path.join(root, pin)
     artifacts = Map.put(files, "manifest.json", manifest)
 
@@ -313,7 +379,12 @@ defmodule SnakeBridge.Observer.Linked do
 
     # Installation paths are trusted local inputs, deliberately outside identity.
     binding = Map.put(binding, "manifest_sha256", pin)
-    publish(Path.join([root, "bindings", pin <> ".json"]), canonical(binding))
+
+    publish(
+      Path.join([root, "bindings", pin <> ".json"]),
+      SnakeBridge.Compiler.Identity.ordered_json(binding)
+    )
+
     publish(Path.join(root, language <> ".pin"), pin)
   end
 
@@ -423,24 +494,6 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   defp digest(data), do: Base.encode16(:crypto.hash(:sha256, data), case: :lower)
-
-  # This build-only encoder owns portable identity. Runtime checks emitted bytes.
-  defp canonical(value), do: IO.iodata_to_binary(json(value))
-
-  defp json(value) when is_map(value),
-    do: [
-      "{",
-      value
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.map(fn {key, item} -> [JSON.encode!(key), ":", json(item)] end)
-      |> Enum.intersperse(","),
-      "}"
-    ]
-
-  defp json(value) when is_list(value),
-    do: ["[", Enum.intersperse(Enum.map(value, &json/1), ","), "]"]
-
-  defp json(value), do: JSON.encode!(value)
 
   def publish(path, bytes) do
     case File.read(path) do

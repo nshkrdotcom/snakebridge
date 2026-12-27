@@ -88,4 +88,22 @@ defmodule SnakeBridge.Compiler.Identity do
     :crypto.hash(:sha256, :erlang.term_to_binary(term, [:deterministic]))
     |> Base.encode16(case: :lower)
   end
+
+  # This build-only encoder owns portable identity. Runtime checks emitted bytes.
+  def ordered_json(value), do: IO.iodata_to_binary(json(value))
+
+  defp json(value) when is_map(value),
+    do: [
+      "{",
+      value
+      |> Enum.sort_by(&to_string(elem(&1, 0)))
+      |> Enum.map(fn {key, item} -> [JSON.encode!(to_string(key)), ":", json(item)] end)
+      |> Enum.intersperse(","),
+      "}"
+    ]
+
+  defp json(value) when is_list(value),
+    do: ["[", Enum.intersperse(Enum.map(value, &json/1), ","), "]"]
+
+  defp json(value), do: JSON.encode!(value)
 end

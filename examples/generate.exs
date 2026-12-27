@@ -4,40 +4,42 @@ alias SnakeBridge.Observer.Linked, as: Observer
 
 libraries = JSON.decode!(File.read!("libraries.json"))
 
-for language <- System.argv() do
-  entry = Enum.find(libraries, &(&1["language"] == language))
+files =
+  for language <- System.argv() do
+    entry = Enum.find(libraries, &(&1["language"] == language))
 
-  tool =
-    case language do
-      "python" -> Path.expand(ExamplePaths.python())
-      "rust" -> ExamplePaths.observer()
+    tool =
+      case language do
+        "python" -> Path.expand(ExamplePaths.python())
+        "rust" -> ExamplePaths.observer()
+      end
+
+    spec = Observer.library(entry, tool, __DIR__)
+    inventory = spec.observation["modules"]
+    {:ok, plan} = Surface.plan([spec], :preferred)
+    review = Surface.review(plan)
+
+    path = "generated/#{language}.review.json"
+
+    if File.regular?(path) do
+      prior = JSON.decode!(File.read!(path))["review"]
+      diff = SnakeBridge.Compiler.Integration.semantic_diff(prior, review)
+      if diff != [], do: IO.inspect(diff, label: "#{language} review changes")
     end
 
-  spec = Observer.library(entry, tool, __DIR__)
-  inventory = spec.observation["modules"]
-  {:ok, plan} = Surface.plan([spec], :preferred)
-  review = Surface.review(plan)
+    {:ok, [build]} =
+      Surface.emit(plan, System.get_env("SNAKEBRIDGE_" <> String.upcase(language) <> "_PLAN"))
 
-  path = "generated/#{language}.review.json"
+    [wrapper] = build.elixir
+    [exports | native] = build.guest
 
-  if File.regular?(path) do
-    [prior] = JSON.decode!(File.read!(path))["review"]["libraries"]
-    [current] = review.libraries
-    diff = SnakeBridge.Compiler.Integration.semantic_diff(prior["public_api"], current.public_api)
-
-    if diff.added != [] or diff.removed != [],
-      do: IO.inspect(Map.take(diff, [:added, :removed]), label: "#{language} public API changes")
+    [
+      {path, JSON.encode!(%{review: review, inventory: inventory})},
+      {"generated/lib/#{language}.ex", wrapper.source},
+      {"generated/#{language}.json", exports.source}
+    ] ++
+      Enum.map(native, &{"rust/generated/" <> Path.basename(&1.path), &1.source})
   end
 
-  {:ok, [build]} =
-    Surface.emit(plan, System.get_env("SNAKEBRIDGE_" <> String.upcase(language) <> "_PLAN"))
-
-  Observer.publish(path, JSON.encode!(%{review: review, inventory: inventory}))
-  [wrapper] = build.elixir
-  [exports | native] = build.guest
-  Observer.publish("generated/lib/#{language}.ex", wrapper.source)
-  Observer.publish("generated/#{language}.json", exports.source)
-
-  for file <- native,
-      do: Observer.publish("rust/generated/" <> Path.basename(file.path), file.source)
-end
+# Every requested plan must pass its pin before any output is replaced.
+for group <- files, {path, bytes} <- group, do: Observer.publish(path, bytes)

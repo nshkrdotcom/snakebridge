@@ -1,57 +1,71 @@
 defmodule SnakeBridge.Compiler.Integration do
-  @moduledoc """
-  Design-only artifact shapes. Recipes supply version-scoped facts and selection
-  rules, not authorization. A reusable semantic mapping is distinct from a
-  domain facade. Each package owns its namespace; generated packages depend on
-  canonical runtime/Core, not on observers, native builds, Full or one transport.
-  Unknown origin, missing licensing or qualification must block publication.
-  No package registry, artifact fetcher, signer or publisher is implemented here.
-  """
-  defmodule Recipe do
-    @moduledoc "Build inputs for a generated integration."
-    @enforce_keys [
-      :library_origin,
-      :resolution_scope,
-      :selection,
-      :specializations,
-      :mappings,
-      :facades,
-      :unsupported,
-      :provenance,
-      :license
-    ]
-    defstruct @enforce_keys
+  @moduledoc "Compare stored and live Surface reviews without conflating spelling with semantics."
+
+  @doc "Return only changed review facts, with both values. Accepts a decoded or live review."
+  def semantic_diff(before, updated) do
+    old = index(before)
+    new = index(updated)
+
+    for key <- Enum.sort(Enum.uniq(Map.keys(old) ++ Map.keys(new))),
+        old[key] !== new[key] do
+      {group, language, library, route, projection} = key
+
+      %{
+        group: group,
+        language: language,
+        library: library,
+        route: route,
+        projection: projection,
+        before: old[key],
+        after: new[key]
+      }
+    end
   end
 
-  defmodule PackageManifest do
-    @moduledoc "Files and identity of a generated integration package."
-    @enforce_keys [
-      :namespace_owner,
-      :library_origin,
-      :operation_refs,
-      :bindings,
-      :public_api,
-      :runtime_contract,
-      :source_digest,
-      :documentation_digest,
-      :native_artifacts,
-      :dependency_closures,
-      :qualification,
-      :provenance,
-      :license
-    ]
-    defstruct @enforce_keys
+  defp index(%{libraries: _} = live), do: live |> JSON.encode!() |> JSON.decode!() |> index()
+
+  defp index(%{"libraries" => libraries}) do
+    libraries
+    |> Enum.flat_map(&facts/1)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {key, rows} -> {key, Enum.sort(rows)} end)
   end
 
-  @doc "Categorize contract change without conflating it with source or documentation changes."
-  def semantic_diff(before, updated) when is_list(before) and is_list(updated) do
-    old = MapSet.new(before)
-    new = MapSet.new(updated)
+  defp facts(%{"language" => lang, "module" => mod} = report) do
+    key = fn group, route, projection -> {group, lang, mod, route, projection} end
 
-    %{
-      added: MapSet.difference(new, old) |> Enum.sort(),
-      removed: MapSet.difference(old, new) |> Enum.sort(),
-      unchanged: MapSet.intersection(old, new) |> Enum.sort()
-    }
+    entries =
+      for row <- report["entries"] do
+        op = row["operation"]
+        projection = row["projection"] || op["projection"]
+        contract = if op, do: Map.delete(op, "provenance_ref")
+
+        [
+          {key.(:operation, row["route"], projection),
+           row |> Map.delete("evidence_ref") |> Map.put("operation", contract)},
+          {key.(:evidence, row["route"], projection), row["evidence_ref"]}
+        ]
+      end
+
+    public = for api <- report["public_api"], do: {key.(:public, api["route"], nil), api}
+
+    resolution = report["resolution"]
+    units = if is_list(resolution), do: resolution, else: []
+
+    unresolved =
+      for unit <- units, item <- unit["unresolved"] || [] do
+        {key.(:unresolved, item["public_path"] || item["source"], unit["namespace"]), item}
+      end
+
+    build =
+      if is_list(resolution), do: Enum.map(units, &Map.delete(&1, "unresolved")), else: resolution
+
+    [
+      {key.(:build, nil, nil), build},
+      {key.(:documentation, nil, nil), report["docs_id"]},
+      {key.(:evidence, nil, nil), report["evidence_id"]},
+      {key.(:selection, nil, nil), Map.take(report, ~w(mode coverage blockers identity_encoding))}
+    ] ++
+      List.flatten(entries) ++ public ++ unresolved
   end
 end

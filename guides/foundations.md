@@ -13,7 +13,7 @@ General/Surface and Static/Linked serve different reviewed surfaces. Both remain
 | General Rust | Owned `String`, `bool` and `i64` arguments/results through the paired SDK and generated dispatch | Borrowed ABIs, native resources and rich declaration execution are not supplied by this profile |
 | Static/Linked | Reviewed unary Python and Rust, copied values, retained buffers and handle-based input; exact portable release and local/remote binding | Only the three existing ownership modes are supported; Rust handle input still supplies an owned `Vec<u8>` |
 | Identity | Separate operation, interface and native binding identities; public API, documentation, generation and artifact identities remain distinct | Recorded origin is evidence, not publisher authentication or deployment permission |
-| Packages/recipes | `Compiler.Integration.Recipe`, `PackageManifest` and pair-set comparison retain the intended publication model | Recipe execution, artifact fetching, signing and registry publication are not implemented |
+| Integration review | `Compiler.Integration.semantic_diff/2` compares reviewed operations, public names, unresolved imports, evidence, docs and build resolution | Recipe execution, artifact fetching, signing and registry publication are not implemented |
 
 General `Surface.plan` owns validated per-language lowering records. `Surface.review` exposes coverage, selections, blockers and public API. Emit from the original snapshot with its reviewed ID; emission does not repeat discovery or selection. Explicit-selection Python and Rust conveniences use the same operation IR. Static generation separately enforces its unary evidence, type and ownership restrictions. A broader General declaration never silently expands Static dispatch.
 

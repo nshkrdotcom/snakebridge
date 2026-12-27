@@ -263,6 +263,7 @@ defmodule SnakeBridge.Compiler.Surface do
 
     %{
       route: row.route,
+      projection: row.projection && row.projection.ir.projection,
       name: name,
       status: status,
       reason: reason,

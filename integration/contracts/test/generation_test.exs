@@ -323,12 +323,17 @@ defmodule Reference.GenerationTest do
 
     {:ok, plan} = Surface.plan([rust])
     %{id: pin} = Surface.review(plan)
-    {:ok, [before]} = Surface.emit(plan, pin)
+    before = Surface.review(plan)
+    stored = before |> JSON.encode!() |> JSON.decode!()
+    assert [] == Integration.semantic_diff(stored, before)
     assert {:error, :plan_changed} = Surface.generate([changed], :preferred, pin)
-    {:ok, [after_review]} = Surface.generate([changed])
+    {:ok, updated} = Surface.plan([changed])
+    changes = Integration.semantic_diff(stored, Surface.review(updated))
 
-    assert %{removed: [old], added: [new], unchanged: [_ | _]} =
-             Integration.semantic_diff(before.interfaces, after_review.interfaces)
+    assert [%{before: [%{"operation" => old}], after: [%{"operation" => new}]}] =
+             Enum.filter(changes, &(&1.group == :operation))
+
+    refute Enum.any?(changes, &(&1.group == :public))
 
     assert old["operation_id"] == new["operation_id"]
     refute old["interface_id"] == new["interface_id"]

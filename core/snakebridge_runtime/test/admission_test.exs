@@ -99,6 +99,26 @@ defmodule SnakeBridge.AdmissionTest do
     reference = OperationRef.new("retain", "buffer")
     invalid = %{scope() | generation: -1}
 
+    handle = %Snakepit.Core.Handle{
+      authority_id: "authority",
+      authority_epoch: "epoch",
+      domain_id: "worker",
+      domain_epoch: "old",
+      scope_id: "scope",
+      scope_generation: 0,
+      owner_id: "owner",
+      id: "object",
+      kind: "buffer"
+    }
+
+    nested = %Value.Extension{namespace: "sample", name: "nested", value: [%{"key" => handle}]}
+
+    assert %{status: :rejected, error: %{code: :scope_required}} =
+             Runtime.unary(ctx, reference, nested, :copy)
+
+    assert %{status: :rejected, error: %{code: :stale_handle}} =
+             Runtime.unary(%{ctx | scope: scope()}, reference, nested, :copy)
+
     assert %{status: :rejected} =
              Runtime.unary(%{ctx | scope: invalid}, reference, %Value.Bytes{data: "x"}, :retain)
 

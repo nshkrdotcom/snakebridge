@@ -26,8 +26,6 @@ defmodule SnakeBridge.Runtime do
     Value
   }
 
-  alias Snakepit.Core.Value.Extension
-
   @doc "Submit one reviewed unary operation through the prepared executor."
   def unary(%Context{} = ctx, ref, arg, mode) do
     operation = %Invocation{ref: ref, input: arg}
@@ -217,8 +215,7 @@ defmodule SnakeBridge.Runtime do
     request = request(context, operation)
 
     with :ok <- Request.ingress(request),
-         :ok <- Executor.admit_shape(context.exports, request),
-         :ok <- handles(Request.input(operation), context.scope) do
+         :ok <- Executor.admit_shape(context.exports, request) do
       opts = Keyword.put(context.executor_options, :caller, self())
       captured = capture(fn -> context.executor.invoke(context.target, request, opts) end)
       Settlement.resolve(request, captured)
@@ -377,26 +374,4 @@ defmodule SnakeBridge.Runtime do
     }
 
   defp identifier, do: :crypto.strong_rand_bytes(16) |> Base.encode16(case: :lower)
-
-  defp handles(%Handle{} = handle, %Scope{} = scope) do
-    if Handle.valid_for?(handle, scope), do: :ok, else: {:error, Error.new(:stale_handle)}
-  end
-
-  defp handles(%Handle{}, _), do: {:error, Error.new(:scope_required)}
-  defp handles(%Extension{value: value}, scope), do: handles(value, scope)
-  defp handles(value, scope) when is_list(value), do: all(value, scope)
-
-  defp handles(value, scope) when is_map(value) and not is_struct(value),
-    do: all(Map.values(value), scope)
-
-  defp handles(_, _), do: :ok
-
-  defp all(values, scope) do
-    Enum.reduce_while(values, :ok, fn value, :ok ->
-      case handles(value, scope) do
-        :ok -> {:cont, :ok}
-        {:error, _} = error -> {:halt, error}
-      end
-    end)
-  end
 end

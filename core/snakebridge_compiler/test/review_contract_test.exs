@@ -51,7 +51,12 @@ defmodule SnakeBridge.ReviewContractTest do
 
     signature = %{
       "parameters" => [
-        %{"kind" => "positional_only", "type" => "integer"},
+        %{
+          "name" => "x",
+          "kind" => "positional_only",
+          "type" => "integer",
+          "default" => %{"status" => "missing"}
+        },
         %{"kind" => "keyword_only", "default" => %{"status" => "present_unknown"}}
       ],
       "returns" => "unknown"
@@ -159,7 +164,7 @@ defmodule SnakeBridge.ReviewContractTest do
     assert {source, table} = Static.python("Reviewed.Buffer", rows, evidence)
     assert source =~ ":handle"
 
-    assert Enum.map(JSON.decode!(table), &{&1["input"], &1["output"]}) ==
+    assert Enum.map(JSON.decode!(table), &{hd(&1["parameters"])["type"], &1["output"]}) ==
              [{"bytes", "bytes"}, {"bytes", "handle"}, {"handle", "i64"}]
   end
 

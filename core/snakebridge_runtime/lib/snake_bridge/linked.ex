@@ -4,13 +4,12 @@ defmodule SnakeBridge.Linked do
   alias Snakepit.Core.{Error, Handle, Operation, Value.Bytes}
   @impl true
   def lower(%{spec: spec, ref: ref}, slots, scoped) do
-    key = spec["slot"]
-
     with true <- supported?(spec) and is_map(slots),
-         {:ok, value} <- Map.fetch(slots, key),
-         true <- valid(spec["input"], value),
-         true <- scoped or "handle" not in [spec["input"], spec["output"]],
-         true <- parameters?(Map.delete(slots, key), spec["parameters"]) do
+         true <-
+           scoped or
+             (spec["output"] != "handle" and
+                not Enum.any?(spec["parameters"], &(&1["type"] == "handle"))),
+         true <- parameters?(slots, spec["parameters"]) do
       payload = %Operation.Slots{values: slots}
 
       {:ok,
@@ -21,66 +20,78 @@ defmodule SnakeBridge.Linked do
   end
 
   defp parameters?(values, rules) do
-    Enum.all?(rules, &(not &1["required"] or Map.has_key?(values, &1["name"]))) and
-      Enum.all?(values, fn {name, value} ->
-        case Enum.find(rules, &(&1["name"] == name)) do
-          nil ->
-            false
+    Enum.reduce_while(rules, values, fn rule, left ->
+      case Map.fetch(left, rule["name"]) do
+        :error ->
+          if rule["required"], do: {:halt, :error}, else: {:cont, left}
 
-          rule ->
-            (is_nil(value) and rule["nullable"]) or
-              (is_integer(value) and value >= rule["min"] and value <= rule["max"])
-        end
-      end)
+        {:ok, value} ->
+          if parameter?(rule, value),
+            do: {:cont, Map.delete(left, rule["name"])},
+            else: {:halt, :error}
+      end
+    end) == %{}
   end
+
+  defp parameter?(%{"nullable" => true}, nil), do: true
+  defp parameter?(%{"min" => lo, "max" => hi}, v), do: is_integer(v) and v >= lo and v <= hi
+  defp parameter?(rule, v), do: valid(rule["type"], v)
 
   @impl true
   def validate_result(%{spec: spec}, v),
     do: if(supported?(spec) and valid(spec["output"], v), do: :ok, else: :error)
 
   @doc false
-  def supported?(%{"slot" => slot, "parameters" => rules} = spec) when is_list(rules) do
-    id = fn key -> is_binary(key) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, key) end
-
-    length(rules) < 64 and id.(slot) and
-      (rules == [] or spec["input"] == "raster" or
-         (spec["language"] == "python" and
-            spec["input"] not in ["reader", "bmp", "handle", "json_bytes"])) and
-      Enum.all?(rules, fn
-        %{"name" => key, "nullable" => nullable, "min" => low, "max" => high} = r ->
-          map_size(r) == 5 and is_boolean(r["required"]) and id.(key) and is_boolean(nullable) and
-            is_integer(low) and
-            is_integer(high) and low <= high
-
-        _ ->
-          false
-      end) and
-      types?(spec) and
-      length(Enum.uniq([slot | Enum.map(rules, & &1["name"])])) == length(rules) + 1
+  @types ~w(i64 boolean float bytes string list handle json)
+  def supported?(%{
+        "keywords" => keys,
+        "parameters" => rules,
+        "output" => output,
+        "language" => lang
+      })
+      when is_list(rules) and length(rules) <= 64 and is_list(keys) and length(keys) <= 64 and
+             lang in ["python", "rust"] do
+    Enum.all?(rules, &rule?/1) and
+      Enum.uniq_by(rules, & &1["name"]) == rules and
+      (lang == "python" or keys == []) and
+      Enum.filter(Enum.map(rules, & &1["name"]), &(&1 in keys)) == keys and
+      Enum.all?(rules, &(&1["required"] or &1["name"] in keys)) and
+      types?(rules, output, lang)
   end
 
   def supported?(_), do: false
 
-  defp types?(%{"input" => "raster", "output" => "json", "parameters" => []}), do: true
+  defp rule?(%{"name" => name, "type" => t, "required" => req} = r)
+       when is_binary(name) and is_boolean(req) do
+    Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, name) and
+      case r do
+        %{"min" => lo, "max" => hi, "nullable" => n} when map_size(r) == 6 ->
+          t == "i64" and is_boolean(n) and valid(t, lo) and valid(t, hi) and lo <= hi
 
-  defp types?(%{"input" => "raster", "output" => "bytes", "parameters" => rules}),
-    do:
-      Enum.map(rules, & &1["name"]) == ~w(x y width height) and
-        Enum.all?(rules, &(&1["required"] == true and &1["nullable"] == false))
+        _ ->
+          req and map_size(r) == 3
+      end
+  end
 
-  defp types?(%{"language" => "python", "input" => kind, "output" => "bytes"})
-       when kind == "reader", do: true
+  defp rule?(_), do: false
 
-  defp types?(%{"language" => "python", "input" => "json_bytes", "output" => "json"}), do: true
+  defp types?([%{"type" => "raster"}], "json", _), do: true
 
-  defp types?(%{"language" => language, "input" => "bmp", "output" => "list"})
-       when language in ["rust", "python"], do: true
+  defp types?([%{"type" => "raster"} | rect], "bytes", _) do
+    Enum.map(rect, & &1["name"]) == ~w(x y width height) and
+      Enum.all?(rect, &(&1["required"] and &1["nullable"] == false))
+  end
 
-  defp types?(spec) do
-    types = ~w(i64 boolean float bytes string list handle json)
+  defp types?([%{"type" => "reader"}], "bytes", "python"), do: true
+  defp types?([%{"type" => "json_bytes"}], "json", "python"), do: true
+  defp types?([%{"type" => "bmp"}], "list", _), do: true
 
-    spec["input"] in types and spec["output"] in types and
-      not (spec["input"] == "handle" and spec["output"] == "handle")
+  defp types?(rules, out, _) do
+    out in @types and
+      Enum.all?(rules, fn rule ->
+        t = rule["type"]
+        t in @types and (t != "handle" or (length(rules) == 1 and out != "handle"))
+      end)
   end
 
   defp valid("i64", v),

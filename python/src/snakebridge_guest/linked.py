@@ -61,36 +61,47 @@ def file_digest(path):
 
 
 def export_row(row):
-    fields = {"slot", "parameters", "name", "source_sha256", "library", "symbol", "input", "output", "language", "binding_id", "ref"}
+    fields = {"keywords", "parameters", "name", "source_sha256", "library", "symbol", "output", "language", "binding_id", "ref"}
     if type(row) is not dict or set(row) - {"sources"} != fields:
         raise ValueError("invalid export")
+    rules, keys = row["parameters"], row["keywords"]
     if (row["language"] != "python" or not text(row["name"], 256)
             or type(row["library"]) is not str or len(row["library"]) > 256 or not _MODULE.fullmatch(row["library"])
             or type(row["symbol"]) is not str or len(row["symbol"]) > 256 or not _SYMBOL.fullmatch(row["symbol"])
-            or type(row["input"]) is not str or type(row["output"]) is not str
-            or not ((row["input"] in _TYPES and row["output"] in _TYPES)
-                    or (row["input"], row["output"]) in {
-                        ("json_bytes", "json"), ("reader", "bytes"), ("bmp", "list"), ("raster","json"), ("raster","bytes")})
-            or row["input"] == row["output"] == "handle"):
-        raise ValueError("invalid export ownership policy")
-    rules = row["parameters"]
-    names = {row["slot"]}
-    if (type(rules) is not list or len(rules) >= 64 or
-            (rules and row["input"] not in ((_TYPES - {"handle"}) | {"raster"}))):
-        raise ValueError("invalid options")
+            or type(rules) is not list or len(rules) > 64 or type(keys) is not list or len(keys) > 64):
+        raise ValueError("invalid export")
+    names, types = [], []
     for rule in rules:
-        if (type(rule) is not dict or set(rule) != {"name", "min", "max", "nullable", "required"}
-                or type(rule["name"]) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", rule["name"])
-                or type(rule["required"]) is not bool or rule["name"] in names or type(rule["nullable"]) is not bool
+        if type(rule) is not dict or set(rule) not in ({"name","type","required"},
+                {"name","type","required","min","max","nullable"}):
+            raise ValueError("invalid parameter")
+        name, kind = rule["name"], rule["type"]
+        if (type(name) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", name)
+                or name in names or type(rule["required"]) is not bool
+                or not rule["required"] and (name not in keys or "min" not in rule)):
+            raise ValueError("invalid slot")
+        if "min" in rule and (kind != "i64" or type(rule["nullable"]) is not bool
                 or type(rule["min"]) is not int or type(rule["max"]) is not int
-                or rule["min"] > rule["max"]):
-            raise ValueError("invalid option")
-        # Native vectorcall implementations can require interned keyword names.
-        # Intern only bounded names from the installed table, never caller keys.
-        rule["name"] = sys.intern(rule["name"])
-        names.add(rule["name"])
-    if not all(type(k) is str and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", k) for k in names):
-        raise ValueError("invalid slot")
+                or not -(2**63) <= rule["min"] <= rule["max"] < 2**63):
+            raise ValueError("invalid bounds")
+        names.append(name)
+        types.append(kind)
+        if name in keys:
+            rule["name"] = sys.intern(name)
+    out = row["output"]
+    if [name for name in names if name in keys] != keys:
+        raise ValueError("invalid keyword placement")
+    if types[:1] == ["raster"]:
+        valid = not keys and ((len(types) == 1 and out == "json") or
+                (names[1:] == ["x","y","width","height"] and out == "bytes"
+                 and all(r.get("nullable") is False for r in rules[1:])))
+    elif len(types) == 1 and types[0] in ("json_bytes","reader","bmp"):
+        valid = not keys and out == {"json_bytes":"json","reader":"bytes","bmp":"list"}[types[0]]
+    else:
+        valid = (out in _TYPES and all(t in _TYPES for t in types)
+                 and ("handle" not in types or (len(types) == 1 and out != "handle")))
+    if not valid:
+        raise ValueError("invalid export ownership policy")
     sources = row.get("sources", {})
     if type(sources) is not dict or not all(
             re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", k, re.ASCII) and type(v) is str and _DIGEST.fullmatch(v)
@@ -335,44 +346,37 @@ class Handler:
         if roots["type"] != "slots":
             raise ValueError("expected named arguments")
         values = unique_pairs(roots["value"])
-        payload = values.pop(row["slot"])
-        if not row["parameters"] and values:
-            raise ValueError("unexpected arguments")
-        if row["input"] == "handle":
-            if scope is None or scope != self.scope:
-                raise ValueError("invalid scope")
-            if set(payload) != {"type", "value"} or payload["type"] != "handle":
-                raise ValueError("handle required")
-            arg = self.buffer(payload["value"])
-        else:
-            kind = row["input"]
-            domain = "bytes" if kind in ("reader", "bmp", "json_bytes","raster") else kind
-            if row["parameters"]:
-                primary = load(payload, domain)
-                options = {}
-                for rule in row["parameters"]:
-                    name = rule["name"]
-                    if rule["required"] and name not in values:
-                        raise ValueError("missing required argument")
-                    if name in values:
-                        item = values.pop(name)
-                        if rule["nullable"] and item == {"type": "null"}:
-                            options[name] = None
-                        else:
-                            value = load(item, "i64")
-                            if not rule["min"] <= value <= rule["max"]:
-                                raise ValueError("option range")
-                            options[name] = value
-                if values:
-                    raise ValueError("unknown option")
-                arg = primary, options
+        args, options = [], {}
+        for rule in row["parameters"]:
+            name, kind = rule["name"], rule["type"]
+            if name not in values:
+                if rule["required"]:
+                    raise ValueError("missing required argument")
+                continue
+            item = values.pop(name)
+            if kind == "handle":
+                if (scope is None or scope != self.scope or set(item) != {"type", "value"}
+                        or item["type"] != "handle"):
+                    raise ValueError("invalid scoped handle")
+                value = self.buffer(item["value"])
+            elif rule.get("nullable") and item == {"type": "null"}:
+                value = None
             else:
-                arg = load(payload, domain)
+                domain = "bytes" if kind in ("reader", "bmp", "json_bytes","raster") else kind
+                value = load(item, domain)
+                if "min" in rule and not rule["min"] <= value <= rule["max"]:
+                    raise ValueError("argument range")
+            if name in row["keywords"]:
+                options[name] = value
+            else:
+                args.append(value)
+        if values:
+            raise ValueError("unknown argument")
         if row["output"] == "handle" and (
             scope is None or self.scope != scope or len(self.objects) >= 32
         ):
             raise ValueError("invalid scope")
-        return (row, func), arg, scope
+        return (row, func), (args, options), scope
 
     def invoke(self, prepared, budget_ms):
         binding, arg, scope = prepared
@@ -402,26 +406,26 @@ class Handler:
                 return dict(type="null"), None, ("close", None)
             raise ValueError("unknown control")
         row, func = binding
+        args, options = arg
+        rules = row["parameters"]
+        kind = rules[0]["type"] if rules else None
         try:
-            if row["input"] == "reader":
-                with func(io.BytesIO(arg)) as reader:
+            if kind == "reader":
+                with func(io.BytesIO(args[0])) as reader:
                     result = reader.read(262_145)
                     if len(result) > 262_144:
                         raise ConversionLimit("reader output limit")
-            elif row["input"] == "raster":
+            elif kind == "raster":
                 from .raster import process
-                data, rect = arg if row["parameters"] else (arg, None)
-                result = process(func, data, rect)
-            elif row.get("parameters"):
-                primary, options = arg
-                result = func(primary, **options)
-            elif row["input"] == "bmp":
-                with func(io.BytesIO(arg), formats=["BMP"]) as image:
+                rect = {r["name"]: v for r, v in zip(rules[1:],args[1:])}
+                result = process(func, args[0], rect or None)
+            elif kind == "bmp":
+                with func(io.BytesIO(args[0]), formats=["BMP"]) as image:
                     result = list(image.size)
             else:
-                if row["input"] == "json_bytes":
-                    check_integer_tokens(arg)
-                result = func(arg)
+                if kind == "json_bytes":
+                    check_integer_tokens(args[0])
+                result = func(*args, **options)
         except Exception as error:
             return failure("foreign_error", error, foreign=True)
         try:

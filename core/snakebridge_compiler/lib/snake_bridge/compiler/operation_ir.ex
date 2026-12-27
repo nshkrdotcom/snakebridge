@@ -11,6 +11,29 @@ defmodule SnakeBridge.Compiler.OperationIR do
   @enforce_keys [:language, :origin, :item, :projection, :abi, :kind, :semantic, :lowering]
   defstruct @enforce_keys ++ [equivalence: nil]
 
+  def required(name, type), do: %{name: name, type: type, required: true}
+
+  def linked(language, library, symbol, projection, parameters, output, errors, lowering) do
+    names = Enum.map(parameters, & &1.name)
+
+    unless length(names) <= 64 and Enum.uniq(names) == names and
+             Enum.all?(names, &Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, &1)),
+           do: raise(ArgumentError, "invalid linked parameters")
+
+    %__MODULE__{
+      language: language,
+      origin: %{status: :declared, family: library},
+      item: symbol,
+      projection: to_string(projection),
+      kind: :call,
+      abi: "owned/2",
+      semantic: %{parameters: parameters, output: output, errors: errors, conversion: projection},
+      lowering: lowering
+    }
+  end
+
+  def fixed(ir), do: for(%{required: true, name: name} <- ir.semantic.parameters, do: name)
+
   @doc "A reviewed declaration enters the same selection, identity and emission path as discovery."
   def declared(language, signature, evidence), do: Schema.declare(language, signature, evidence)
 

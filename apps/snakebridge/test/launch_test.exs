@@ -34,9 +34,8 @@ defmodule SnakeBridge.LaunchTest do
         "language" => "rust",
         "library" => "fixture",
         "symbol" => "echo",
-        "input" => "string",
-        "slot" => "value",
-        "parameters" => [],
+        "keywords" => [],
+        "parameters" => [%{"name" => "value", "type" => "string", "required" => true}],
         "output" => "string",
         "source_sha256" => h,
         "binding_id" => h,
@@ -220,7 +219,13 @@ defmodule SnakeBridge.LaunchTest do
           [],
           [row, row],
           [Map.put(row, "extra", true)],
-          [%{row | "input" => "handle", "output" => "handle"}],
+          [
+            %{
+              row
+              | "parameters" => [%{"name" => "value", "required" => true, "type" => "handle"}],
+                "output" => "handle"
+            }
+          ],
           [%{row | "binding_id" => "not-a-digest"}],
           [put_in(row, ["ref", "operation_id"], "invalid")]
         ] do

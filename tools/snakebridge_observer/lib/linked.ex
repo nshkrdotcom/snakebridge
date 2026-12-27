@@ -67,7 +67,16 @@ defmodule SnakeBridge.Observer.Linked do
       keywords: Map.new(entry["keywords"] || %{}, fn {k, rules} -> {route.(k), rules} end),
       conversions: Map.get(entry, "conversions", %{}),
       rename: Map.new(entry["rename"] || %{}, fn {k, v} -> {route.(k), v} end),
-      types: Map.new(entry["types"] || %{}, fn {k, [a, b]} -> {route.(k), {a, b}} end),
+      types:
+        Map.new(entry["types"] || %{}, fn {k, types}
+                                          when is_list(types) and length(types) in 1..65 ->
+          {out, inputs} = List.pop_at(types, -1)
+
+          unless Enum.all?(types, &(&1 in ~w(string bytes boolean float i64 json))),
+            do: raise(ArgumentError, "invalid type domain")
+
+          {route.(k), {inputs, out}}
+        end),
       alternatives:
         Map.new(entry["alternatives"] || %{}, fn {lib, pairs} ->
           {lib, Enum.map(pairs, fn [key, val] -> {key, val} end)}

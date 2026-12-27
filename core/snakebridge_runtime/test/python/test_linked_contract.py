@@ -38,7 +38,7 @@ def value_handle(h, key):
 
 class LinkedFailureTests(unittest.TestCase):
     def call(self, h, function, output="i64"):
-        return h.invoke((({"input": "i64", "output": output}, function), 1, h.scope), 1000)
+        return h.invoke((({"parameters": [{"type":"i64"}], "output": output}, function), ([1],{}), h.scope), 1000)
 
     def test_foreign_message_type_and_followup_are_preserved(self):
         h = handler()
@@ -94,7 +94,7 @@ class LinkedFailureTests(unittest.TestCase):
         h = handler()
         tagged = value_handle(h, "original")
         reference = dict(operation_id="operation", interface_id="interface")
-        h.exports["size"] = ({"input": "handle", "output": "i64", "ref": reference, "slot":"value", "parameters":[]}, len)
+        h.exports["size"] = ({"output": "i64", "ref": reference, "keywords":[], "parameters":[dict(name="value",type="handle",required=True)]}, len)
         operation = dict(namespace="python", name="size", ref=reference, payload=dict(type="slots", value=[["value", tagged]]))
         for _ in range(2):
             prepared = h.prepare(operation, h.scope)
@@ -111,8 +111,8 @@ class LinkedFailureTests(unittest.TestCase):
             self.call(handler(), exiting)
 
     def test_static_rows_and_interpreter_identity_are_verified(self):
-        row = dict(slot="value", parameters=[], name="bad", language="python", library="no_such_module", symbol="bad",
-                   input="handle", output="handle", source_sha256="a" * 64,
+        row = dict(keywords=[], parameters=[dict(name="value",type="handle",required=True)], name="bad", language="python", library="no_such_module", symbol="bad",
+                   output="handle", source_sha256="a" * 64,
                    binding_id="b" * 64, ref=dict(operation_id="c" * 64, interface_id="d" * 64))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "exports.json")
@@ -124,7 +124,7 @@ class LinkedFailureTests(unittest.TestCase):
             base, launcher = Path(directory, "base.exe"), Path(directory, "launcher.exe")
             base.write_bytes(b"interpreter")
             launcher.write_bytes(b"redirector")
-            row.update(name="retain", library="builtins", symbol="bytearray", input="bytes",
+            row.update(name="retain", library="builtins", symbol="bytearray", parameters=[dict(name="value",type="bytes",required=True)],
                        source_sha256=linked.file_digest(base))
             path.write_text(json.dumps([row]))
             with patch.object(sys, "platform", "win32"), \

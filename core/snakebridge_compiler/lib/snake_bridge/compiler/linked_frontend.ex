@@ -151,17 +151,16 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                 "unsupported_stub_declaration"
 
               true ->
-                case stub_types(stubs[route], sig, get_in(policy, [:alternatives, lib]) || []) do
-                  {:error, reason} ->
-                    reason
+                hint = get_in(policy, [:types, route])
 
-                  stub ->
-                    python_shape(
-                      sig,
-                      get_in(policy, [:types, route]),
-                      stub,
-                      get_in(policy, [:conversions, lib])
-                    )
+                case stub_types(
+                       stubs[route],
+                       sig,
+                       get_in(policy, [:alternatives, lib]) || [],
+                       hint
+                     ) do
+                  {:error, reason} -> reason
+                  stub -> python_shape(sig, hint, stub, get_in(policy, [:conversions, lib]))
                 end
             end
 
@@ -257,32 +256,53 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   # A stub may narrow an untyped live callable. It never contributes a route.
-  defp stub_types(nil, _, _), do: nil
+  defp stub_types(nil, _, _, _), do: nil
 
-  defp stub_types(rows, live, preferences) do
-    if length(rows) > 1 and not Enum.all?(rows, &(&1["overload"] == true)) do
-      {:error, "duplicate_stub_declaration"}
-    else
-      case Enum.uniq(Enum.map(rows, &stub_signature(&1, live, preferences))) do
-        [one] -> one
-        _ -> {:error, "ambiguous_stub_overload"}
+  defp stub_types(rows, %{"parameters" => live}, preferences, hint) do
+    alternatives =
+      for row <- rows do
+        with [%{"parameters" => params, "alternatives" => out}] <- row["signatures"],
+             true <-
+               length(params) == length(live) and Enum.all?(Enum.zip(params, live), &same_slot?/1) do
+          inputs = for p <- required(params), do: choose(p["alternatives"], preferences)
+          {inputs, choose(out, preferences)}
+        else
+          _ -> :incompatible
+        end
       end
+
+    cond do
+      length(rows) > 1 and not Enum.all?(rows, &(&1["overload"] == true)) ->
+        {:error, "duplicate_stub_declaration"}
+
+      :incompatible in alternatives ->
+        {:error, "conflicting_stub_signature"}
+
+      true ->
+        hints = if hint, do: List.wrap(elem(hint, 0)), else: []
+        # A result preference cannot disambiguate overlapping input domains.
+        possible =
+          Enum.reject(Enum.uniq(alternatives), fn {inputs, _} ->
+            Enum.any?(Enum.zip(inputs, hints), fn {a, b} ->
+              a in ~w(string bytes boolean float i64) and b in ~w(string bytes boolean float i64) and
+                a != b and not (b == "boolean" and a == "i64")
+            end)
+          end)
+
+        case possible do
+          [one] -> one
+          [] -> {:error, "conflicting_type_policy"}
+          _ -> {:error, "ambiguous_stub_overload"}
+        end
     end
   end
 
-  defp stub_signature(
-         %{"signatures" => [%{"parameters" => [first | _] = params, "alternatives" => out}]},
-         %{"parameters" => runtime},
-         preferences
-       ) do
-    if length(params) == length(runtime) and Enum.zip(params, runtime) |> Enum.all?(&same_slot?/1) do
-      {choose(first["alternatives"], preferences), choose(out, preferences)}
-    else
-      {:error, "conflicting_stub_signature"}
-    end
+  defp required(params) do
+    for p <- params,
+        p["kind"] not in ["var_positional", "var_keyword"],
+        p["default"]["status"] == "missing",
+        do: p
   end
-
-  defp stub_signature(_, _, _), do: {:error, "unsupported_stub_signature"}
 
   defp same_slot?({stub, live}) do
     name = stub["name"]
@@ -304,48 +324,50 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     Enum.find_value(preferences, :unsupported, fn {name, type} -> if name in choices, do: type end)
   end
 
-  defp python_shape(%{"parameters" => [first | rest], "returns" => out}, hint, stub, conversion) do
-    optional =
-      Enum.all?(
-        rest,
-        &(&1["kind"] in ["var_keyword", "var_positional"] or
-            &1["default"]["status"] in ["literal", "present_unknown"])
-      )
-
-    {a, b} = hint || {nil, nil}
-    {x, y} = stub || {nil, nil}
-    input = resolve(first["type"], x, a)
+  @copied ~w(string bytes boolean float i64 json)
+  defp python_shape(%{"parameters" => params, "returns" => out}, hint, stub, conversion) do
+    fixed = required(params)
+    n = length(fixed)
+    unknown = List.duplicate(nil, n)
+    {a, b} = hint || {unknown, nil}
+    {x, y} = stub || {unknown, nil}
+    hints = List.wrap(a)
+    inputs = for {p, t, h} <- Enum.zip([fixed, x, hints]), do: resolve(p["type"], t, h)
     output = resolve(out, y, b)
 
     cond do
-      first["kind"] not in ["positional_only", "positional_or_keyword"] or not optional ->
-        "requires_one_positional_argument"
+      n > 64 or length(hints) != n or length(x) != n ->
+        "conflicting_type_policy"
+
+      n == 0 and params != [] ->
+        "requires_explicit_projection"
 
       conversion == "compression" and hint != nil ->
         "conflicting_type_policy"
 
-      :conflict in [input, output] ->
+      :conflict in [output | inputs] ->
         "conflicting_type_policy"
 
-      conversion == "compression" or (conversion == "image" and input == :unsupported) ->
-        specialize(conversion, [first | rest], out)
+      (conversion == "compression" or (conversion == "image" and inputs == [:unsupported])) and
+        n == 1 and hd(fixed) == hd(params) and
+          hd(params)["kind"] in ["positional_only", "positional_or_keyword"] ->
+        specialize(conversion, params, out)
 
-      conversion == "deserialize_json" and {input, output} == {"bytes", "json"} ->
+      conversion == "deserialize_json" and {inputs, output} == {["bytes"], "json"} ->
         {"json_bytes", "json", :deserialize_json}
 
-      input == "bytes" and (output == "bytes" or (first["type"] == "unknown" and x == nil)) ->
+      Enum.any?(Enum.zip([inputs, fixed, x]), fn {type, p, t} ->
+        type == "bytes" and (output == "bytes" or (p["type"] == "unknown" and t == nil))
+      end) ->
         "requires_reviewed_byte_conversion"
 
-      input not in ~w(string bytes boolean float i64 json) or
-          output not in ~w(string bytes boolean float i64 json) ->
+      Enum.any?([output | inputs], &(&1 not in @copied)) ->
         "unsupported_or_missing_type"
 
       true ->
-        {input, output, :direct}
+        {inputs, output, :direct}
     end
   end
-
-  defp python_shape(_, _, _, _), do: "requires_one_positional_argument"
 
   # A policy selects a family of call shapes, never a symbol.
   defp specialize(
@@ -453,8 +475,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
        ),
        do: {"bmp", "list", :dimensions}
 
-  defp rust_shape(%{"owner" => nil, "args" => [arg], "result" => out, "generic" => false}, _) do
-    case Static.owned_types(arg, out) do
+  defp rust_shape(%{"owner" => nil, "args" => args, "result" => out, "generic" => false}, _) do
+    case Static.owned_types(args, out) do
       nil -> "unsupported_owned_types"
       {input, output} -> {input, output, :direct}
     end
@@ -488,33 +510,28 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             true -> :infallible
           end
 
-        semantics = %{
-          input: input,
-          output: output,
-          errors: errors,
-          conversion: adapter,
-          slot: primary_slot(item),
-          parameters: opts
-        }
+        fixed = fixed_parameters(lang, item, input)
+        parameters = fixed ++ opts
 
-        semantics =
-          if adapter == :reader, do: Map.put(semantics, :output_limit, 262_144), else: semantics
+        keywords =
+          if lang == :python do
+            native = hd(item["signatures"])["parameters"]
+            keys = for %{"kind" => "keyword_only", "name" => key} <- native, do: key
+            for p <- parameters, not p.required or p.name in keys, do: p.name
+          else
+            []
+          end
 
-        ir = %OperationIR{
-          language: lang,
-          origin: %{status: :declared, family: lib},
-          item: symbol,
-          projection: to_string(adapter),
-          kind: :call,
-          abi: "owned/1",
-          semantic: semantics,
-          lowering: %{
+        ir =
+          OperationIR.linked(lang, lib, symbol, adapter, parameters, output, errors, %{
             adapter: adapter,
             args: item["args"],
             result: item["result"],
+            keywords: keywords,
             signature: item["signature"] || item["signatures"]
-          }
-        }
+          })
+
+        ir = if adapter == :reader, do: put_in(ir.semantic[:output_limit], 262_144), else: ir
 
         Map.merge(base, %{
           reason: nil,
@@ -524,8 +541,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             ir: ir,
             source: digest,
             name: name,
-            arity: 2,
-            fixed: ["arg"]
+            arity: 1 + length(fixed),
+            fixed: OperationIR.fixed(ir)
           }
         })
 
@@ -534,15 +551,20 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end
   end
 
-  defp primary_slot(%{"signatures" => [%{"parameters" => [%{"name" => key} | _]}]})
-       when is_binary(key), do: key
+  defp fixed_parameters(:python, item, input) do
+    params = required(hd(item["signatures"])["parameters"])
+    true = length(params) == length(List.wrap(input))
+    Enum.zip_with(params, List.wrap(input), fn p, t -> OperationIR.required(p["name"], t) end)
+  end
 
-  defp primary_slot(_), do: "value"
+  defp fixed_parameters(:rust, _, input) do
+    Enum.with_index(List.wrap(input), fn t, i -> OperationIR.required("arg#{i}", t) end)
+  end
 
   defp reviewed_options(_, _, rules, _) when rules == %{}, do: []
 
   defp reviewed_options(
-         %{"signatures" => [%{"parameters" => [_ | params]}]},
+         %{"signatures" => [%{"parameters" => params}]},
          {_, _, adapter},
          rules,
          constants
@@ -574,7 +596,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                  low >= -9_223_372_036_854_775_808 and high <= 9_223_372_036_854_775_807,
                do: raise(ArgumentError, "invalid integer range for #{key}")
 
-        %{name: key, required: false, min: low, max: high, nullable: nullable}
+        %{name: key, type: "i64", required: false, min: low, max: high, nullable: nullable}
       end
 
     if length(options) != map_size(rules), do: raise(ArgumentError, "unverified optional keyword")

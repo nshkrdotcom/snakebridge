@@ -158,9 +158,8 @@ defmodule SnakeBridge.AdmissionTest do
 
     definition = %{
       spec: %{
-        "slot" => "value",
-        "parameters" => [],
-        "input" => "string",
+        "keywords" => [],
+        "parameters" => [%{"name" => "value", "type" => "string", "required" => true}],
         "output" => "string",
         "language" => "python",
         "name" => "copy"
@@ -198,7 +197,15 @@ defmodule SnakeBridge.AdmissionTest do
 
     assert {:ok, _} = SnakeBridge.Authority.lower(shared, %{"arg0" => "λ"}, false)
     assert :error = SnakeBridge.Authority.validate_result(shared, bad)
-    bytes = %{definition | spec: %{definition.spec | "input" => "bytes", "output" => "bytes"}}
+
+    bytes = %{
+      definition
+      | spec: %{
+          definition.spec
+          | "parameters" => [%{"name" => "value", "required" => true, "type" => "bytes"}],
+            "output" => "bytes"
+        }
+    }
 
     assert {:ok, _} =
              SnakeBridge.Linked.lower(bytes, %{"value" => %Value.Bytes{data: bad}}, false)

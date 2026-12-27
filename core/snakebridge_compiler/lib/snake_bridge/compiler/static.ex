@@ -65,24 +65,21 @@ defmodule SnakeBridge.Compiler.Static do
         true -> :infallible
       end
 
-    ir = %OperationIR{
-      language: if(language == "rust", do: :rust, else: :python),
-      origin: %{status: :declared, family: library},
-      item: symbol,
-      projection: "unary",
-      kind: :call,
-      abi: "owned/1",
-      semantic: %{input: input, output: output, errors: errors, slot: "value", parameters: []},
-      lowering: %{
-        library: library,
-        symbol: symbol,
-        args: raw["args"],
-        result: raw["result"],
-        errors: errors
-      }
-    }
+    lang = if language == "rust", do: :rust, else: :python
 
-    {:ok, %{name: name, arity: 2, ir: ir, source: digest}}
+    ir =
+      OperationIR.linked(
+        lang,
+        library,
+        symbol,
+        :direct,
+        [OperationIR.required("value", input)],
+        output,
+        errors,
+        %{args: raw["args"], result: raw["result"], keywords: []}
+      )
+
+    {:ok, %{name: name, arity: 1 + length(OperationIR.fixed(ir)), ir: ir, source: digest}}
   end
 
   defp source(language, name, library, symbol, evidence) do
@@ -144,8 +141,7 @@ defmodule SnakeBridge.Compiler.Static do
           "source_sha256" => digest,
           "library" => ir.origin.family,
           "symbol" => ir.item,
-          "input" => ir.semantic.input,
-          "slot" => ir.semantic.slot,
+          "keywords" => ir.lowering.keywords,
           "parameters" => ir.semantic.parameters,
           "output" => ir.semantic.output,
           "language" => language,
@@ -165,26 +161,27 @@ defmodule SnakeBridge.Compiler.Static do
 
       slots =
         "%{" <>
-          Enum.map_join([{e["slot"], "arg"} | args], ", ", fn {key, v} ->
+          Enum.map_join(args, ", ", fn {key, v} ->
             inspect(key) <> " => " <> v
           end) <> "}"
 
       required = Enum.map_join(args, "", fn {_, v} -> ", " <> v end)
-      required_types = String.duplicate(", integer()", length(args))
+      required_types = Enum.map_join(fixed, "", &(", " <> input_type(&1.type)))
 
       Enum.map_join(arities, "\n", fn arity ->
         {params, types, options} =
-          if arity > 2 + length(args),
+          if arity > 1 + length(args),
             do: {", options", ", map() | list()", ", options, #{inspect(names)}"},
             else: {"", "", ""}
 
         Compiler.wrapper(
           e["name"],
-          "ctx, arg" <> required <> params,
-          ", " <> input_type(e["input"]) <> required_types <> types,
+          "ctx" <> required <> params,
+          required_types <> types,
           Map.fetch!(@types, e["output"]),
           String.trim(
-            "Call #{e["library"]}.#{e["symbol"]}.\n\n" <> projection_doc(e["input"], doc)
+            "Call #{e["library"]}.#{e["symbol"]}.\n\n" <>
+              projection_doc(get_in(fixed, [Access.at(0), :type]), doc)
           ),
           "SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots}, #{inspect(result)}#{options})"
         )
@@ -290,9 +287,10 @@ defmodule SnakeBridge.Compiler.Static do
   defp rust_row(_, _), do: {:error, :unsupported_signature}
 
   @doc false
-  def owned_types(arg, out) do
-    if not fallible?(arg) and Map.has_key?(@rust, arg) and Map.has_key?(@rust, out),
-      do: {@rust[arg], @rust[out]}
+  def owned_types(args, out) do
+    if length(args) <= 64 and Enum.all?(args, &(not fallible?(&1) and Map.has_key?(@rust, &1))) and
+         Map.has_key?(@rust, out),
+       do: {Enum.map(args, &Map.fetch!(@rust, &1)), @rust[out]}
   end
 
   @doc false
@@ -418,28 +416,40 @@ defmodule SnakeBridge.Compiler.Static do
     "#{path}(&Vec::<u8>::read(v,b)?)#{@foreign}.to_mime_type().to_owned().write()"
   end
 
-  defp call(path, %{"args" => [input], "result" => out}, _) do
+  defp call(path, %{"args" => inputs, "result" => out}, _) do
+    arguments =
+      Enum.map_join(Enum.with_index(inputs), ",", fn {type, i} ->
+        "<#{type}>::read(args[#{i}],b)?"
+      end)
+
     suffix = if fallible?(out), do: ".map_err(snakepit_guest::HandlerError::Foreign)?", else: ""
-    "#{path}(<#{input}>::read(v,b)?)#{suffix}.write()"
+    "#{path}(#{arguments})#{suffix}.write()"
   end
 
   defp dispatch(exports, lookup) do
     entries = JSON.decode!(exports)
 
     raster =
-      case Enum.uniq(for %{"input" => "raster", "library" => lib} <- entries, do: lib) do
+      case Enum.uniq(
+             for %{"parameters" => [%{"type" => "raster"} | _], "library" => lib} <- entries,
+                 do: lib
+           ) do
         [] -> ""
         [lib] -> String.replace(@raster, "__CRATE__", lib)
       end
 
     arms =
       for e <- entries do
-        slots = JSON.encode!([e["slot"] | Enum.map(e["parameters"], & &1["name"])])
+        slots = JSON.encode!(Enum.map(e["parameters"], & &1["name"]))
+        input = get_in(e, ["parameters", Access.at(0), "type"])
+        target = lookup.(e)
+        init = if target["adapter"] in [nil, :direct], do: "", else: "let v=args[0];"
+        params = if e["parameters"] == [], do: "_,_", else: "args,b"
         path = e["library"] <> "::" <> e["symbol"]
 
         """
-        Export{retain: #{e["output"] == "handle"},borrow: #{e["input"] == "handle"},name: "#{e["name"]}",operation:"#{e["ref"]["operation_id"]}",interface:"#{e["ref"]["interface_id"]}",
-          slots: &#{slots}, call: |args,b| {let v=args[0]; #{call(path, lookup.(e), e["input"])}}},
+        Export{retain: #{e["output"] == "handle"},borrow: #{input == "handle"},name: "#{e["name"]}",operation:"#{e["ref"]["operation_id"]}",interface:"#{e["ref"]["interface_id"]}",
+          slots: &#{slots}, call: |#{params}| {#{init} #{call(path, target, input)}}},
         """
       end
 

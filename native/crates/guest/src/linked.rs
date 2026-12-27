@@ -136,11 +136,10 @@ impl Table {
         {
             return Err("exports must be strictly ordered");
         }
-        if exports.iter().any(|e| {
-            e.slots.is_empty()
-                || e.slots.len() > 64
-                || (e.borrow && (e.retain || e.slots.len() != 1))
-        }) {
+        if exports
+            .iter()
+            .any(|e| e.slots.len() > 64 || (e.borrow && (e.retain || e.slots.len() != 1)))
+        {
             return Err("unsupported ownership policy");
         }
         Ok(Self {

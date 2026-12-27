@@ -14,6 +14,7 @@ defmodule SnakeBridge.Compiler.Raster do
   @rectangle (for key <- ~w(x y width height) do
                 %{
                   name: key,
+                  type: "i64",
                   required: true,
                   nullable: false,
                   min: if(key in ["x", "y"], do: 0, else: 1),
@@ -37,21 +38,26 @@ defmodule SnakeBridge.Compiler.Raster do
 
           semantic =
             Map.merge(ir.semantic, %{
-              input: "raster",
               output: output,
               conversion: action,
-              parameters: params,
+              parameters: [SnakeBridge.Compiler.OperationIR.required("data", "raster") | params],
               raster: @limits
             })
 
-          lowering = Map.merge(ir.lowering, %{adapter: action, steps: steps})
+          lowering = Map.merge(ir.lowering, %{adapter: action, steps: steps, keywords: []})
           contract = %{ir | semantic: semantic, lowering: lowering, projection: name}
 
           %{
             row
             | route: route,
               selection: %{name: name},
-              projection: %{p | ir: contract, name: name, arity: 2 + length(params)},
+              projection: %{
+                p
+                | ir: contract,
+                  name: name,
+                  fixed: SnakeBridge.Compiler.OperationIR.fixed(contract),
+                  arity: 1 + length(semantic.parameters)
+              },
               provenance: [row.provenance | steps]
           }
         end

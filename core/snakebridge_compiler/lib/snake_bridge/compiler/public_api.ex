@@ -37,7 +37,9 @@ defmodule SnakeBridge.Compiler.PublicAPI do
     end
   end
 
-  defp shape(%{ir: %{abi: "owned/1"}} = p, "positional"), do: {:ok, p}
+  defp shape(%{ir: %{abi: "owned/2"}} = p, convention) do
+    if convention == arguments(p), do: {:ok, p}, else: {:error, :unsupported_convention}
+  end
 
   defp shape(%{ir: %{language: :python}, symbol: _} = p, "args_kwargs"),
     do: {:ok, %{p | fixed: nil, arity: 3}}
@@ -52,6 +54,13 @@ defmodule SnakeBridge.Compiler.PublicAPI do
   defp shape(%{ir: %{language: :rust}} = p, "positional"), do: {:ok, p}
   defp shape(_, _), do: {:error, :unsupported_convention}
 
+  defp arguments(%{ir: %{abi: "owned/2"}} = p) do
+    if length(Compiler.arities(p)) == 2, do: "positional_with_options", else: "positional"
+  end
+
+  defp arguments(%{fixed: nil, ir: %{language: :python}}), do: "args_kwargs"
+  defp arguments(_), do: "positional"
+
   def describe(module, row) do
     p = row.projection
 
@@ -60,11 +69,7 @@ defmodule SnakeBridge.Compiler.PublicAPI do
       "module" => module,
       "name" => p.name,
       "arities" => Compiler.arities(p),
-      "arguments" =>
-        if(Map.get(p, :fixed) == nil and p.ir.language == :python,
-          do: "args_kwargs",
-          else: "positional"
-        ),
+      "arguments" => arguments(p),
       "returns" => "tagged_result",
       "outcome" => Compiler.outcome_name(p.name),
       "errors" => "structured"

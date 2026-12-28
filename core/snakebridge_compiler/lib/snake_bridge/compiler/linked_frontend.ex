@@ -651,6 +651,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         ir =
           OperationIR.linked(lang, lib, symbol, adapter, parameters, output, errors, %{
             adapter: adapter,
+            definition: Map.take(item, ~w(origin declared_in declared_name)),
             args: item["args"],
             reader_default: item["reader_default"],
             result: item["result"],

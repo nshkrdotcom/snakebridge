@@ -198,6 +198,7 @@ defmodule SnakeBridge.ReviewContractTest do
     assert %{reason: "conflicting_stub_signature"} = plan.("keyword_only", "int", "str")
     a = plan.("positional_only", "str", nil).operation
     b = plan.("keyword_only", "str", nil).operation
+    assert a.origin_status == "observed"
     assert a.operation_id == b.operation_id
     assert a.interface_id == b.interface_id
     refute a.binding_id == b.binding_id
@@ -233,6 +234,23 @@ defmodule SnakeBridge.ReviewContractTest do
 
     spec =
       lib.([a, b], %{"alpha::copy" => :retain, "beta::size" => :borrow})
+
+    changed =
+      update_in(a["items"], fn [item] ->
+        [Map.merge(item, %{"declared_in" => ["inner"], "declared_name" => "source"})]
+      end)
+
+    binding = fn source ->
+      {:ok, plan} = Surface.plan([lib.([source], %{})])
+      [entry] = hd(plan.libraries).entries
+      entry.operation
+    end
+
+    original = binding.(a)
+    moved = binding.(changed)
+    assert original.operation_id == moved.operation_id
+    assert original.interface_id == moved.interface_id
+    refute original.binding_id == moved.binding_id
 
     assert {:ok, [%{guest: [table, driver]}]} = Surface.generate([spec])
 

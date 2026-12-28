@@ -22,7 +22,7 @@ defmodule SnakeBridge.Compiler.OperationIR do
 
     %__MODULE__{
       language: language,
-      origin: %{status: :declared, family: library},
+      origin: %{status: :observed, family: library},
       item: symbol,
       projection: to_string(projection),
       kind: :call,

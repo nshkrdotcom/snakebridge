@@ -10,7 +10,7 @@ rows = [
   ~w(invalid_retained linked_fixture invalid_retained bytes handle),
   ~w(sqrt math sqrt i64 float),
   ~w(factorial math factorial i64 i64),
-  ~w(retain builtins bytearray bytes handle),
+  ~w(retain copy copy bytes handle),
   ~w(size builtins len handle i64),
   ~w(sort builtins sorted list list),
   ~w(compress zlib compress bytes bytes)
@@ -34,12 +34,12 @@ python =
     types: declarations,
     conversions: %{
       ["linked_fixture", "invalid_retained"] => :retain,
+      ["copy", "copy"] => :retain,
       ["builtins", "len"] => :borrow,
       ["builtins", "sorted"] => :list,
       ["zlib", "compress"] => "copy_bytes"
     },
-    rename: names,
-    constructors: [["builtins", "bytearray"]]
+    rename: names
   })
   |> Map.put(:preferred, Map.keys(names))
 

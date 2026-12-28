@@ -180,13 +180,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                 end
             end
 
-          %{"identity" => [^lib, _], "kind" => "construct", "signatures" => "unknown"} ->
-            if route in Map.get(policy, :constructors, []) and
-                 get_in(policy, [:types, route]) == {["bytes"], "handle"} and is_nil(stubs[route]) and
-                 not MapSet.member?(stub_failures, route),
-               do: {["bytes"], "handle", :direct},
-               else: "requires_sync_module_function"
-
           _ ->
             "requires_sync_module_function"
         end
@@ -605,7 +598,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         parameters = fixed ++ opts
 
         keywords =
-          if lang == :python and is_list(item["signatures"]) do
+          if lang == :python do
             native = hd(item["signatures"])["parameters"]
             keys = for %{"kind" => "keyword_only", "name" => key} <- native, do: key
             for p <- parameters, not p.required or p.name in keys, do: p.name
@@ -634,9 +627,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         Map.merge(base, %{reason: reason, projection: nil})
     end
   end
-
-  defp fixed_parameters(:python, %{"signatures" => "unknown"}, input),
-    do: fixed_parameters(:rust, nil, input)
 
   defp fixed_parameters(:python, item, input) do
     params = required(hd(item["signatures"])["parameters"])

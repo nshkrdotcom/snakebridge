@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/snakebridge.png" alt="SnakeBridge Logo" width="225" height="225">
+  <img src="assets/snakebridge-225.jpg" alt="SnakeBridge Logo" width="225" height="225">
 </p>
 
 [![Hex.pm](https://img.shields.io/hexpm/v/snakebridge.svg)](https://hex.pm/packages/snakebridge)

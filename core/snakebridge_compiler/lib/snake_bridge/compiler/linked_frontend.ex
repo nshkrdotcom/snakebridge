@@ -160,7 +160,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               true ->
                 hint = get_in(policy, [:types, route])
 
-                case stub_types(
+                case reconcile_stubs(
                        stubs[route],
                        sig,
                        get_in(policy, [:alternatives, lib]) || [],
@@ -295,34 +295,30 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   # A stub may narrow an untyped live callable. It never contributes a route.
-  defp stub_types(nil, _, _, _, _), do: nil
+  defp reconcile_stubs(nil, _, _, _, _), do: nil
 
-  defp stub_types(rows, %{"parameters" => live}, preferences, hint, rules) do
-    hints = if hint, do: List.wrap(elem(hint, 0)), else: []
+  defp reconcile_stubs(rows, %{"parameters" => live}, preferences, hint, rules) do
+    fixed = required(live)
+    hints = if hint, do: List.wrap(elem(hint, 0)), else: Enum.map(fixed, &python_type(&1["type"]))
+    count = Enum.count(fixed, &(&1["kind"] != "keyword_only"))
+    keys = for p <- fixed, p["kind"] == "keyword_only", do: p["name"]
 
     branches =
       for row <- rows do
         with [%{"parameters" => params, "alternatives" => out}] <- row["signatures"],
-             true <-
-               length(params) == length(live) and Enum.all?(Enum.zip(params, live), &same_slot?/1) do
-          fixed = required(params)
+             {:ok, bound} <- bind_stub(params, count, keys, rules) do
+          if Enum.any?(Enum.zip(bound, hints), &disjoint?/1) do
+            :disjoint
+          else
+            inputs =
+              Enum.with_index(bound, fn p, i ->
+                input_domain(p["alternatives"], Enum.at(hints, i), preferences)
+              end)
 
-          cond do
-            Enum.any?(Enum.zip(fixed, hints), &disjoint?/1) ->
-              :disjoint
-
-            not Enum.all?(params, &option_supported?(&1, rules)) ->
-              :incompatible
-
-            true ->
-              inputs =
-                Enum.with_index(fixed, fn p, i ->
-                  input_domain(p["alternatives"], Enum.at(hints, i), preferences)
-                end)
-
-              {inputs, domain(out, preferences)}
+            {inputs, domain(out, preferences)}
           end
         else
+          :disjoint -> :disjoint
           _ -> :incompatible
         end
       end
@@ -412,18 +408,45 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         do: p
   end
 
-  defp same_slot?({stub, live}) do
-    name = stub["name"]
+  # Match the native invocation, including omitted defaults. No option is
+  # required, so each surviving signature must cover every exposed subset.
+  defp bind_stub(params, count, keys, rules) do
+    {prefix, rest} = Enum.split(params, count)
+    available = Enum.filter(rest, &keyword_slot?/1) |> Map.new(&{&1["name"], &1})
+    allowed = keys ++ Map.keys(rules)
 
-    legacy =
-      stub["kind"] == "positional_or_keyword" and String.starts_with?(name, "__") and
-        not String.ends_with?(name, "__")
+    cond do
+      Enum.any?(params, &(&1["kind"] in ["var_positional", "var_keyword"])) ->
+        :incompatible
 
-    kind = if legacy, do: "positional_only", else: stub["kind"]
+      length(prefix) != count or Enum.any?(prefix, &(&1["kind"] == "keyword_only")) ->
+        :disjoint
 
-    kind == live["kind"] and (kind == "positional_only" or name == live["name"]) and
-      stub["default"]["status"] == "missing" == (live["default"]["status"] == "missing")
+      Enum.any?(keys, &(not Map.has_key?(available, &1))) ->
+        :disjoint
+
+      Enum.any?(required(rest), &(&1["name"] not in allowed or not keyword_slot?(&1))) ->
+        :disjoint
+
+      Enum.any?(required(rest), &(&1["name"] not in keys)) ->
+        :incompatible
+
+      Enum.any?(Map.keys(rules), fn name ->
+        not Map.has_key?(available, name) or not option_supported?(available[name], rules)
+      end) ->
+        :incompatible
+
+      true ->
+        {:ok, prefix ++ Enum.map(keys, &Map.fetch!(available, &1))}
+    end
   end
+
+  defp keyword_slot?(%{"kind" => "keyword_only"}), do: true
+
+  defp keyword_slot?(%{"kind" => "positional_or_keyword", "name" => name}),
+    do: not String.starts_with?(name, "__") or String.ends_with?(name, "__")
+
+  defp keyword_slot?(_), do: false
 
   @copied ~w(string bytes boolean float i64 json)
   defp python_shape(%{"parameters" => params, "returns" => out}, hint, stub, conversion, rules) do

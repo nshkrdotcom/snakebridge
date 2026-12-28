@@ -105,3 +105,9 @@ The [example manifest](../examples/libraries.json) shows the selections and opti
 A pixel conversion is a closed set of roles on the selected decoder. See the Python stream opener and Rust dimensions method in the manifest. The selected methods must exist in the observed receiver inventory. The compiler emits inspection and crop operations with fixed input and output bounds. Configuration contains public identifiers and required features only. It cannot supply source, callbacks, or a different execution order.
 
 For Python the opener must return an instance of the declared receiver. A crop returns a separately closeable receiver with a writable metadata dictionary. The guest checks instance state during execution and closes each receiver in a finally block. For Rust enable the optional pixels feature on snakebridge-guest. The locked build checks the field types, format constants, and callable methods. A successful build still needs the pixel oracle to verify the selected formats and channel meanings.
+
+### What discovery proves
+
+A Python stub describes the calls it accepts. The compiler checks the positional prefix and named arguments the guest will actually send. An unused live default can be absent from a stub. Every reachable overload must agree on the result and cover the reviewed options, including omission. A conflicting, opaque or variadic alternative can block a call. Check the review row before narrowing an input.
+
+For Rust, explicit crate, self and super paths can chain through private modules. A public alias keeps its source location and defining name. A macro invocation appears as unresolved evidence because a source walk cannot see what it expands to. Glob imports and ambiguous dependencies can also leave gaps. Build the selected typed adapter against the locked consumer before relying on it.

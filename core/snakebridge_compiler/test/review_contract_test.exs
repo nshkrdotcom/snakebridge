@@ -143,12 +143,21 @@ defmodule SnakeBridge.ReviewContractTest do
             "overload" => true,
             "signatures" => [
               add_option.(
-                sig.(kind, domain, result),
+                sig.(if(domain == "str", do: "positional_only", else: kind), domain, result),
                 if(result == "str", do: option, else: "int")
               )
             ]
           }
         end
+
+      # The public call never supplies this live-only default.
+      hidden = %{
+        "kind" => "keyword_only",
+        "name" => "hidden",
+        "default" => %{"status" => "literal"}
+      }
+
+      live = Map.update!(sig.(kind, "int", "int"), "parameters", &(&1 ++ [hidden]))
 
       observed = %{
         "root" => "sample",
@@ -164,7 +173,7 @@ defmodule SnakeBridge.ReviewContractTest do
             "identity" => route,
             "kind" => "call",
             "activity" => "sync",
-            "signatures" => [add_option.(sig.(kind, "int", "int"), "int")]
+            "signatures" => [add_option.(live, "int")]
           }
         ]
       }

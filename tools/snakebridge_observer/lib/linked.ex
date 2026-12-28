@@ -425,8 +425,14 @@ defmodule SnakeBridge.Observer.Linked do
 
   defp installation("python", launcher) do
     {:ok, root} = SnakeBridge.Observer.python_path()
-    source = File.read!(Path.join(root, "installation.py"))
-    {data, 0} = System.cmd(launcher, ["-I", "-c", source, launcher])
+    script = Path.join(root, "installation.py")
+
+    data =
+      case System.cmd(launcher, ["-I", "-B", script, launcher]) do
+        {bytes, 0} -> bytes
+        {_, code} -> raise ArgumentError, "Python installation inventory failed (exit #{code})"
+      end
+
     %{"program" => program, "environment" => environment} = binding = JSON.decode!(data)
     {Map.drop(binding, ["program", "environment"]), program, environment}
   end

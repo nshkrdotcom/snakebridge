@@ -23,7 +23,7 @@ defmodule Mix.Tasks.Snakebridge.Bind do
       {true, nil, [manifest]} ->
         case Surface.plan(inputs(manifest, mode), mode) do
           {:ok, review} ->
-            Mix.shell().info(JSON.encode!(Surface.review(review)))
+            Mix.shell().info(SnakeBridge.Compiler.Identity.ordered_json(Surface.review(review)))
 
           {:error, reason} ->
             Mix.raise("Planning failed #{inspect(reason)}")

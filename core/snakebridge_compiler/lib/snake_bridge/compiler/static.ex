@@ -36,7 +36,7 @@ defmodule SnakeBridge.Compiler.Static do
 
     exports = Compiler.Identity.ordered_json(entries)
 
-    render = fn %{entry: e, doc: doc, arities: arities} ->
+    render = fn %{entry: e, doc: doc, arity: base} = projection ->
       result = if e["output"] == "handle", do: :handle, else: :copy
       {fixed, optional} = Enum.split_with(e["parameters"], & &1.required)
       names = Enum.map(optional, & &1.name)
@@ -51,9 +51,9 @@ defmodule SnakeBridge.Compiler.Static do
       required = Enum.map_join(args, "", fn {_, v} -> ", " <> v end)
       required_types = Enum.map_join(fixed, "", &(", " <> input_type(&1.type)))
 
-      Enum.map_join(arities, "\n", fn arity ->
+      Enum.map_join(Compiler.arities(projection), "\n", fn arity ->
         {params, types, options} =
-          if arity > 1 + length(args),
+          if arity > base,
             do: {", options", ", map() | list()", ", options, #{inspect(names)}"},
             else: {"", "", ""}
 
@@ -71,15 +71,7 @@ defmodule SnakeBridge.Compiler.Static do
       end)
     end
 
-    rows =
-      Enum.zip_with(entries, plan, fn entry, p ->
-        %{
-          name: entry["name"],
-          arities: Compiler.arities(p),
-          entry: entry,
-          doc: Map.get(p, :doc, "")
-        }
-      end)
+    rows = Enum.zip_with(plan, entries, &Map.put(&1, :entry, &2))
 
     header = "def digest(), do: " <> inspect(hash(exports))
     artifact = Compiler.artifact(module, rows, header, render)

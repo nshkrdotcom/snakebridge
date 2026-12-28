@@ -28,7 +28,8 @@ files =
 
     outputs =
       [
-        {path, JSON.encode!(%{review: review, inventory: inventory})},
+        {path,
+         SnakeBridge.Compiler.Identity.ordered_json(%{review: review, inventory: inventory})},
         {"generated/lib/#{language}.ex", wrapper.source},
         {"generated/#{language}.json", exports.source}
       ] ++

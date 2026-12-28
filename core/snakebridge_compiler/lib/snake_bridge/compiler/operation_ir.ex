@@ -33,16 +33,13 @@ defmodule SnakeBridge.Compiler.OperationIR do
   end
 
   def linked_projection(ir, name, source, evidence, doc) do
-    fixed = for %{required: true, name: key} <- ir.semantic.parameters, do: key
-
     %{
       ir: ir,
       name: name,
       source: source,
       evidence: evidence,
       doc: doc,
-      fixed: fixed,
-      arity: 1 + length(fixed)
+      arity: 1 + Enum.count(ir.semantic.parameters, & &1.required)
     }
   end
 

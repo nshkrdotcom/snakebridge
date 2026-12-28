@@ -1,6 +1,12 @@
-pub fn square(x: i64) -> Result<i64, String> {
-    x.checked_mul(x).ok_or_else(|| "overflow".to_owned())
+mod arithmetic {
+    pub fn checked_square(x: i64) -> Result<i64, String> {
+        x.checked_mul(x).ok_or_else(|| "overflow".to_owned())
+    }
 }
+mod exports {
+    pub use super::arithmetic::checked_square as squared;
+}
+pub use crate::exports::squared as square;
 pub fn order(mut xs: Vec<i64>) -> Vec<i64> {
     xs.sort_unstable();
     xs

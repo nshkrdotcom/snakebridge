@@ -114,58 +114,71 @@ impl Graph {
     }
 }
 
-type Imports = BTreeMap<Vec<String>, BTreeSet<(String, String)>>;
-fn imports(
-    tree: &UseTree,
-    prefix: &mut Vec<String>,
-    groups: &mut Imports,
-    skipped: &mut Vec<Value>,
-    restricted: bool,
-) {
+type PathName = (Vec<String>, String);
+type Imports = BTreeMap<String, Vec<PathName>>;
+
+fn imports(items: &[Item], scope: &[String], skipped: &mut Vec<Value>) -> Imports {
     use quote::ToTokens;
-    match tree {
-        UseTree::Group(g) => {
-            for part in &g.items {
-                imports(part, prefix, groups, skipped, restricted)
+    let mut links = Imports::new();
+    for item in items {
+        let Item::Use(u) = item else {
+            if let Item::Macro(m) = item {
+                if m.ident.is_none() {
+                    skipped.push(json!({"name":null,"source":m.mac.path.to_token_stream().to_string(),"reason":"unexpanded_macro"}));
+                }
             }
+            continue;
+        };
+        if !matches!(u.vis, Visibility::Public(_)) {
+            continue;
         }
-        UseTree::Path(p) if prefix.len() < 33 => {
-            prefix.push(p.ident.to_string());
-            imports(&p.tree, prefix, groups, skipped, restricted);
-            prefix.pop();
-        }
-        UseTree::Name(n)
-            if !restricted && prefix.first().is_some_and(|x| x == "crate") && prefix.len() > 1 =>
-        {
-            groups
-                .entry(prefix[1..].to_vec())
-                .or_default()
-                .insert((n.ident.to_string(), n.ident.to_string()));
-        }
-        UseTree::Rename(n)
-            if !restricted
-                && prefix.first().is_some_and(|x| x == "crate")
-                && prefix.len() > 1
-                && n.rename != "_" =>
-        {
-            groups
-                .entry(prefix[1..].to_vec())
-                .or_default()
-                .insert((n.ident.to_string(), n.rename.to_string()));
-        }
-        _ => {
-            let name = match tree {
-                UseTree::Name(n) if n.ident == "self" => prefix.last().cloned(),
-                UseTree::Name(n) => Some(n.ident.to_string()),
-                UseTree::Rename(n) if n.rename != "_" => Some(n.rename.to_string()),
-                _ => None,
+        let restricted = conditional(&u.attrs) || u.leading_colon.is_some();
+        let mut todo = vec![(vec![], &u.tree)];
+        while let Some((mut prefix, tree)) = todo.pop() {
+            let (name, alias) = match tree {
+                UseTree::Group(g) => {
+                    todo.extend(g.items.iter().rev().map(|t| (prefix.clone(), t)));
+                    continue;
+                }
+                UseTree::Path(p) if prefix.len() < 33 => {
+                    prefix.push(p.ident.to_string());
+                    todo.push((prefix, &p.tree));
+                    continue;
+                }
+                UseTree::Name(n) if n.ident == "self" => ("self".into(), prefix.last().cloned()),
+                UseTree::Name(n) => (n.ident.to_string(), Some(n.ident.to_string())),
+                UseTree::Rename(n) if n.rename != "_" => {
+                    (n.ident.to_string(), Some(n.rename.to_string()))
+                }
+                _ => (String::new(), None),
             };
-            let mut path = prefix.clone();
-            path.push(tree.to_token_stream().to_string());
-            skipped.push(json!({"name":name,"source":path.join("::"),"reason":
+            if !restricted && name != "self" {
+                if let (Some(alias), Some(path)) = (&alias, local_path(scope, &prefix)) {
+                    links.entry(alias.clone()).or_default().push((path, name));
+                    continue;
+                }
+            }
+            prefix.push(tree.to_token_stream().to_string());
+            skipped.push(json!({"name":alias,"source":prefix.join("::"),"reason":
                 if restricted {"conditional_or_absolute_import"} else {"unsupported_import"}}));
         }
     }
+    links
+}
+
+// Bare paths can refer to external crates. Follow only unambiguous local roots.
+fn local_path(scope: &[String], prefix: &[String]) -> Option<Vec<String>> {
+    let (mut path, rest) = match prefix.first()?.as_str() {
+        "crate" => (vec![], &prefix[1..]),
+        "self" => (scope.to_vec(), &prefix[1..]),
+        "super" => {
+            let n = prefix.iter().take_while(|x| x.as_str() == "super").count();
+            (scope[..scope.len().checked_sub(n)?].to_vec(), &prefix[n..])
+        }
+        _ => return None,
+    };
+    path.extend_from_slice(rest);
+    Some(path)
 }
 
 pub fn discover(root: &Path, scope: &[String]) -> Result<Value, String> {
@@ -202,40 +215,52 @@ pub fn discover(root: &Path, scope: &[String]) -> Result<Value, String> {
                 .as_str()
                 .is_some_and(|s| types.contains(s))
     });
-    let mut groups = Imports::new();
     let mut skipped = vec![];
-    for item in public {
-        if let Item::Use(u) = item {
-            if !matches!(u.vis, Visibility::Public(_)) {
-                continue;
-            }
-            imports(
-                &u.tree,
-                &mut vec![],
-                &mut groups,
-                &mut skipped,
-                conditional(&u.attrs) || u.leading_colon.is_some(),
-            );
-        }
-    }
-    for (path, mut names) in groups {
-        let mut found = BTreeSet::new();
-        if let Some(items) = graph.module(&path, false)? {
-            for row in snakebridge_rust_observer::declarations(items)? {
-                let owner = row["owner_name"].as_str();
-                if owner.is_none() && !row["owner"].is_null() {
+    let exports = imports(public, scope, &mut skipped);
+    let mut cache = BTreeMap::new();
+    let mut budget = 16384usize;
+    for (alias, targets) in exports {
+        for target in targets {
+            let mut todo = vec![target.clone()];
+            let mut visited = BTreeSet::new();
+            let start = rows.len();
+            while let Some((path, original)) = todo.pop() {
+                budget = budget.checked_sub(1).ok_or("import traversal limit")?;
+                if !visited.insert((path.clone(), original.clone())) {
                     continue;
                 }
-                let name = owner.unwrap_or_else(|| row["name"].as_str().unwrap());
-                for (original, alias) in &names {
-                    if original != name || (owner.is_some() && original != alias) {
+                if !cache.contains_key(&path) {
+                    let Some(items) = graph.module(&path, false)? else {
+                        continue;
+                    };
+                    let mut defs = BTreeMap::<String, Vec<Value>>::new();
+                    for row in snakebridge_rust_observer::declarations(items)? {
+                        let key = if row["owner"].is_null() {
+                            &row["name"]
+                        } else {
+                            &row["owner_name"]
+                        };
+                        if let Some(key) = key.as_str() {
+                            defs.entry(key.to_owned()).or_default().push(row);
+                        }
+                    }
+                    cache.insert(path.clone(), (defs, imports(items, &path, &mut vec![])));
+                }
+                let (defs, links) = &cache[&path];
+                if let Some(next) = links.get(&original) {
+                    if next.len() + todo.len() > budget {
+                        return Err("import traversal limit".into());
+                    }
+                    todo.extend(next.iter().cloned());
+                }
+                for row in defs.get(&original).into_iter().flatten() {
+                    if !row["owner"].is_null() && original != alias {
                         continue;
                     }
                     if rows.len() >= 4096 {
                         return Err("inventory limit".into());
                     }
                     let mut candidate = row.clone();
-                    found.insert((original.clone(), alias.clone()));
                     candidate["declared_in"] = json!(path);
                     if original != alias {
                         candidate["declared_name"] = json!(original);
@@ -244,14 +269,11 @@ pub fn discover(root: &Path, scope: &[String]) -> Result<Value, String> {
                     rows.push(candidate);
                 }
             }
-        }
-        names.retain(|n| !found.contains(n));
-        skipped.extend(names.into_iter().map(|(n, alias)| {
-            json!({"name":alias,"source":format!("crate::{}::{n}", path.join("::")),
-                   "reason":"unresolved_public_import"})
-        }));
-        if rows.len() > 4096 {
-            return Err("inventory limit".into());
+            if rows.len() == start {
+                let (mut path, name) = target;
+                path.push(name);
+                skipped.push(json!({"name":alias,"source":format!("crate::{}",path.join("::")),"reason":"unresolved_public_import"}));
+            }
         }
     }
     Ok(

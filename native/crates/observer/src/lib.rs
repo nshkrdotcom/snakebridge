@@ -288,14 +288,12 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
             .filter(|a| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr"))
             .map(|a| a.meta.to_token_stream().to_string())
             .collect();
-        let restricted = !conditions.is_empty()
-            || sig.unsafety.is_some()
+        let restricted = sig.unsafety.is_some()
             || sig.asyncness.is_some()
             || sig.abi.is_some()
             || sig.variadic.is_some()
-            || attrs.iter().any(|a| {
+            || owner_attrs.iter().chain(attrs).any(|a| {
                 a.path().is_ident("deprecated")
-                    || a.path().is_ident("cfg")
                     || a.path().is_ident("cfg_attr")
                     || (a.path().is_ident("doc")
                         && a.meta.to_token_stream().to_string().contains("(hidden)"))

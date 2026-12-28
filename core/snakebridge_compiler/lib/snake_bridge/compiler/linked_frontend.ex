@@ -239,7 +239,10 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       shape =
         cond do
           item["restricted"] ->
-            "conditional_or_restricted"
+            "restricted_declaration"
+
+          item["conditions"] not in [nil, []] and not Map.has_key?(policy, route) ->
+            "conditional_requires_explicit_conversion"
 
           not Regex.match?(
             ~r/\A[a-z][a-z0-9_]*(?:::[A-Za-z][A-Za-z0-9_]*)*::[a-z][a-z0-9_]*\z/,

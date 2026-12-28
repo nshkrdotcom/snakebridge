@@ -120,6 +120,9 @@ defmodule SnakeBridge.Observer.Linked do
 
     policy =
       Map.new(entry["conversions"] || %{}, fn
+        {route, "owned"} ->
+          {route, :owned}
+
         {route, "json"} ->
           {route, :json}
 

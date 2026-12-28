@@ -162,7 +162,7 @@ defmodule SnakeBridge.Compiler.Pixels do
 
   defp method!(items, owner, name, args) do
     case Enum.filter(items, &(&1["owner_name"] == owner and &1["name"] == name)) do
-      [%{"restricted" => false, "args" => ^args} = item] -> item
+      [%{"restricted" => false, "conditions" => [], "args" => ^args} = item] -> item
       _ -> raise ArgumentError, "unverified method #{owner}::#{name}"
     end
   end

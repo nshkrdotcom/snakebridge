@@ -18,27 +18,17 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           do:
             Enum.map(modules, fn m ->
               exports =
-                for source <- m["unprojected_imports"] || [] do
-                  name =
-                    source
-                    |> String.split("::")
-                    |> List.last()
-                    |> String.split(" as ")
-                    |> List.last()
-
-                  public =
-                    if Regex.match?(~r/^[A-Za-z_][A-Za-z0-9_]*$/, name),
-                      do: m["namespace"] <> "::" <> name
-
+                for %{"source" => source, "name" => name, "reason" => reason} <-
+                      m["unprojected_imports"] || [] do
                   %{
-                    public_path: public,
+                    public_path: name && m["namespace"] <> "::" <> name,
                     source: source,
                     kind: "unknown",
-                    reason: "unresolved_public_import"
+                    reason: reason
                   }
                 end
 
-              Map.merge(m["resolution"], Map.take(m, ~w(namespace sources)))
+              Map.merge(m["resolution"], Map.take(m, ~w(namespace sources module_conditions)))
               |> Map.put("unresolved", exports)
             end),
           else: Enum.map(modules, &Map.take(&1, ~w(root environment interpreter_sha256)))
@@ -547,7 +537,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
            "owner" => owner,
            "parameterized_owner" => true,
            "result" => result,
-           "args" => ["$owner0" | tail],
+           "args" => [%{"binder" => "owner", "index" => 0} | tail],
            "generic" => false
          },
          :reader

@@ -257,7 +257,8 @@ defmodule SnakeBridge.Compiler.Static do
       end)
 
     suffix = if fallible?(out), do: ".map_err(snakepit_guest::HandlerError::Foreign)?", else: ""
-    "#{path}(#{arguments})#{suffix}.write()"
+
+    "let target: fn(#{Enum.join(inputs, ",")}) -> #{out} = #{path}; target(#{arguments})#{suffix}.write()"
   end
 
   defp dispatch(exports, lookup) do

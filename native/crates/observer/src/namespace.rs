@@ -1,5 +1,5 @@
 //! Public declarations and named crate-local re-exports in one selected namespace.
-//! Only selected Cargo features are known. Unresolved conditions stay restricted.
+//! Source observations never decide Cargo feature activation.
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -14,109 +14,13 @@ struct Graph {
     hashes: BTreeMap<String, String>,
     sources: BTreeMap<Vec<String>, Vec<Item>>,
     bytes: usize,
-    features: BTreeSet<String>,
+    conditions: BTreeMap<String, Vec<String>>,
 }
 
 fn conditional(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|a| {
         a.path().is_ident("cfg") || a.path().is_ident("cfg_attr") || a.path().is_ident("path")
     })
-}
-
-// Unknown predicates never establish visibility. Documentation-only cfg_attr
-// is inert for execution. Keep path, derive and other conditional attributes.
-fn feature(meta: &syn::Meta, enabled: &BTreeSet<String>, depth: u8) -> Option<bool> {
-    use syn::{punctuated::Punctuated, Meta, Token};
-    if depth == 0 {
-        return None;
-    }
-    match meta {
-        Meta::NameValue(kv) if kv.path.is_ident("feature") => {
-            let syn::Expr::Lit(lit) = &kv.value else {
-                return None;
-            };
-            let syn::Lit::Str(name) = &lit.lit else {
-                return None;
-            };
-            Some(enabled.contains(&name.value()))
-        }
-        Meta::List(list) => {
-            let items = list
-                .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-                .ok()?;
-            let values = items
-                .iter()
-                .map(|m| feature(m, enabled, depth - 1))
-                .collect::<Option<Vec<_>>>()?;
-            if list.path.is_ident("not") && values.len() == 1 {
-                Some(!values[0])
-            } else if list.path.is_ident("all") {
-                Some(values.iter().all(|v| *v))
-            } else if list.path.is_ident("any") {
-                Some(values.iter().any(|v| *v))
-            } else {
-                None
-            }
-        }
-        _ => None,
-    }
-}
-
-fn enabled(attrs: &mut Vec<syn::Attribute>, features: &BTreeSet<String>) -> bool {
-    use syn::{punctuated::Punctuated, Meta, Token};
-    let mut keep = true;
-    attrs.retain(|a| {
-        if a.path().is_ident("cfg_attr") {
-            if let Ok(args) = a.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) {
-                if args.len() > 1
-                    && args.iter().skip(1).all(|x| {
-                        x.path().is_ident("doc")
-                            && x.require_list().is_ok_and(|l| {
-                                l.parse_args::<Meta>()
-                                    .is_ok_and(|m| m.path().is_ident("cfg"))
-                            })
-                    })
-                {
-                    return false;
-                }
-            }
-        }
-        if a.path().is_ident("cfg") {
-            if let Some(active) = a
-                .parse_args::<Meta>()
-                .ok()
-                .and_then(|m| feature(&m, features, 12))
-            {
-                keep &= active;
-                return false;
-            }
-        }
-        true
-    });
-    keep
-}
-
-fn select(items: &mut Vec<Item>, features: &BTreeSet<String>) {
-    items.retain_mut(|item| match item {
-        Item::Fn(f) => enabled(&mut f.attrs, features),
-        Item::Struct(s) => enabled(&mut s.attrs, features),
-        Item::Enum(e) => enabled(&mut e.attrs, features),
-        Item::Use(u) => enabled(&mut u.attrs, features),
-        Item::Mod(m) => {
-            if let Some((_, ref mut body)) = m.content {
-                select(body, features);
-            }
-            enabled(&mut m.attrs, features)
-        }
-        Item::Impl(i) => {
-            i.items.retain_mut(|member| match member {
-                syn::ImplItem::Fn(f) => enabled(&mut f.attrs, features),
-                _ => true,
-            });
-            enabled(&mut i.attrs, features)
-        }
-        _ => true,
-    });
 }
 
 impl Graph {
@@ -140,9 +44,7 @@ impl Graph {
         }
         self.hashes
             .insert(key, format!("{:x}", Sha256::digest(source.as_bytes())));
-        let mut items = syn::parse_file(&source).map_err(|e| e.to_string())?.items;
-        select(&mut items, &self.features);
-        Ok(items)
+        Ok(syn::parse_file(&source).map_err(|e| e.to_string())?.items)
     }
 
     fn module(&mut self, parts: &[String], public: bool) -> Result<Option<&[Item]>, String> {
@@ -162,11 +64,34 @@ impl Graph {
             let Some(m) = matches.next() else {
                 return Ok(None);
             };
-            if matches.next().is_some()
-                || conditional(&m.attrs)
+            // Re-exports may cross private modules whose visibility varies with cfg.
+            // Only follow alternatives pointing to the same ordinary source file.
+            let same_file = |item: &syn::ItemMod| {
+                item.content.is_none() && item.attrs.iter().all(|a| {
+                    !a.path().is_ident("path") && (!a.path().is_ident("cfg_attr")
+                       || a.parse_args_with(syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated)
+                           .is_ok_and(|args| args.iter().skip(1).all(|x| x.path().is_ident("doc"))))
+                })
+            };
+            if (conditional(&m.attrs) && (public || !same_file(m)))
+                || matches.any(|alt| public || !same_file(m) || !same_file(alt))
                 || (public && !matches!(m.vis, Visibility::Public(_)))
             {
                 return Ok(None);
+            }
+            use quote::ToTokens;
+            let conditions: Vec<_> = parent
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Mod(m) if m.ident == name => Some(m.attrs.iter()),
+                    _ => None,
+                })
+                .flatten()
+                .filter(|a| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr"))
+                .map(|a| a.meta.to_token_stream().to_string())
+                .collect();
+            if !conditions.is_empty() {
+                self.conditions.insert(parts[..=i].join("::"), conditions);
             }
             dir.push(name);
             let key = &parts[..=i];
@@ -194,28 +119,32 @@ fn imports(
     tree: &UseTree,
     prefix: &mut Vec<String>,
     groups: &mut Imports,
-    skipped: &mut Vec<String>,
+    skipped: &mut Vec<Value>,
+    restricted: bool,
 ) {
     use quote::ToTokens;
     match tree {
         UseTree::Group(g) => {
             for part in &g.items {
-                imports(part, prefix, groups, skipped)
+                imports(part, prefix, groups, skipped, restricted)
             }
         }
         UseTree::Path(p) if prefix.len() < 33 => {
             prefix.push(p.ident.to_string());
-            imports(&p.tree, prefix, groups, skipped);
+            imports(&p.tree, prefix, groups, skipped, restricted);
             prefix.pop();
         }
-        UseTree::Name(n) if prefix.first().is_some_and(|x| x == "crate") && prefix.len() > 1 => {
+        UseTree::Name(n)
+            if !restricted && prefix.first().is_some_and(|x| x == "crate") && prefix.len() > 1 =>
+        {
             groups
                 .entry(prefix[1..].to_vec())
                 .or_default()
                 .insert((n.ident.to_string(), n.ident.to_string()));
         }
         UseTree::Rename(n)
-            if prefix.first().is_some_and(|x| x == "crate")
+            if !restricted
+                && prefix.first().is_some_and(|x| x == "crate")
                 && prefix.len() > 1
                 && n.rename != "_" =>
         {
@@ -224,23 +153,29 @@ fn imports(
                 .or_default()
                 .insert((n.ident.to_string(), n.rename.to_string()));
         }
-        _ => skipped.push(format!("{}::{}", prefix.join("::"), tree.to_token_stream())),
+        _ => {
+            let name = match tree {
+                UseTree::Name(n) if n.ident == "self" => prefix.last().cloned(),
+                UseTree::Name(n) => Some(n.ident.to_string()),
+                UseTree::Rename(n) if n.rename != "_" => Some(n.rename.to_string()),
+                _ => None,
+            };
+            let mut path = prefix.clone();
+            path.push(tree.to_token_stream().to_string());
+            skipped.push(json!({"name":name,"source":path.join("::"),"reason":
+                if restricted {"conditional_or_absolute_import"} else {"unsupported_import"}}));
+        }
     }
 }
 
-pub fn discover(
-    root: &Path,
-    scope: &[String],
-    features: BTreeSet<String>,
-) -> Result<Value, String> {
-    use quote::ToTokens;
+pub fn discover(root: &Path, scope: &[String]) -> Result<Value, String> {
     let root = root.canonicalize().map_err(|e| e.to_string())?;
     let mut graph = Graph {
         base: root.parent().ok_or("invalid root")?.into(),
         hashes: BTreeMap::new(),
         sources: BTreeMap::new(),
         bytes: 0,
-        features,
+        conditions: BTreeMap::new(),
     };
     let items = graph.load(&root)?;
     graph.sources.insert(vec![], items);
@@ -274,11 +209,13 @@ pub fn discover(
             if !matches!(u.vis, Visibility::Public(_)) {
                 continue;
             }
-            if conditional(&u.attrs) || u.leading_colon.is_some() {
-                skipped.push(u.tree.to_token_stream().to_string());
-            } else {
-                imports(&u.tree, &mut vec![], &mut groups, &mut skipped);
-            }
+            imports(
+                &u.tree,
+                &mut vec![],
+                &mut groups,
+                &mut skipped,
+                conditional(&u.attrs) || u.leading_colon.is_some(),
+            );
         }
     }
     for (path, mut names) in groups {
@@ -310,15 +247,14 @@ pub fn discover(
         }
         names.retain(|n| !found.contains(n));
         skipped.extend(names.into_iter().map(|(n, alias)| {
-            if n == alias {
-                format!("crate::{}::{n}", path.join("::"))
-            } else {
-                format!("crate::{}::{n} as {alias}", path.join("::"))
-            }
+            json!({"name":alias,"source":format!("crate::{}::{n}", path.join("::")),
+                   "reason":"unresolved_public_import"})
         }));
         if rows.len() > 4096 {
             return Err("inventory limit".into());
         }
     }
-    Ok(json!({"sources":graph.hashes,"items":rows,"unprojected_imports":skipped}))
+    Ok(
+        json!({"sources":graph.hashes,"module_conditions":graph.conditions,"items":rows,"unprojected_imports":skipped}),
+    )
 }

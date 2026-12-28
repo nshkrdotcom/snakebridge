@@ -255,23 +255,27 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
             .map(|arg| match arg {
                 // A borrow lasts only for this call. Keep the exact lifetime in signature.
                 FnArg::Typed(p) => match &*p.ty {
-                    Type::Reference(r) if r.mutability.is_none() => format!("&{}", tokens(&r.elem)),
-                    Type::Path(t) if parameter.is_some_and(|id| t.path.is_ident(id)) => {
-                        "$owner0".into()
+                    Type::Reference(r) if r.mutability.is_none() => {
+                        json!(format!("&{}", tokens(&r.elem)))
                     }
-                    Type::Path(t)
-                        if implementation.is_some()
-                            && sig
-                                .generics
-                                .type_params()
-                                .next()
-                                .is_some_and(|param| t.path.is_ident(&param.ident)) =>
-                    {
-                        "$method0".into()
+                    Type::Path(t) => {
+                        let position = |g: &syn::Generics| {
+                            g.type_params()
+                                .position(|param| t.path.is_ident(&param.ident))
+                        };
+                        if let Some(index) = position(&sig.generics) {
+                            json!({"binder": "method", "index": index})
+                        } else if let Some(index) =
+                            implementation.and_then(|i| position(&i.generics))
+                        {
+                            json!({"binder":"owner", "index":index})
+                        } else {
+                            json!(tokens(&p.ty))
+                        }
                     }
-                    ty => tokens(ty),
+                    ty => json!(tokens(ty)),
                 },
-                FnArg::Receiver(_) => "self".into(),
+                FnArg::Receiver(_) => json!("self"),
             })
             .collect();
         let result = match &sig.output {
@@ -334,6 +338,7 @@ pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
 #[cfg(test)]
 mod tests {
     use super::inventory;
+    use serde_json::json;
     use std::collections::BTreeSet;
 
     #[test]
@@ -346,7 +351,7 @@ mod tests {
         )
         .unwrap();
         let rows = super::declarations(&file.items).unwrap();
-        assert_eq!(rows[0]["args"][0], "$owner0");
+        assert_eq!(rows[0]["args"][0], json!({"binder":"owner","index":0}));
         assert_eq!(rows[1]["args"][0], "R");
         assert_eq!(rows[1]["parameterized_owner"], false);
     }

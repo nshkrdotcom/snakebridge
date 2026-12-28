@@ -100,14 +100,16 @@ defmodule SnakeBridge.Compiler.Raster do
     unless ~w(bmp png) -- features == [], do: raise(ArgumentError, "raster requires bmp and png")
 
     for {owner, name, args, out} <- [
-          {"ImageReader", "with_format", ~w($owner0 ImageFormat), "Self"},
+          {"ImageReader", "with_format", [%{"binder" => "owner", "index" => 0}, "ImageFormat"],
+           "Self"},
           {"ImageReader", "limits", ~w(self Limits), "()"},
           {"ImageReader", "decode", ["self"], "ImageResult<DynamicImage>"},
           {"DynamicImage", "width", ["self"], "u32"},
           {"DynamicImage", "height", ["self"], "u32"},
           {"DynamicImage", "color", ["self"], "color::ColorType"},
           {"DynamicImage", "crop_imm", ~w(self u32 u32 u32 u32), "DynamicImage"},
-          {"DynamicImage", "write_to", ~w(self $method0 ImageFormat), "ImageResult<()>"}
+          {"DynamicImage", "write_to",
+           ["self", %{"binder" => "method", "index" => 0}, "ImageFormat"], "ImageResult<()>"}
         ] do
       case Enum.filter(items, &(&1["owner_name"] == owner and &1["name"] == name)) do
         [%{"restricted" => false, "args" => ^args, "result" => ^out} = item] -> item

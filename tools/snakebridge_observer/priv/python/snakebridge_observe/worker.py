@@ -154,7 +154,36 @@ def _annotation(value):
     return "unknown"
 
 
-def observe(module, qualified):
+def linked_annotation(value):
+    """Retain ambiguous annotations without evaluating forward references."""
+    import ast
+    import typing
+    from .static_inventory import annotation
+
+    if value is inspect.Signature.empty:
+        return "unknown"
+    if type(value) is str and len(value) <= 1024:
+        arms = annotation(ast.Constant(value), {})
+        if len(arms) > 1:
+            return {"alternatives": arms}
+    origin = typing.get_origin(value)
+    if origin is typing.Union or type(value) is types.UnionType:
+        arms = []
+        for member in typing.get_args(value):
+            if member is type(None):
+                arms.append("None")
+            elif any(member is t for t in (int, bool, str, float, bytes)):
+                arms.append(member.__name__)
+            else:
+                arms.append({"unsupported": "runtime_type"})
+        return {"alternatives": arms}
+    observed = _annotation(value)
+    if observed == "unknown":
+        return {"unsupported": "runtime_type"}
+    return observed
+
+
+def observe(module, qualified, annotation=_annotation):
     parts = qualified.split(".")
     if len(parts) > 31 or not all(part and len(part.encode("utf-8")) <= 1024 for part in parts):
         raise ValueError("invalid_symbol_path")
@@ -219,9 +248,9 @@ def observe(module, qualified):
         parameters = parameters[1:]
     result["signatures"] = [{
         "provenance": {"source": "inspect.signature", "binding": "receiver_bound" if bound else "as_observed"},
-        "parameters": [{"name": p.name, "kind": _PARAMETERS[p.kind], "type": _annotation(p.annotation),
+        "parameters": [{"name": p.name, "kind": _PARAMETERS[p.kind], "type": annotation(p.annotation),
                         "default": _default(p.default)} for p in parameters],
-        "returns": _annotation(signature.return_annotation),
+        "returns": annotation(signature.return_annotation),
     }]
     result["activity"] = "async" if inspect.iscoroutinefunction(subject) else "sync"
     return result
@@ -291,9 +320,10 @@ def main():
                          if not part.startswith("_"))
         if len(names) > 4096:
             raise SystemExit("selection_limit")
+        annotation = linked_annotation if options.surface == "linked" else _annotation
         for symbol in names:
             try:
-                observations.append(observe(module, symbol))
+                observations.append(observe(module, symbol, annotation))
             except Exception as error:
                 failures.append({"identity": [options.module, *symbol.split(".")],
                                  "reason": type(error).__name__,

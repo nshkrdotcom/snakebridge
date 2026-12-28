@@ -27,19 +27,28 @@ class ObserverTests(unittest.TestCase):
             )
 
     def test_separate_partial_stubs_provide_inert_overload_evidence(self):
-        stub = """raise RuntimeError("never execute stub code")
+        stub = """import typing as t
+from typing import overload, Optional as Maybe
+raise RuntimeError("never execute stub code")
 @overload
 def convert(s: "str") -> str: ...
 @overload
-def convert(s: bytes) -> "int | list[str]": ...
+def convert(s: bytes) -> "t.Union[int, list[str]]": ...
+def choose(*, limit: Maybe[int] = ...) -> int | list[str]: ...
 """
-        result = self.run_observer("def convert(s): return s", "--surface", "linked", stub=stub)
+        result = self.run_observer("def convert(s, *, limit: int | None = None): return s",
+                                   "--surface", "linked", stub=stub)
+        live = json.loads(result.stdout)["symbols"][0]["signatures"][0]["parameters"]
+        self.assertEqual(live[1]["type"], {"alternatives": ["int", "None"]})
         self.assertEqual(result.returncode, 0, result.stderr)
         evidence = json.loads(result.stdout)["stub"]
         self.assertEqual(evidence["origin"], "stub_package")
         self.assertTrue(evidence["partial"])
         self.assertEqual(evidence["symbols"][1]["signatures"][0]["alternatives"],
                          ["int", {"unsupported": "list[str]"}])
+        choose = evidence["symbols"][2]["signatures"][0]
+        self.assertEqual(choose["alternatives"], ["int", {"unsupported": "list[str]"}])
+        self.assertEqual(choose["parameters"][0]["alternatives"], ["int", "None"])
         self.assertEqual(evidence["sha256"], hashlib.sha256(stub.encode()).hexdigest())
         self.assertEqual([s["signatures"][0]["parameters"][0]["alternatives"]
                           for s in evidence["symbols"] if s["overload"]], [["str"], ["bytes"]])

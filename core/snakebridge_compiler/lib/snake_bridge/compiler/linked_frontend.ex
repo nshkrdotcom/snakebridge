@@ -175,7 +175,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                       sig,
                       hint,
                       stub,
-                      get_in(policy, [:conversions, route])
+                      get_in(policy, [:conversions, route]),
+                      rules
                     )
                 end
             end
@@ -359,13 +360,20 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp disjoint?(_), do: false
 
+  defp option_arms(%{"alternatives" => arms}), do: arms
+  defp option_arms(%{"type" => %{"alternatives" => arms}}), do: arms
+  defp option_arms(%{"type" => "unknown"}), do: []
+
+  defp option_arms(%{"type" => type}),
+    do: if(python_type(type) == "i64", do: ["int"], else: [:unsupported])
+
   defp option_supported?(p, rules) do
     case Map.fetch(rules, p["name"]) do
       :error ->
         true
 
       {:ok, rule} ->
-        arms = p["alternatives"]
+        arms = option_arms(p)
         arms == [] or ("int" in arms and (not match?([_, _, nil], rule) or "None" in arms))
     end
   end
@@ -418,21 +426,32 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   @copied ~w(string bytes boolean float i64 json)
-  defp python_shape(%{"parameters" => params, "returns" => out}, hint, stub, conversion) do
+  defp python_shape(%{"parameters" => params, "returns" => out}, hint, stub, conversion, rules) do
     fixed = required(params)
     n = length(fixed)
     unknown = List.duplicate(nil, n)
     {a, b} = hint || {unknown, nil}
     {x, y} = stub || {unknown, nil}
     hints = List.wrap(a)
-    inputs = for {p, t, h} <- Enum.zip([fixed, x, hints]), do: resolve(p["type"], t, h)
-    output = resolve(out, y, b)
+
+    inputs =
+      for {p, t, h} <- Enum.zip([fixed, x, hints]) do
+        live =
+          case p["type"] do
+            %{"alternatives" => arms} -> input_domain(arms, h || t, [])
+            other -> python_type(other)
+          end
+
+        resolve(live, t, h)
+      end
+
+    output = resolve(python_type(out), y, b)
 
     cond do
       n > 64 or length(hints) != n or length(x) != n ->
         "conflicting_type_policy"
 
-      n == 0 and params != [] ->
+      n == 0 and params != [] and map_size(rules) == 0 ->
         "requires_explicit_projection"
 
       :conflict in [output | inputs] ->
@@ -486,7 +505,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   defp resolve(live, stub, hint) do
-    case [python_type(live), stub, hint] |> Enum.reject(&is_nil/1) |> Enum.uniq() do
+    case [live, stub, hint] |> Enum.reject(&is_nil/1) |> Enum.uniq() do
       [type] -> type
       [] -> nil
       _ -> :conflict
@@ -651,7 +670,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       for %{"name" => key, "kind" => kind, "default" => %{"status" => status}} = param <- params,
           kind in ["positional_or_keyword", "keyword_only"],
           status in ["present_unknown", "literal"],
-          param["type"] in ["unknown", "integer", "int"],
+          option_supported?(param, rules),
           Map.has_key?(rules, key) do
         {low, high, nullable} =
           case rules[key] do
@@ -669,7 +688,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               raise ArgumentError, "invalid keyword rule for #{key}"
           end
 
-        unless (not nullable or param["type"] == "unknown") and is_integer(low) and
+        unless is_integer(low) and
                  is_integer(high) and low <= high and
                  low >= -9_223_372_036_854_775_808 and high <= 9_223_372_036_854_775_807,
                do: raise(ArgumentError, "invalid integer range for #{key}")

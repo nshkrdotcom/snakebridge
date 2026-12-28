@@ -139,6 +139,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       route = item["identity"]
       name = Map.get(Map.get(policy, :rename, %{}), route, Macro.underscore(List.last(route)))
 
+      rules = get_in(policy, [:keywords, route]) || %{}
+
       shape =
         case item do
           %{
@@ -162,7 +164,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                        stubs[route],
                        sig,
                        get_in(policy, [:alternatives, lib]) || [],
-                       hint
+                       hint,
+                       rules
                      ) do
                   {:error, reason} ->
                     reason
@@ -203,8 +206,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               (origin != lib and not Map.has_key?(sources, origin))),
          do: raise(ArgumentError, "unverified source for #{lib}.#{List.last(route)}")
 
-      rules = get_in(policy, [:keywords, route]) || %{}
-      opts = reviewed_options(item, shape, rules, constants)
+      opts = if is_tuple(shape), do: reviewed_options(item, shape, rules, constants), else: []
 
       row(
         :python,
@@ -284,16 +286,33 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   # A stub may narrow an untyped live callable. It never contributes a route.
-  defp stub_types(nil, _, _, _), do: nil
+  defp stub_types(nil, _, _, _, _), do: nil
 
-  defp stub_types(rows, %{"parameters" => live}, preferences, hint) do
-    alternatives =
+  defp stub_types(rows, %{"parameters" => live}, preferences, hint, rules) do
+    hints = if hint, do: List.wrap(elem(hint, 0)), else: []
+
+    branches =
       for row <- rows do
         with [%{"parameters" => params, "alternatives" => out}] <- row["signatures"],
              true <-
                length(params) == length(live) and Enum.all?(Enum.zip(params, live), &same_slot?/1) do
-          inputs = for p <- required(params), do: choose(p["alternatives"], preferences)
-          {inputs, choose(out, preferences)}
+          fixed = required(params)
+
+          cond do
+            Enum.any?(Enum.zip(fixed, hints), &disjoint?/1) ->
+              :disjoint
+
+            not Enum.all?(params, &option_supported?(&1, rules)) ->
+              :incompatible
+
+            true ->
+              inputs =
+                Enum.with_index(fixed, fn p, i ->
+                  input_domain(p["alternatives"], Enum.at(hints, i), preferences)
+                end)
+
+              {inputs, domain(out, preferences)}
+          end
         else
           _ -> :incompatible
         end
@@ -303,27 +322,72 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       length(rows) > 1 and not Enum.all?(rows, &(&1["overload"] == true)) ->
         {:error, "duplicate_stub_declaration"}
 
-      :incompatible in alternatives ->
+      :incompatible in branches ->
         {:error, "conflicting_stub_signature"}
 
       true ->
-        hints = if hint, do: List.wrap(elem(hint, 0)), else: []
-        # A result preference cannot disambiguate overlapping input domains.
-        possible =
-          Enum.reject(Enum.uniq(alternatives), fn {inputs, _} ->
-            Enum.any?(Enum.zip(inputs, hints), fn {a, b} ->
-              a in ~w(string bytes boolean float i64) and b in ~w(string bytes boolean float i64) and
-                a != b and not (b == "boolean" and a == "i64")
-            end)
-          end)
-
-        case possible do
+        case branches |> Enum.reject(&(&1 == :disjoint)) |> Enum.uniq() do
           [one] -> one
           [] -> {:error, "conflicting_type_policy"}
           _ -> {:error, "ambiguous_stub_overload"}
         end
     end
   end
+
+  # These sets describe admitted Python values, not the spelling of a type.
+  # An opaque arm can overlap anything. It can never exclude a signature.
+  @accepts %{
+    "str" => ["string"],
+    "bytes" => ["bytes"],
+    "int" => ["i64", "boolean"],
+    "bool" => ["boolean"],
+    "float" => ["float", "i64", "boolean"],
+    "None" => ["null"]
+  }
+  defp disjoint?({%{"alternatives" => [_ | _] = arms}, type})
+       when type in ~w(string bytes boolean float i64) do
+    Enum.all?(arms, fn arm -> Map.has_key?(@accepts, arm) and type not in @accepts[arm] end)
+  end
+
+  defp disjoint?(_), do: false
+
+  defp option_supported?(p, rules) do
+    case Map.fetch(rules, p["name"]) do
+      :error ->
+        true
+
+      {:ok, rule} ->
+        arms = p["alternatives"]
+        arms == [] or ("int" in arms and (not match?([_, _, nil], rule) or "None" in arms))
+    end
+  end
+
+  defp input_domain(arms, hint, preferences) do
+    cond do
+      hint && Enum.any?(arms, &(hint in Map.get(@accepts, &1, []))) ->
+        hint
+
+      length(arms) > 1 ->
+        case Enum.uniq(
+               for {arm, type} <- preferences, arm in arms, @python[arm] == type, do: type
+             ) do
+          [type] -> type
+          _ -> :unsupported
+        end
+
+      true ->
+        domain(arms, preferences)
+    end
+  end
+
+  # A checked Any projection is explicit. Never choose one output arm.
+  defp domain([], _), do: nil
+
+  defp domain(["Any"], preferences),
+    do: if({"Any", "json"} in preferences, do: "json", else: :unsupported)
+
+  defp domain([name], _), do: Map.get(@python, name, :unsupported)
+  defp domain(_, _), do: :unsupported
 
   defp required(params) do
     for p <- params,
@@ -343,13 +407,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     kind == live["kind"] and (kind == "positional_only" or name == live["name"]) and
       stub["default"]["status"] == "missing" == (live["default"]["status"] == "missing")
-  end
-
-  defp choose([], _), do: nil
-  defp choose([single], _) when is_map_key(@python, single), do: @python[single]
-
-  defp choose(choices, preferences) do
-    Enum.find_value(preferences, :unsupported, fn {name, type} -> if name in choices, do: type end)
   end
 
   @copied ~w(string bytes boolean float i64 json)
@@ -622,7 +679,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               raise ArgumentError, "invalid keyword rule for #{key}"
           end
 
-        unless is_integer(low) and is_integer(high) and low <= high and
+        unless (not nullable or param["type"] == "unknown") and is_integer(low) and
+                 is_integer(high) and low <= high and
                  low >= -9_223_372_036_854_775_808 and high <= 9_223_372_036_854_775_807,
                do: raise(ArgumentError, "invalid integer range for #{key}")
 

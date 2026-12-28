@@ -3,22 +3,22 @@ import ast
 import hashlib
 
 
-def annotation(node):
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        try:
-            expr = ast.parse(node.value, mode="eval").body
-        except SyntaxError:
-            return []
-        if isinstance(expr, ast.Name):
-            return [expr.id]
+def annotation(node, *, quoted=False):
+    """Missing has no arms. An unsupported arm remains explicit evidence."""
+    if node is None:
         return []
+    if isinstance(node, ast.Constant) and isinstance(node.value, str) and not quoted:
+        try:
+            return annotation(ast.parse(node.value, mode="eval").body, quoted=True)
+        except SyntaxError:
+            return [{"unsupported": node.value}]
     if isinstance(node, ast.Constant) and node.value is None:
         return ["None"]
     if isinstance(node, ast.Name):
         return [node.id]
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        return annotation(node.left) + annotation(node.right)
-    return []
+        return annotation(node.left, quoted=quoted) + annotation(node.right, quoted=quoted)
+    return [{"unsupported": ast.unparse(node)}]
 
 
 def inventory(module, path, *, stub=False):

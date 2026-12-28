@@ -31,13 +31,15 @@ class ObserverTests(unittest.TestCase):
 @overload
 def convert(s: "str") -> str: ...
 @overload
-def convert(s: bytes) -> bytes: ...
+def convert(s: bytes) -> "int | list[str]": ...
 """
         result = self.run_observer("def convert(s): return s", "--surface", "linked", stub=stub)
         self.assertEqual(result.returncode, 0, result.stderr)
         evidence = json.loads(result.stdout)["stub"]
         self.assertEqual(evidence["origin"], "stub_package")
         self.assertTrue(evidence["partial"])
+        self.assertEqual(evidence["symbols"][1]["signatures"][0]["alternatives"],
+                         ["int", {"unsupported": "list[str]"}])
         self.assertEqual(evidence["sha256"], hashlib.sha256(stub.encode()).hexdigest())
         self.assertEqual([s["signatures"][0]["parameters"][0]["alternatives"]
                           for s in evidence["symbols"] if s["overload"]], [["str"], ["bytes"]])

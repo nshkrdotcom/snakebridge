@@ -119,10 +119,35 @@ defmodule SnakeBridge.ReviewContractTest do
       }
     end
 
-    plan = fn kind, other ->
+    plan = fn kind, other, option ->
+      add_option = fn sig, arm ->
+        if option do
+          param = %{
+            "name" => "limit",
+            "type" => "unknown",
+            "kind" => "keyword_only",
+            "default" => %{"status" => "present_unknown"},
+            "alternatives" => [arm]
+          }
+
+          Map.update!(sig, "parameters", &(&1 ++ [param]))
+        else
+          sig
+        end
+      end
+
       stub =
         for {domain, result} <- [{"int", "int"}, {other, "str"}] do
-          %{"identity" => route, "overload" => true, "signatures" => [sig.(kind, domain, result)]}
+          %{
+            "identity" => route,
+            "overload" => true,
+            "signatures" => [
+              add_option.(
+                sig.(kind, domain, result),
+                if(result == "str", do: option, else: "int")
+              )
+            ]
+          }
         end
 
       observed = %{
@@ -139,14 +164,15 @@ defmodule SnakeBridge.ReviewContractTest do
             "identity" => route,
             "kind" => "call",
             "activity" => "sync",
-            "signatures" => [sig.(kind, "int", "int")]
+            "signatures" => [add_option.(sig.(kind, "int", "int"), "int")]
           }
         ]
       }
 
       library =
         LinkedFrontend.library(:python, "Reviewed.Sample", [observed], %{
-          types: %{route => {["i64"], "i64"}}
+          types: %{route => {["i64"], "i64"}},
+          keywords: if(option, do: %{route => %{"limit" => [0, 4]}}, else: %{})
         })
 
       {:ok, snapshot} = Surface.plan([library])
@@ -154,9 +180,15 @@ defmodule SnakeBridge.ReviewContractTest do
       entry
     end
 
-    assert %{reason: "ambiguous_stub_overload"} = plan.("keyword_only", "int")
-    a = plan.("positional_only", "str").operation
-    b = plan.("keyword_only", "str").operation
+    assert %{reason: "ambiguous_stub_overload"} = plan.("keyword_only", "int", nil)
+    assert %{reason: "ambiguous_stub_overload"} = plan.("keyword_only", "float", nil)
+
+    assert %{reason: "ambiguous_stub_overload"} =
+             plan.("keyword_only", %{"unsupported" => "Alias[int]"}, nil)
+
+    assert %{reason: "conflicting_stub_signature"} = plan.("keyword_only", "int", "str")
+    a = plan.("positional_only", "str", nil).operation
+    b = plan.("keyword_only", "str", nil).operation
     assert a.operation_id == b.operation_id
     assert a.interface_id == b.interface_id
     refute a.binding_id == b.binding_id

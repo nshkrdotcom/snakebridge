@@ -4,16 +4,24 @@ defmodule SnakeBridge.Launch do
   @metadata_limit 1_048_576
   @source_limit 16_777_216
   @packages ~w(snakebridge_guest snakepit_guest)
+  # Skip site initialization, .pth execution and user paths. Only the verified
+  # relative site directory is added to the interpreter's isolated search path.
+  @bootstrap """
+  import os, runpy, sys
+  root = os.path.dirname(os.path.dirname(sys.executable))
+  sys.path.append(os.path.join(root, sys.argv.pop(1)))
+  runpy.run_module("snakebridge_guest.linked", run_name="__main__")
+  """
   @profile_keys [:binding, :digest, :exports, :language, :manifest, :manifest_sha256]
 
-  @doc "Select a prepared local deployment. Runtime never installs or discovers packages."
-  def profile(root, language, release) do
+  @doc "Select a verified local deployment. Supply an approved pin to constrain the local selector."
+  def profile(root, language, release, approved_pin \\ nil) do
     with true <-
            is_binary(root) and String.valid?(root) and language in ["python", "rust"] and
              sha?(release),
          root = Path.expand(root),
          {:ok, pin} <- read(Path.join(root, language <> ".pin"), 64, "pin"),
-         true <- sha?(pin),
+         true <- sha?(pin) and (is_nil(approved_pin) or approved_pin == pin),
          directory = Path.join(root, pin),
          value = %{
            language: language,
@@ -68,7 +76,16 @@ defmodule SnakeBridge.Launch do
          {:ok, program, env, guest_exports} <- installation(manifest, profile) do
       argv =
         if profile.language == "python",
-          do: ["-I", "-m", "snakebridge_guest.linked", guest_exports, profile.manifest_sha256],
+          do: [
+            "-I",
+            "-B",
+            "-S",
+            "-c",
+            @bootstrap,
+            manifest["environment"]["site"],
+            guest_exports,
+            profile.manifest_sha256
+          ],
           else: [profile.manifest_sha256]
 
       {:ok,
@@ -124,23 +141,24 @@ defmodule SnakeBridge.Launch do
 
   defp environment_shape(environment, "rust"), do: environment == %{}
 
-  defp environment_shape(environment, "python") when is_map(environment) do
-    map_size(environment) in 2..4096 and
-      Enum.all?(@packages, &Map.has_key?(environment, &1 <> "/__init__.py")) and
-      Enum.all?(environment, fn {path, hash} -> logical_source?(path) and sha?(hash) end)
+  defp environment_shape(%{"site" => site, "files" => files} = env, "python")
+       when is_map(files) do
+    map_size(env) == 2 and site_entry?(site) and Path.basename(site) == "site-packages" and
+      map_size(files) in 2..4096 and
+      Enum.all?(@packages, &Map.has_key?(files, &1 <> "/__init__.py")) and
+      Enum.all?(files, fn {path, hash} -> site_entry?(path) and sha?(hash) end)
   end
 
   defp environment_shape(_, _), do: false
 
-  defp logical_source?(path) when is_binary(path) do
+  defp site_entry?(path) when is_binary(path) do
     parts = String.split(path, "/")
 
-    identifier?(path, 512) and not String.contains?(path, "\\") and length(parts) in 2..32 and
-      hd(parts) in @packages and Enum.all?(parts, &(&1 not in ["", ".", ".."])) and
-      String.ends_with?(path, ".py")
+    identifier?(path, 512) and not String.contains?(path, ["\\", ":"]) and length(parts) in 1..32 and
+      Enum.all?(parts, &(&1 not in ["", ".", ".."]))
   end
 
-  defp logical_source?(_), do: false
+  defp site_entry?(_), do: false
 
   defp release_files(manifest, profile) do
     Enum.reduce_while(manifest["files"], :ok, fn {name, expected}, :ok ->
@@ -190,30 +208,18 @@ defmodule SnakeBridge.Launch do
 
   defp binding_shape(binding, profile) when is_map(binding) do
     valid =
-      Enum.sort(Map.keys(binding)) == ~w(environment_roots launcher manifest_sha256 pyvenv_cfg) and
+      Enum.sort(Map.keys(binding)) == ~w(launcher manifest_sha256 pyvenv_cfg) and
         binding["manifest_sha256"] == profile.manifest_sha256 and absolute?(binding["launcher"]) and
-        is_map(binding["environment_roots"]) and
         if profile.language == "rust" do
-          binding["environment_roots"] == %{} and is_nil(binding["pyvenv_cfg"])
+          is_nil(binding["pyvenv_cfg"])
         else
-          python_roots?(binding)
+          venv_config?(binding["pyvenv_cfg"], binding)
         end
 
     if valid, do: :ok, else: error(:invalid_environment)
   end
 
   defp binding_shape(_, _), do: error(:invalid_environment)
-
-  defp python_roots?(binding) do
-    roots = binding["environment_roots"]
-    cfg = binding["pyvenv_cfg"]
-
-    Enum.sort(Map.keys(roots)) == @packages and Enum.all?(Map.values(roots), &absolute?/1) and
-      venv_config?(cfg, binding) and
-      Enum.all?(roots, fn {package, root} ->
-        Path.basename(root) == package and inside?(root, Path.dirname(cfg["path"]))
-      end)
-  end
 
   defp venv_config?(cfg, binding) do
     is_map(cfg) and Enum.sort(Map.keys(cfg)) == ~w(path sha256) and
@@ -229,8 +235,9 @@ defmodule SnakeBridge.Launch do
     with {:ok, bytes} <- read(cfg["path"], 65_536, "pyvenv_cfg"),
          :ok <- matches(bytes, cfg["sha256"], "pyvenv_cfg"),
          {:ok, _home} <- venv_home(bytes),
-         {:ok, inventory} <- inventory(binding["environment_roots"]),
-         true <- inventory == manifest["environment"] do
+         site = Path.join(Path.dirname(cfg["path"]), manifest["environment"]["site"]),
+         {:ok, {inventory, _, _}} <- walk(site, "", {%{}, 0, 0}, 0),
+         true <- inventory == manifest["environment"]["files"] do
       :ok
     else
       false -> error(:artifact_mismatch, "environment")
@@ -238,23 +245,8 @@ defmodule SnakeBridge.Launch do
     end
   end
 
-  defp inventory(roots) do
-    result =
-      Enum.reduce_while(roots, {:ok, {%{}, 0}}, fn {package, root}, {:ok, state} ->
-        case walk(root, package, state, 0) do
-          {:ok, _} = next -> {:cont, next}
-          error -> {:halt, error}
-        end
-      end)
-
-    case result do
-      {:ok, {files, _count}} -> {:ok, files}
-      error -> error
-    end
-  end
-
-  defp walk(path, logical, {files, count}, depth) when depth <= 32 and count < 16_384 do
-    state = {files, count + 1}
+  defp walk(path, logical, {files, count, total}, depth) when depth <= 32 and count <= 16_384 do
+    state = {files, count + 1, total}
 
     case File.lstat(path) do
       {:ok, %{type: :directory}} ->
@@ -264,8 +256,8 @@ defmodule SnakeBridge.Launch do
           _ -> error(:invalid_environment, "inventory")
         end
 
-      {:ok, %{type: :regular}} ->
-        walk_file(path, logical, state)
+      {:ok, %{type: :regular, size: size}} when total + size <= 1_073_741_824 ->
+        walk_file(path, logical, {files, count + 1, total + size})
 
       _ ->
         error(:invalid_environment, "inventory")
@@ -276,24 +268,22 @@ defmodule SnakeBridge.Launch do
 
   defp walk_directory(names, path, state, logical, depth) do
     Enum.reduce_while(Enum.sort(names), {:ok, state}, fn name, {:ok, found} ->
-      case walk(Path.join(path, name), logical <> "/" <> name, found, depth + 1) do
+      child = if logical == "", do: name, else: logical <> "/" <> name
+
+      case walk(Path.join(path, name), child, found, depth + 1) do
         {:ok, _} = next -> {:cont, next}
         error -> {:halt, error}
       end
     end)
   end
 
-  defp walk_file(path, logical, {files, count} = state) do
-    if String.ends_with?(logical, ".py") do
-      with true <- logical_source?(logical) and map_size(files) < 4096,
-           {:ok, hash} <- fingerprint(path, @source_limit, "environment") do
-        {:ok, {Map.put(files, logical, hash), count + 1}}
-      else
-        false -> error(:invalid_environment, "inventory")
-        {:error, _} = error -> error
-      end
+  defp walk_file(path, logical, {files, count, total}) do
+    with true <- site_entry?(logical) and map_size(files) < 4096,
+         {:ok, hash} <- fingerprint(path, 268_435_456, "environment") do
+      {:ok, {Map.put(files, logical, hash), count, total}}
     else
-      {:ok, state}
+      false -> error(:invalid_environment, "inventory")
+      error -> error
     end
   end
 
@@ -341,14 +331,6 @@ defmodule SnakeBridge.Launch do
   defp same_path?(_, _), do: false
 
   defp config_path(launcher), do: Path.join(Path.dirname(Path.dirname(launcher)), "pyvenv.cfg")
-
-  defp inside?(path, root) do
-    parts = Path.split(Path.expand(path))
-    parent = Path.split(Path.expand(root))
-
-    length(parts) > length(parent) and Enum.take(parts, length(parent)) == parent and
-      Enum.all?(Path.split(path), &(&1 not in [".", ".."]))
-  end
 
   defp export_table(entries, language) when is_list(entries) and length(entries) in 1..4096 do
     valid = Enum.all?(entries, &export?(&1, language))
@@ -456,7 +438,7 @@ defmodule SnakeBridge.Launch do
 
   defp fingerprint(path, limit, role) do
     with {:ok, %{type: :regular}} <- File.stat(path),
-         {:ok, file} <- File.open(path, [:read, :binary]) do
+         {:ok, file} <- File.open(path, [:read, :binary, :raw]) do
       try do
         hash_stream(file, :crypto.hash_init(:sha256), 0, limit, role)
       after
@@ -469,11 +451,11 @@ defmodule SnakeBridge.Launch do
   end
 
   defp hash_stream(file, context, count, limit, role) do
-    case IO.binread(file, 65_536) do
+    case :file.read(file, 65_536) do
       :eof ->
         {:ok, Base.encode16(:crypto.hash_final(context), case: :lower)}
 
-      bytes when is_binary(bytes) ->
+      {:ok, bytes} when is_binary(bytes) ->
         if limit == :infinity or count + byte_size(bytes) <= limit,
           do:
             hash_stream(

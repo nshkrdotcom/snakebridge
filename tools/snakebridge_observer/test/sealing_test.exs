@@ -63,7 +63,7 @@ defmodule SnakeBridge.SealingTest do
     two = File.read!(Path.join([b, "bindings", pin <> ".json"])) |> JSON.decode!()
     assert one["manifest_sha256"] == two["manifest_sha256"]
     refute one["launcher"] == two["launcher"]
-    assert one["environment_roots"] == %{} and one["pyvenv_cfg"] == nil
+    assert one["pyvenv_cfg"] == nil
     assert String.starts_with?(manifest, "{\"environment\":{},\"executable_sha256\":")
   end
 

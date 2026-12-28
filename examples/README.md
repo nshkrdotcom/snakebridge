@@ -9,8 +9,7 @@ From the SnakeBridge root on Linux or WSL, run both generated clients against Ma
 The shell script starts `elixir examples/run.exs`. Elixir checks the tools, installs locked dependencies, generates the clients, builds the guests and runs the examples. The first build needs network access or populated package caches. Later runs reuse local builds. The observer and local relay reuse their owning repositories’ Cargo targets; the Markdown guest uses its own Rust project target. An explicitly configured signed development target takes precedence.
 
 The locked Python SDK dependencies are installed as non-editable packages in
-`examples/.venv`. Sealing binds the installed SDK source, not an editable
-checkout link. Changes to SDK source invalidate the local wheel cache.
+`examples/.venv`. Preparation binds every file in the private Python site directory. Editable installations are unsupported. Changes to SDK source invalidate the local wheel cache.
 
 ## Prerequisites
 

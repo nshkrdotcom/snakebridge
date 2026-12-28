@@ -39,8 +39,9 @@ class InstallationTest(unittest.TestCase):
             value = json.loads(result.stdout)
             self.assertEqual(value["launcher"], executable.as_posix())
             self.assertEqual(value["pyvenv_cfg"]["path"], (target / "pyvenv.cfg").as_posix())
-            self.assertEqual(set(value["environment_roots"]), {"snakebridge_guest", "snakepit_guest"})
-            self.assertTrue(all(Path(path).is_relative_to(target) for path in value["environment_roots"].values()))
+            self.assertEqual(target / value["environment"]["site"], Path(site))
+            for name in ("snakebridge_guest", "snakepit_guest"):
+                self.assertIn(name + "/__init__.py", value["environment"]["files"])
             (target / "pyvenv.cfg").write_text("home=relative\n", encoding="utf-8")
             bad = subprocess.run([str(executable), "-I", str(SCRIPT), str(executable)], env=env, capture_output=True)
             self.assertNotEqual(bad.returncode, 0)

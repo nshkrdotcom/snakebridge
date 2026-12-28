@@ -360,14 +360,12 @@ defmodule SnakeBridge.Observer.Linked do
     unless byte_size(files["exports.json"]) in 1..1_048_576,
       do: raise(ArgumentError, "export table limit")
 
-    {binding, program} = installation(language, launcher)
+    {binding, program, environment} = installation(language, launcher)
 
     actual = fingerprint(program)
 
     unless executable_sha == actual,
       do: raise(ArgumentError, "prepared executable changed")
-
-    environment = inventory(binding["environment_roots"])
 
     manifest =
       SnakeBridge.Compiler.Identity.ordered_json(%{
@@ -423,57 +421,14 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   defp installation("rust", launcher),
-    do: {%{"launcher" => launcher, "environment_roots" => %{}, "pyvenv_cfg" => nil}, launcher}
+    do: {%{"launcher" => launcher, "pyvenv_cfg" => nil}, launcher, %{}}
 
   defp installation("python", launcher) do
     {:ok, root} = SnakeBridge.Observer.python_path()
     source = File.read!(Path.join(root, "installation.py"))
     {data, 0} = System.cmd(launcher, ["-I", "-c", source, launcher])
-    %{"program" => program} = binding = JSON.decode!(data)
-    {Map.delete(binding, "program"), program}
-  end
-
-  defp inventory(roots) do
-    {files, _count} =
-      Enum.reduce(roots, {%{}, 0}, fn {package, root}, state ->
-        walk_inventory(root, package, state, 0)
-      end)
-
-    files
-  end
-
-  defp walk_inventory(path, logical, {files, count}, depth) when depth <= 32 and count < 16_384 do
-    state = {files, count + 1}
-
-    case File.lstat!(path) do
-      %{type: :directory} ->
-        names = File.ls!(path) |> Enum.sort()
-        if length(names) > 4096, do: raise(ArgumentError, "SDK inventory limit")
-
-        Enum.reduce(names, state, fn name, acc ->
-          walk_inventory(Path.join(path, name), logical <> "/" <> name, acc, depth + 1)
-        end)
-
-      %{type: :regular} ->
-        if String.ends_with?(logical, ".py") do
-          inventory_file(path, logical, files, count)
-        else
-          state
-        end
-
-      _ ->
-        raise ArgumentError, "SDK inventory contains unsupported entry"
-    end
-  end
-
-  defp walk_inventory(_, _, _, _), do: raise(ArgumentError, "SDK inventory limit")
-
-  defp inventory_file(path, logical, files, count) do
-    if map_size(files) >= 4096 or byte_size(logical) > 512 or
-         String.contains?(logical, "\\"),
-       do: raise(ArgumentError, "SDK inventory limit")
-
-    {Map.put(files, logical, digest(bounded!(path))), count + 1}
+    %{"program" => program, "environment" => environment} = binding = JSON.decode!(data)
+    {Map.drop(binding, ["program", "environment"]), program, environment}
   end
 
   defp bounded!(path) do

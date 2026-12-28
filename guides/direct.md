@@ -28,7 +28,7 @@ On Windows select the project uv environment with its absolute `.venv/Scripts/py
 
 For Rust select `"rust"` and `RustExample.digest()`. `RustExample.square(ctx, 9)`
 returns `{:ok, 81}`. The portable manifest binds the wrapper, exports, actual
-executable bytes and complete Python SDK source inventory. The release directory
+executable bytes and complete private Python package inventory. The release directory
 contains exactly `manifest.json`, `wrapper.ex` and `exports.json`. Its selected
 pin is the SHA-256 of the exact deterministic manifest bytes. This pin is the
 `deployment_sha256` used in the handshake; the export table hash remains
@@ -48,22 +48,13 @@ no client is started. Each `Direct.start_link/1` resolves the selected profile
 again before acquisition. Reusing a profile retains its pin, not a cached
 verification of mutable installation files.
 
-The trusted binding lives at `releases/bindings/<pin>.json`, outside portable
-identity. Its exact fields are `manifest_sha256`, `launcher`,
-`environment_roots` and `pyvenv_cfg`. Python roots belong to the selected private
-virtual environment; both SDK package roots and every relevant `.py` file are
-verified, including missing or extra sources. `pyvenv_cfg` is a path/digest pair
-and its one absolute home assignment is rechecked at launch. Rust uses empty
-roots and null configuration. Relocation requires explicit preparation or
-rebinding. Protect all inputs and dependency trees against mutation during
-execution; verification does not defend against a malicious local administrator
-or changes after verification. The inventory covers the two SDKs, not every
-transitive foreign dependency. The linked Python guest imports each selected
-module before checking its `__file__` digest, or the executable digest for a
-fileless module. Import effects may already have occurred, and that check does
-not verify every third-party module imported by the selected library.
+Use `Launch.profile/4` with an independently approved manifest digest as the fourth argument when the release selector alone is insufficient. Changing the local selector to another release then fails before launch. Keep approval, local bindings and release files protected for the lifetime of the process.
 
-Each invocation takes one positional input. The reviewed subset uses signed i64, lists of i64, Snakepit.Core.Value.Bytes and scoped buffer handles. Python sqrt returns a float. Rust encode returns text. The consumer uses owned Vec<u8> and Vec<i64> through generated Rust calls. Unsupported signatures, pointer ABIs, arbitrary attribute access and dynamic imports from callers are outside this profile.
+The trusted binding in `releases/bindings/<pin>.json` contains `manifest_sha256`, `launcher` and `pyvenv_cfg`. For Rust the configuration is null. For Python the configuration binds its path and digest. The author checks the selected isolated interpreter and requires one private site directory with both SDKs installed. The manifest records its relative path and the digest of every regular file, including extension libraries, wheel metadata, bytecode and transitive dependencies. Hosts verify the inventory before acquisition. Extra, missing and changed files require fresh preparation. The limits are 4,096 files, 256 MiB per file, 1 GiB total, 32 levels, 16,384 directory entries and a 1 MiB encoded manifest.
+
+The Python guest starts in isolated mode, disables bytecode writes and skips automatic site initialization. A fixed bootstrap appends only the approved site directory to the base interpreter search path. Workloads depending on editable installs, .pth hooks or system packages must be packaged for that environment. Keep the interpreter, standard library, OS loader, dependent system libraries, directories and bindings under trusted administration. Installation verification cannot prevent concurrent filesystem mutation or constrain what trusted foreign code does after launch. Author discovery itself imports packages.
+
+Generated calls accept their reviewed positional inputs and optional named arguments. The linked subset includes copied scalar values, signed integer lists, byte buffers and scoped handles. Rust accepts call-scoped text and byte views for supported signatures. Loader decisions and unreviewed native paths are never supplied by callers.
 
 One endpoint admits one normal call. A competing call returns :busy. Start another client with a distinct id for independent progress. Omitted ids are generated. Check status and error separately. An ordinary foreign exception completes with `foreign_error`, its actual message
 bounded to 4096 UTF-8 bytes and Python type detail. A broken message hook falls
@@ -123,8 +114,7 @@ authenticated agent authorizes its configured program, digest, environment,
 argv, profile and containment. A missing configured route/profile or local
 channel on a remote deployment is refused before acquisition.
 
-Approve exactly `["-I", "-m", "snakebridge_guest.linked", target_exports, pin]`
-for Python or `[pin]` for Rust. Use the manifest pin unchanged in both the agent
+Take the exact `argv` from `SnakeBridge.Launch.resolve/1` for the prepared target. Python requires `-I -B -S -c`, the complete bootstrap string, the approved relative site directory, target exports path and pin. Rust receives just the pin. Reprepare and reapprove targets after a launch change. Use the manifest pin unchanged in both the agent
 profile and host handshake. Python still validates selected foreign source
 hashes. Native modules can differ across targets, so keep each generated API
 paired with its target export table. Local binding evidence and controller

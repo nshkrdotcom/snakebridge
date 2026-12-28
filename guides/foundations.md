@@ -27,7 +27,7 @@ Public direct reflection cannot supply reviewed operation/interface/binding IDs.
 
 Snakepit owns framing, session control, admission, caller disposition and resource authority. Bridge owns language conversion, reviewed foreign routes and guest resource tables. A correlated completion with an invalid semantic result remains completed, with `:invalid_foreign_result`, no published value and quarantine. Loss or an uncorrelated terminal after possible dispatch remains unknown. Neither a reconnect nor a fresh process authorizes replay.
 
-Static/Linked preparation seals the wrapper, exact export table, executable identity and complete installed SDK source inventory. Local paths belong to a separate trusted binding; a remote target requires authenticated agent approval of the exact target program, environment and argv. This is the implemented deployment path described in [Direct](direct.md). General export-table and injected-executor fixtures do not independently qualify every General guest deployment or generated receiver scenario.
+Linked preparation pins the wrapper, exact export table, executable identity and complete installed Python site inventory. Local paths belong to a separate trusted binding; a remote target requires authenticated agent approval of the exact target program, environment and argv. This is the implemented deployment path described in [Direct](direct.md). General export-table and injected-executor fixtures do not independently qualify every General guest deployment or generated receiver scenario.
 
 ## Resource and composition boundaries
 

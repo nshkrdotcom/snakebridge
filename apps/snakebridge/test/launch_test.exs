@@ -66,7 +66,6 @@ defmodule SnakeBridge.LaunchTest do
     binding = %{
       "manifest_sha256" => pin,
       "launcher" => executable,
-      "environment_roots" => %{},
       "pyvenv_cfg" => nil
     }
 
@@ -120,7 +119,7 @@ defmodule SnakeBridge.LaunchTest do
       manifest
       | "language" => "python",
         "files" => files,
-        "environment" => environment,
+        "environment" => %{"site" => "lib/site-packages", "files" => environment},
         "executable_sha256" => sha(executable)
     }
 
@@ -135,7 +134,6 @@ defmodule SnakeBridge.LaunchTest do
     binding = %{
       "manifest_sha256" => pin,
       "launcher" => launcher,
-      "environment_roots" => roots,
       "pyvenv_cfg" => %{"path" => cfg, "sha256" => sha(config)}
     }
 
@@ -159,7 +157,9 @@ defmodule SnakeBridge.LaunchTest do
   } do
     {p, _, binding} = prepared_python(root)
     assert {:ok, resolved} = Launch.resolve(p)
-    assert resolved.argv == ["-I", "-m", "snakebridge_guest.linked", p.exports, p.manifest_sha256]
+
+    assert ["-I", "-B", "-S", "-c", _bootstrap, "lib/site-packages", exports, pin] = resolved.argv
+    assert {exports, pin} == {p.exports, p.manifest_sha256}
 
     if match?({:win32, _}, :os.type()) do
       assert resolved.env == %{"__PYVENV_LAUNCHER__" => binding["launcher"]}
@@ -174,7 +174,16 @@ defmodule SnakeBridge.LaunchTest do
       assert resolved.executable == binding["launcher"]
     end
 
-    root = binding["environment_roots"]["snakebridge_guest"]
+    site = Path.join(Path.dirname(binding["pyvenv_cfg"]["path"]), "lib/site-packages")
+    root = Path.join(site, "snakebridge_guest")
+
+    for name <- ["dependency.so", "sitecustomize.py", "extra.pth", "dependency.pyc"] do
+      file = Path.join(site, name)
+      File.write!(file, "unexpected loadable file")
+      assert {:error, %{code: :artifact_mismatch}} = Launch.resolve(p)
+      File.rm!(file)
+    end
+
     extra = Path.join(root, "extra.py")
     File.write!(extra, "# unexpected source")
     assert {:error, %{code: :artifact_mismatch}} = Launch.resolve(p)
@@ -195,19 +204,12 @@ defmodule SnakeBridge.LaunchTest do
     assert {:error, %{code: :artifact_mismatch}} = Launch.resolve(p)
   end
 
-  test "SDK roots outside the selected installation are refused", %{tmp_dir: root} do
-    {p, _, binding} = prepared_python(root)
-    {:local, file} = p.binding
+  test "host approval is independent of the local selector", %{tmp_dir: root} do
+    {p, _, _} = prepared(root)
+    assert {:ok, ^p} = Launch.profile(root, "rust", p.digest, p.manifest_sha256)
 
-    bad =
-      put_in(
-        binding,
-        ["environment_roots", "snakebridge_guest"],
-        Path.join(root, "snakebridge_guest")
-      )
-
-    File.write!(file, JSON.encode!(bad))
-    assert {:error, %{code: :invalid_environment}} = Launch.resolve(p)
+    assert {:error, %{code: :invalid_profile}} =
+             Launch.profile(root, "rust", p.digest, sha("another release"))
   end
 
   test "closed export table rejects duplicates, unsupported ownership and malformed identities",

@@ -18,7 +18,11 @@
       "orjson.loads": "deserialize_json",
       "gzip.compress": "copy_bytes",
       "gzip.open": "binary_reader",
-      "PIL.Image.open": "image"
+      "PIL.Image.open": {
+        "receiver": "Image", "formats": "formats", "size": "size", "mode": "mode",
+        "decode": "load", "crop": "crop", "encode": "save", "close": "close",
+        "metadata": "info", "encoding": "format"
+      }
     }
   },
   {
@@ -42,8 +46,15 @@
       "flate2::read::GzEncoder::new": {"reader_default": "flate2::Compression"},
       "flate2::read::DeflateEncoder::new": {"reader_default": "flate2::Compression"},
       "flate2::read::ZlibEncoder::new": {"reader_default": "flate2::Compression"},
-      "image::guess_format": "image",
-      "image::ImageReader::into_dimensions": "image"
+      "image::guess_format": {"format": "ImageFormat", "mime": "to_mime_type"},
+      "image::ImageReader::into_dimensions": {
+        "features": ["bmp", "png"], "reader": "ImageReader", "create": "with_format", "format": "ImageFormat",
+        "bmp": "Bmp", "png": "Png", "limits": "Limits", "apply": "limits",
+        "axis_x": "max_image_width", "axis_y": "max_image_height", "allocation": "max_alloc",
+        "decode": "decode", "surface": "DynamicImage", "width": "width", "height": "height",
+        "color": "color", "mode": "ColorType", "rgb": "Rgb8", "rgba": "Rgba8",
+        "crop": "crop_imm", "encode": "write_to"
+      }
     }
   }
 ]

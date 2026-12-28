@@ -54,7 +54,10 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       modules
       |> Enum.flat_map(fn inventory ->
         candidates(language, inventory, policy)
-        |> Enum.flat_map(&Compiler.Raster.expand(&1, inventory))
+        |> Enum.flat_map(fn row ->
+          rules = if language == :rust, do: policy, else: Map.get(policy, :conversions, %{})
+          Compiler.Pixels.project(row, inventory, rules[row.route])
+        end)
       end)
       |> Enum.group_by(& &1.route)
       |> Enum.map(fn
@@ -444,8 +447,16 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         inputs == [nil] and is_nil(output) ->
         {"reader", "bytes", :reader}
 
-      conversion == "image" and n == 1 and hd(fixed) == hd(params) and inputs == [:unsupported] ->
-        specialize(conversion, params, out)
+      is_map(conversion) and n == 1 and hd(fixed) == hd(params) and
+        hd(params)["kind"] in ["positional_only", "positional_or_keyword"] and
+        inputs in [[:unsupported], [nil]] and output in [:unsupported, nil] and
+          Enum.any?(
+            params,
+            &(&1["name"] == conversion["formats"] and
+                &1["kind"] in ["keyword_only", "positional_or_keyword"] and
+                  &1["default"]["status"] in ["literal", "present_unknown"])
+          ) ->
+        {"bmp", "list", :dimensions}
 
       conversion == "deserialize_json" and {inputs, output} == {["bytes"], "json"} ->
         {"json_bytes", "json", :deserialize_json}
@@ -477,19 +488,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         {inputs, output, :direct}
     end
   end
-
-  defp specialize(
-         "image",
-         [
-           %{"type" => %{"identity" => ["StrOrBytesPath | IO[bytes]"]}},
-           %{"name" => "mode"},
-           %{"name" => "formats", "kind" => "positional_or_keyword"}
-         ],
-         %{"identity" => ["ImageFile.ImageFile"]}
-       ),
-       do: {"bmp", "list", :dimensions}
-
-  defp specialize(_, _, _), do: "unsupported_conversion_signature"
 
   defp resolve(live, stub, hint) do
     case [python_type(live), stub, hint] |> Enum.reject(&is_nil/1) |> Enum.uniq() do
@@ -536,10 +534,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
          %{
            "owner" => nil,
            "args" => ["&[u8]"],
-           "result" => "ImageResult<ImageFormat>",
            "generic" => false
          },
-         :image
+         %{"mime" => _}
        ),
        do: {"bytes", "string", :mime_type}
 
@@ -556,13 +553,12 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp rust_shape(
          %{
-           "owner_name" => "ImageReader",
+           "owner_name" => owner,
            "parameterized_owner" => true,
            "args" => ["self"],
-           "result" => "ImageResult<(u32,u32)>",
            "generic" => false
          },
-         :image
+         %{"reader" => owner}
        ),
        do: {"bmp", "list", :dimensions}
 

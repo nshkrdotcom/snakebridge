@@ -144,6 +144,7 @@ defmodule SnakeBridge.Compiler.Static do
                "reader_default" => ir.lowering.reader_default,
                "result" => ir.lowering.result,
                "limit" => ir.semantic[:output_limit],
+               "members" => ir.lowering[:members],
                "adapter" => ir.lowering.adapter
              }}
           end)
@@ -170,16 +171,54 @@ defmodule SnakeBridge.Compiler.Static do
      }}
   end
 
-  @external_resource Path.expand("../../../priv/raster.rs", __DIR__)
-  @raster File.read!(@external_resource)
-
   @foreign ".map_err(|e|snakepit_guest::HandlerError::Foreign(e.to_string()))?"
-  defp call(_, %{"adapter" => :inspect_image}, _),
-    do: "raster::process(&Vec::<u8>::read(v,b)?, None)"
+  defp call(path, %{"adapter" => action, "members" => s}, _)
+       when action in [:inspect_image, :crop_image] do
+    [lib | _] = String.split(path, "::")
 
-  defp call(_, %{"adapter" => :crop_image}, _) do
-    fields = Enum.map_join(1..4, ",", fn i -> "i64::read(args[#{i}],b)?" end)
-    "raster::process(&Vec::<u8>::read(v,b)?, Some([#{fields}]))"
+    {rect, emit} =
+      if action == :crop_image do
+        fields = Enum.map_join(1..4, ",", fn i -> "i64::read(args[#{i}],b)?" end)
+
+        {"let rect = [#{fields}]; let bounds = Some(rect);",
+         """
+         let [x,y,cw,ch] = rect;
+         let crop: #{lib}::#{s["surface"]} = image.#{s["crop"]}(x as u32,y as u32,cw as u32,ch as u32);
+         drop(image);
+         let mut out = vec![0u8;1_048_576];
+         let mut sink = Cursor::new(out.as_mut_slice());
+         crop.#{s["encode"]}(&mut sink,#{lib}::#{s["format"]}::#{s["png"]})#{@foreign};
+         let written = sink.position() as usize;
+         out.truncate(written);
+         out.write()
+         """}
+      else
+        {"let bounds = None;",
+         """
+         mode.describe(w,h).write()
+         """}
+      end
+
+    """
+    use snakebridge_guest::pixels::{checked,Format,Mode};
+    use std::io::Cursor;
+    let data = Vec::<u8>::read(v,b)?;
+    #{rect}
+    let (fmt,w,h,mode) = checked(&data,bounds)?;
+    let format = match fmt {Format::Bmp=>#{lib}::#{s["format"]}::#{s["bmp"]},Format::Png=>#{lib}::#{s["format"]}::#{s["png"]}};
+    let expected = match mode {Mode::Rgb=>#{lib}::#{s["mode"]}::#{s["rgb"]},Mode::Rgba=>#{lib}::#{s["mode"]}::#{s["rgba"]}};
+    let mut reader = #{lib}::#{s["reader"]}::#{s["create"]}(Cursor::new(data),format);
+    let mut limits = #{lib}::#{s["limits"]}::default();
+    limits.#{s["axis_x"]} = Some(w);
+    limits.#{s["axis_y"]} = Some(h);
+    limits.#{s["allocation"]} = Some(16_777_216);
+    reader.#{s["apply"]}(limits);
+    let image: #{lib}::#{s["surface"]} = reader.#{s["decode"]}()#{@foreign};
+    if image.#{s["width"]}()!=w || image.#{s["height"]}()!=h || image.#{s["color"]}()!=expected {
+      return Err(snakepit_guest::HandlerError::Foreign("inconsistent raster".into()));
+    }
+    #{emit}
+    """
   end
 
   defp call(path, %{"adapter" => :reader, "reader_default" => default, "limit" => limit}, _) do
@@ -230,21 +269,27 @@ defmodule SnakeBridge.Compiler.Static do
     """
   end
 
-  defp call(path, %{"adapter" => :dimensions}, _) do
+  defp call(path, %{"adapter" => :dimensions, "members" => s}, _) do
     [crate | _] = String.split(path, "::")
 
     """
     {
       let data = Vec::<u8>::read(v,b)?;
-      let reader = #{crate}::ImageReader::with_format(std::io::Cursor::new(data),#{crate}::ImageFormat::Bmp);
+      let reader = #{crate}::#{s["reader"]}::#{s["create"]}(std::io::Cursor::new(data),#{crate}::#{s["format"]}::#{s["bmp"]});
       let (width,height) = #{path}(reader)#{@foreign};
       vec![i64::from(width),i64::from(height)].write()
     }
     """
   end
 
-  defp call(path, %{"adapter" => :mime_type}, _) do
-    "#{path}(&Vec::<u8>::read(v,b)?)#{@foreign}.to_mime_type().to_owned().write()"
+  defp call(path, %{"adapter" => :mime_type, "members" => s}, _) do
+    [lib | _] = String.split(path, "::")
+
+    """
+    let format: #{lib}::#{s["format"]} = #{path}(&Vec::<u8>::read(v,b)?)#{@foreign};
+    let mime: &str = format.#{s["mime"]}();
+    mime.to_owned().write()
+    """
   end
 
   defp call(path, %{"args" => inputs, "result" => out}, _) do
@@ -260,15 +305,6 @@ defmodule SnakeBridge.Compiler.Static do
 
   defp dispatch(exports, lookup) do
     entries = JSON.decode!(exports)
-
-    raster =
-      case Enum.uniq(
-             for %{"parameters" => [%{"type" => "raster"} | _], "library" => lib} <- entries,
-                 do: lib
-           ) do
-        [] -> ""
-        [lib] -> String.replace(@raster, "__CRATE__", lib)
-      end
 
     arms =
       for e <- entries do
@@ -287,7 +323,6 @@ defmodule SnakeBridge.Compiler.Static do
 
     """
     use snakebridge_guest::linked::{Export,Table,CopyValue};
-    #{raster}
     static EXPORTS:&[Export]=&[#{arms}];
     fn main()->Result<(), &'static str>{snakepit_guest::serve("#{hash(exports)}",&std::env::args().nth(1).ok_or("deployment")?,Table::new(EXPORTS)?)}
     """

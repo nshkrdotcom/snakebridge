@@ -60,9 +60,49 @@ def file_digest(path):
     return digest.hexdigest()
 
 
+def bind_pixels(module, open_stream, members, kind):
+    from .pixels import checked, Sink
+    receiver = getattr(module, members["receiver"])
+    if not isinstance(receiver, type):
+        raise ValueError("invalid receiver")
+
+    def invoke(data, *rect):
+        if kind == "bmp":
+            fmt = "BMP"
+        else:
+            fmt, w, h, mode = checked(data, rect or None)
+        with io.BytesIO(data) as stream:
+            source = open_stream(stream, **{members["formats"]: [fmt]})
+            try:
+                if not isinstance(source, receiver):
+                    raise ValueError("unexpected decoded receiver")
+                size = getattr(source, members["size"])
+                if kind == "bmp":
+                    return list(size)
+                if size != (w, h) or getattr(source, members["mode"]) != mode:
+                    raise ValueError("inconsistent raster")
+                getattr(source, members["decode"])()
+                if not rect:
+                    return {"width": w, "height": h, "mode": mode}
+                x, y, width, height = rect
+                crop = getattr(source, members["crop"])((x, y, x + width, y + height))
+                try:
+                    if not isinstance(crop, receiver):
+                        raise ValueError("unexpected cropped receiver")
+                    dict.clear(getattr(crop, members["metadata"]))
+                    with Sink() as out:
+                        getattr(crop, members["encode"])(out, **{members["encoding"]: "PNG"})
+                        return out.getvalue()
+                finally:
+                    getattr(crop, members["close"])()
+            finally:
+                getattr(source, members["close"])()
+    return invoke
+
+
 def export_row(row):
     fields = {"keywords", "parameters", "name", "source_sha256", "library", "symbol", "output", "language", "binding_id", "ref"}
-    if type(row) is not dict or set(row) - {"sources"} != fields:
+    if type(row) is not dict or set(row) - {"sources","members"} != fields:
         raise ValueError("invalid export")
     rules, keys = row["parameters"], row["keywords"]
     if (row["language"] != "python" or not text(row["name"], 256)
@@ -91,9 +131,17 @@ def export_row(row):
     out = row["output"]
     if [name for name in names if name in keys] != keys:
         raise ValueError("invalid keyword placement")
+    if types[:1] in (["raster"], ["bmp"]):
+        members = row.get("members")
+        roles = {"close", "crop", "decode", "encode", "encoding", "formats", "metadata", "mode", "receiver", "size"}
+        if (type(members) is not dict or set(members) != roles or
+                any(type(v) is not str or len(v) > 64 or not _SYMBOL.fullmatch(v) for v in members.values())):
+            raise ValueError("invalid image binding")
+    elif "members" in row:
+        raise ValueError("unexpected members")
     if types[:1] == ["raster"]:
         valid = not keys and ((len(types) == 1 and out == "json") or
-                (names[1:] == ["x","y","width","height"] and out == "bytes"
+                (types[1:] == ["i64"] * 4 and out == "bytes"
                  and all(r.get("nullable") is False for r in rules[1:])))
     elif len(types) == 1 and types[0] in ("json_bytes","reader","bmp"):
         valid = not keys and out == {"json_bytes":"json","reader":"bytes","bmp":"list"}[types[0]]
@@ -323,6 +371,8 @@ class Handler:
             func = getattr(module, row["symbol"])
             if not callable(func):
                 raise ValueError("export is not callable")
+            if "members" in row:
+                func = bind_pixels(module, func, row["members"], row["parameters"][0]["type"])
             self.exports[row["name"]] = (row, func)
 
     def describe(self):
@@ -415,13 +465,6 @@ class Handler:
                     result = reader.read(262_145)
                     if len(result) > 262_144:
                         raise ConversionLimit("reader output limit")
-            elif kind == "raster":
-                from .raster import process
-                rect = {r["name"]: v for r, v in zip(rules[1:],args[1:])}
-                result = process(func, args[0], rect or None)
-            elif kind == "bmp":
-                with func(io.BytesIO(args[0]), formats=["BMP"]) as image:
-                    result = list(image.size)
             else:
                 if kind == "json_bytes":
                     check_integer_tokens(args[0])

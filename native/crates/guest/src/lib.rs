@@ -172,3 +172,6 @@ pub fn invoke<'a>(exports: &[Export], call: Call<'a>) -> (Correlation<'a>, Dispa
 
 #[cfg(feature = "linked")]
 pub mod linked;
+
+#[cfg(feature = "pixels")]
+pub mod pixels;

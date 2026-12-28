@@ -12,6 +12,9 @@ getrandom = "0.4"
 snakepit-wire = {path = "../../../../snakepit/native/crates/wire"}
 serde_json.workspace = true
 
+crc32fast = { version = "1", optional = true }
+
 [features]
+pixels = ["linked", "dep:crc32fast"]
 default = ["linked"]
 linked = []

@@ -84,7 +84,7 @@ defmodule SnakeBridge.Observer.Linked do
     }
 
     unless Enum.all?(policy.conversions, fn {_, v} ->
-             v in ["copy_bytes", "binary_reader", "image", "deserialize_json"]
+             is_map(v) or v in ["copy_bytes", "binary_reader", "deserialize_json"]
            end),
            do: raise(ArgumentError, "unsupported Python conversion")
 
@@ -123,15 +123,15 @@ defmodule SnakeBridge.Observer.Linked do
         {route, "json"} ->
           {route, :json}
 
-        {route, "image"} ->
-          {route, :image}
-
         {route, "reader"} ->
           {route, {:reader, nil}}
 
         {route, %{"reader_default" => type} = spec}
         when map_size(spec) == 1 and is_binary(type) ->
           {route, {:reader, type}}
+
+        {route, spec} when is_map(spec) ->
+          {route, spec}
 
         {route, _} ->
           raise ArgumentError, "unsupported Rust conversion for #{route}"

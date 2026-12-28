@@ -10,9 +10,8 @@ path = "generated/main.rs"
 
 [dependencies]
 pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] }
-snakebridge-guest = { path = "../../native/crates/guest" }
+snakebridge-guest = { path = "../../native/crates/guest", features = ["pixels"] }
 snakepit-guest = { path = "../../../snakepit/native/crates/guest" }
 serde_json = "1"
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["bmp","png"] }
-crc32fast = "1"

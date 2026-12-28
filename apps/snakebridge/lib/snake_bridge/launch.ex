@@ -368,7 +368,8 @@ defmodule SnakeBridge.Launch do
       Enum.all?(sources, fn {k, v} ->
         identifier?(k, 256) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_.]*\z/, k) and sha?(v)
       end) and
-      Enum.sort(Map.keys(Map.delete(row, "sources"))) ==
+      valid_members?(row) and
+      Enum.sort(Map.keys(Map.drop(row, ["sources", "members"]))) ==
         ~w(binding_id keywords language library name output parameters ref source_sha256 symbol) and
       row["language"] == language and export_name?(row["name"]) and
       library?(language, row["library"]) and callable?(language, row["symbol"]) and
@@ -378,6 +379,21 @@ defmodule SnakeBridge.Launch do
   end
 
   defp export?(_, _), do: false
+
+  defp valid_members?(%{"language" => "python", "parameters" => [%{"type" => type} | _]} = row)
+       when type in ["raster", "bmp"] do
+    members = row["members"]
+
+    is_map(members) and
+      Enum.sort(Map.keys(members)) ==
+        ~w(close crop decode encode encoding formats metadata mode receiver size) and
+      Enum.all?(
+        Map.values(members),
+        &(is_binary(&1) and Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]{0,63}\z/, &1))
+      )
+  end
+
+  defp valid_members?(row), do: not Map.has_key?(row, "members")
 
   defp export_ref?(row) do
     is_map(row["ref"]) and Enum.sort(Map.keys(row["ref"])) == ~w(interface_id operation_id) and

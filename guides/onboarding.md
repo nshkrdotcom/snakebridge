@@ -97,3 +97,9 @@ Use full public call names under the manifest’s conversions key. A new member 
 - Rust reader requires a constructor that accepts the input slice and returns a reader over that slice. Use a reader_default object with a qualified type name only when a second default argument is intended. The emitted call checks the type, Default and Read against the selected build. The json conversion specializes each selected parser or serializer against the guest JSON value type.
 
 The [example manifest](../examples/libraries.json) shows the selections and option bounds. Verify resource behavior independently before approving a new dependency.
+
+### Image members
+
+A pixel conversion is a closed set of roles on the selected decoder. See the Python stream opener and Rust dimensions method in the manifest. The selected methods must exist in the observed receiver inventory. The compiler emits inspection and crop operations with fixed input and output bounds. Configuration contains public identifiers and required features only. It cannot supply source, callbacks, or a different execution order.
+
+For Python the opener must return an instance of the declared receiver. A crop returns a separately closeable receiver with a writable metadata dictionary. The guest checks instance state during execution and closes each receiver in a finally block. For Rust enable the optional pixels feature on snakebridge-guest. The locked build checks the field types, format constants, and callable methods. A successful build still needs the pixel oracle to verify the selected formats and channel meanings.

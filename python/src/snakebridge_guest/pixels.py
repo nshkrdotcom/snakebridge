@@ -48,21 +48,12 @@ def header(data):
     raise ValueError("incomplete PNG")
 
 
-def process(open_image, data, rect):
+def checked(data, rect):
     fmt, w, h, mode = header(data)
     if not (1 <= w <= 4096 and 1 <= h <= 4096 and w * h <= 4194304):
         raise ValueError("image dimensions")
     if rect is not None:
-        x, y, width, height = (rect[key] for key in ("x", "y", "width", "height"))
+        x, y, width, height = rect
         if not (0 <= x < x + width <= w and 0 <= y < y + height <= h):
             raise ValueError("invalid crop")
-    with open_image(io.BytesIO(data), formats=[fmt]) as source:
-        if source.size != (w, h) or source.mode != mode:
-            raise ValueError("inconsistent raster")
-        source.load()
-        if rect is None:
-            return {"width": w, "height": h, "mode": mode}
-        with source.crop((x, y, x + width, y + height)) as crop, Sink() as out:
-            crop.info.clear()
-            crop.save(out, format="PNG")
-            return out.getvalue()
+    return fmt, w, h, mode

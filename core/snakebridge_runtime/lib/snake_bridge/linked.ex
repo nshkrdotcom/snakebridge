@@ -78,8 +78,8 @@ defmodule SnakeBridge.Linked do
   defp types?([%{"type" => "raster"}], "json", _), do: true
 
   defp types?([%{"type" => "raster"} | rect], "bytes", _) do
-    Enum.map(rect, & &1["name"]) == ~w(x y width height) and
-      Enum.all?(rect, &(&1["required"] and &1["nullable"] == false))
+    length(rect) == 4 and
+      Enum.all?(rect, &(&1["type"] == "i64" and &1["required"] and &1["nullable"] == false))
   end
 
   defp types?([%{"type" => "reader"}], "bytes", "python"), do: true

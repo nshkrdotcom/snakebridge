@@ -1,34 +1,68 @@
-defmodule SnakeBridge.Compiler.OperationIR do
+defmodule SnakeBridge.Compiler.SemanticIR do
   @moduledoc """
-  Canonical boundary semantics. Built once from reviewed frontend evidence.
-  Native lowering records and public wrapper spelling accompany, but do not
-  redefine, the semantic contract. This is not a shared source-language AST.
-  The initial executable lowering subset covers Python bounded dynamic and owned
-  Rust scalar calls. Records, resources, transfers and other activities require
-  separately reviewed lowering and qualification; shape declarations are not support.
+  Stage 2 of the unified 3-stage IR (replaces OperationIR).
+
+  Unifies boundary semantics across observed, declared, linked, and direct
+  operations with a closed nominal type universe (`Schema`), explicit receiver
+  and overload policy, per-item eligibility/CaptureLoss diagnostics, and a
+  separate `LoweringPlan` record for target ABI/codegen details.
   """
-  alias SnakeBridge.Compiler.{Identity, Schema}
+  alias SnakeBridge.Compiler.{DiscoveryIR, Identity, LoweringPlan, Schema}
+
   @enforce_keys [:language, :origin, :item, :projection, :abi, :kind, :semantic, :lowering]
-  defstruct @enforce_keys ++ [equivalence: nil]
+  defstruct @enforce_keys ++
+              [
+                canonical_item: nil,
+                public_route: nil,
+                receiver: nil,
+                types: %{},
+                overload_policy: :monomorphic,
+                eligibility: :direct,
+                loss_reasons: [],
+                equivalence: nil
+              ]
 
   def required(name, type), do: %{name: name, type: type, required: true}
 
-  def linked(language, library, symbol, projection, parameters, output, errors, lowering) do
+  def linked(
+        language,
+        library,
+        symbol,
+        projection,
+        parameters,
+        output,
+        errors,
+        lowering,
+        opts \\ []
+      ) do
     names = Enum.map(parameters, & &1.name)
 
     unless length(names) <= 64 and Enum.uniq(names) == names and
              Enum.all?(names, &Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, &1)),
            do: raise(ArgumentError, "invalid linked parameters")
 
+    plan =
+      case lowering do
+        %LoweringPlan{} = p -> p
+        map when is_map(map) -> struct!(LoweringPlan, Map.put_new(map, :abi, "owned/2"))
+      end
+
     %__MODULE__{
       language: language,
       origin: %{status: :observed, family: library},
+      canonical_item: Keyword.get(opts, :canonical_item, {library, symbol}),
       item: symbol,
+      public_route: Keyword.get(opts, :public_route, symbol),
       projection: to_string(projection),
-      kind: :call,
-      abi: "owned/2",
+      kind: Keyword.get(opts, :kind, :call),
+      receiver: Keyword.get(opts, :receiver),
+      types: Keyword.get(opts, :types, %{}),
+      overload_policy: Keyword.get(opts, :overload_policy, :monomorphic),
+      eligibility: Keyword.get(opts, :eligibility, :direct),
+      loss_reasons: Keyword.get(opts, :loss_reasons, []),
+      abi: plan.abi,
       semantic: %{parameters: parameters, output: output, errors: errors, conversion: projection},
-      lowering: lowering
+      lowering: plan
     }
   end
 
@@ -81,12 +115,10 @@ defmodule SnakeBridge.Compiler.OperationIR do
 
   def qualify(_, _), do: {:error, :unqualified_mapping}
 
-  # The only common conversion currently proposed is positional UTF-8 echo.
-  # Membership still needs an external qualification decision for both releases.
   defp supported_mapping?(%{kind: :call} = ir, semantic)
        when semantic == %{input: :utf8, output: :utf8, effects: :none} do
     ir.language == :python or
-      match?(%{language: :rust, lowering: %{args: ["String"], result: "String"}}, ir)
+      match?(%{language: :rust, lowering: %LoweringPlan{args: ["String"], result: "String"}}, ir)
   end
 
   defp supported_mapping?(_, _), do: false
@@ -106,23 +138,30 @@ defmodule SnakeBridge.Compiler.OperationIR do
 
         variants ->
           Enum.map(variants, fn sig ->
-            parameters =
-              parameters(sig)
-
-            {parameters, sig.returns}
+            {parameters(sig), sig.returns}
           end)
           |> Enum.sort_by(&Identity.sort_key/1)
       end
 
     receiver = symbol.kind in [:method, :attr, :set_attr]
 
+    lowering = %LoweringPlan{
+      abi: "snakebridge.python/2",
+      module: symbol.route["module"],
+      path: if(receiver, do: [List.last(symbol.route["path"])], else: symbol.route["path"]),
+      receiver: receiver
+    }
+
     %__MODULE__{
       language: :python,
       origin: Identity.origin(:python, origin, symbol.route["module"]),
+      canonical_item: symbol.origin || symbol.identity,
       item: symbol.identity,
+      public_route: symbol.identity,
       projection: "direct",
-      abi: "snakebridge.python/2",
+      abi: lowering.abi,
       kind: symbol.kind,
+      receiver: if(receiver, do: %{kind: symbol.kind}, else: nil),
       semantic: %{
         signatures: shapes,
         receiver: receiver,
@@ -133,11 +172,7 @@ defmodule SnakeBridge.Compiler.OperationIR do
         settlement: :snakepit_outcome,
         cancellation: :no_rollback
       },
-      lowering: %{
-        module: symbol.route["module"],
-        path: if(receiver, do: [List.last(symbol.route["path"])], else: symbol.route["path"]),
-        receiver: receiver
-      }
+      lowering: lowering
     }
   end
 
@@ -151,12 +186,21 @@ defmodule SnakeBridge.Compiler.OperationIR do
   def rust(row, origin) do
     [dependency_alias | item] = String.split(row.path, "::")
 
+    lowering = %LoweringPlan{
+      abi: "snakebridge.rust/1",
+      path: row.path,
+      args: row.args,
+      result: row.result
+    }
+
     %__MODULE__{
       language: :rust,
       origin: Identity.origin(:rust, origin, dependency_alias),
+      canonical_item: row.path,
       item: item,
+      public_route: row.path,
       projection: "direct",
-      abi: "snakebridge.rust/1",
+      abi: lowering.abi,
       kind: :call,
       semantic: %{
         parameters: Enum.map(row.args, &%{type: rust_type(&1), ownership: :owned}),
@@ -167,7 +211,7 @@ defmodule SnakeBridge.Compiler.OperationIR do
         settlement: :snakepit_outcome,
         cancellation: :no_rollback
       },
-      lowering: %{path: row.path, args: row.args, result: row.result}
+      lowering: lowering
     }
   end
 
@@ -181,6 +225,9 @@ defmodule SnakeBridge.Compiler.OperationIR do
       kind: to_string(ir.kind),
       lowering: ir.abi,
       schema: Schema.version(),
+      eligibility: to_string(ir.eligibility),
+      overload_policy: public_data(ir.overload_policy),
+      loss_reasons: Enum.map(ir.loss_reasons, &DiscoveryIR.CaptureLoss.to_map/1),
       semantic: public_data(if(ir.equivalence, do: ir.equivalence.semantic, else: ir.semantic)),
       equivalence: public_data(ir.equivalence)
     })

@@ -1,41 +1,48 @@
-mod namespace;
-use std::{
-    env,
-    io::{self, Read},
-};
+use std::{env, path::PathBuf};
 
 fn main() -> Result<(), String> {
     let mut args = env::args().skip(1).peekable();
-    if args.peek().map(String::as_str) == Some("--namespace") {
-        args.next();
-        let root = args.next().ok_or("missing crate root")?;
-        println!(
-            "{}",
-            namespace::discover(root.as_ref(), &args.collect::<Vec<_>>())?
-        );
-        return Ok(());
+    match args.next().as_deref() {
+        Some("--inspect") => {
+            let mut manifest: Option<PathBuf> = None;
+            let mut namespace: Option<String> = None;
+            let mut toolchain: Option<String> = None;
+            while let Some(flag) = args.next() {
+                match flag.as_str() {
+                    "--manifest" => {
+                        manifest = Some(PathBuf::from(args.next().ok_or("missing --manifest path")?));
+                    }
+                    "--namespace" => {
+                        namespace = Some(args.next().ok_or("missing --namespace value")?);
+                    }
+                    "--toolchain" => {
+                        toolchain = Some(args.next().ok_or("missing --toolchain value")?);
+                    }
+                    other => return Err(format!("unknown flag {other}")),
+                }
+            }
+            let manifest = manifest.ok_or("missing --manifest")?;
+            let namespace = namespace.ok_or("missing --namespace")?;
+            let out = snakebridge_rust_observer::inspect(
+                &manifest,
+                &namespace,
+                toolchain.as_deref(),
+            )
+            .map_err(|e| format!("{e:#}"))?;
+            println!("{out}");
+            Ok(())
+        }
+        Some("--json") => {
+            let json_path = PathBuf::from(args.next().ok_or("missing rustdoc JSON path")?);
+            let namespace = args.next().ok_or("missing namespace")?;
+            let out = snakebridge_rust_observer::inspect_rustdoc_json(&json_path, &namespace)
+                .map_err(|e| format!("{e:#}"))?;
+            println!("{out}");
+            Ok(())
+        }
+        other => Err(format!(
+            "usage: snakebridge-rust-observer --inspect --manifest <Cargo.toml> --namespace <crate[::mod...]> [--toolchain <spec>] (got {:?})",
+            other
+        )),
     }
-    let input: Box<dyn Read> = if args.peek().map(String::as_str) == Some("--source") {
-        args.next();
-        let file = args.next().ok_or("missing source path")?;
-        Box::new(std::fs::File::open(file).map_err(|e| e.to_string())?)
-    } else {
-        Box::new(io::stdin())
-    };
-    let module = args.next();
-    let selected: std::collections::BTreeSet<_> = args.collect();
-    let mut source = String::new();
-    input
-        .take(4_194_305)
-        .read_to_string(&mut source)
-        .map_err(|e| e.to_string())?;
-    println!(
-        "{}",
-        snakebridge_rust_observer::inventory(
-            &module.ok_or("expected dependency module")?,
-            &source,
-            selected
-        )?
-    );
-    Ok(())
 }

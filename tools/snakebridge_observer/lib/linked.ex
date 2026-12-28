@@ -93,7 +93,7 @@ defmodule SnakeBridge.Observer.Linked do
     unless Map.keys(receivers) -- modules == [],
       do: raise(ArgumentError, "unknown receiver module")
 
-    inventory = python_inventory(exe, modules, receivers)
+    inventory = python_inventory(exe, modules, receivers, %{}, policy)
 
     for observed <- inventory,
         expected = entry["python_version"],
@@ -151,8 +151,23 @@ defmodule SnakeBridge.Observer.Linked do
   defp acquire(_, _, _),
     do: raise(ArgumentError, "invalid linked library or missing runtime observation approval")
 
-  def python_inventory(exe, modules, receivers, symbols \\ %{}) do
+  @observer_root Path.expand("..", __DIR__)
+
+  @doc "Locate the author-time Python observer venv (griffe + mypy), isolated from target runtime venvs."
+  def observer_python do
+    case System.get_env("SNAKEBRIDGE_OBSERVER_PYTHON") do
+      path when is_binary(path) and path != "" ->
+        Path.expand(path)
+
+      _ ->
+        cand = SnakeBridge.Env.Providers.Venv.executable(Path.join(@observer_root, ".venv"))
+        if File.regular?(cand), do: cand, else: nil
+    end
+  end
+
+  def python_inventory(exe, modules, receivers, symbols \\ %{}, policy \\ %{}) do
     {:ok, root} = SnakeBridge.Observer.python_path()
+    obs_py = observer_python()
 
     for module <- Enum.sort(modules) do
       args =
@@ -170,19 +185,112 @@ defmodule SnakeBridge.Observer.Linked do
             Enum.flat_map(receivers[module] || [], &["--receiver", &1])
         )
 
-      case command(exe, args, module) do
-        {data, 0} when byte_size(data) <= 16_777_216 ->
-          case JSON.decode(data) do
-            {:ok, %{"root" => ^module, "failures" => []} = inventory} -> inventory
-            {:ok, %{"failures" => errors}} -> observation_error(:inspect, module, exe, errors)
-            _ -> observation_error(:decode, module, exe, :invalid_inventory)
-          end
+      observed =
+        case command(exe, args, module) do
+          {data, 0} when byte_size(data) <= 16_777_216 ->
+            case JSON.decode(data) do
+              {:ok, %{"root" => ^module, "failures" => []} = inventory} -> inventory
+              {:ok, %{"failures" => errors}} -> observation_error(:inspect, module, exe, errors)
+              _ -> observation_error(:decode, module, exe, :invalid_inventory)
+            end
 
-        {_, status} ->
-          observation_error(:observe, module, exe, {:exit_or_limit, status})
+          {_, status} ->
+            observation_error(:observe, module, exe, {:exit_or_limit, status})
+        end
+
+      if obs_py do
+        static =
+          run_static_analysis(
+            obs_py,
+            root,
+            exe,
+            module,
+            Map.get(observed, "search_paths", []),
+            receivers[module] || [],
+            policy
+          )
+
+        observed = Map.put(observed, "static_analysis", static)
+
+        if get_in(static, ["griffe", "stub_sha256"]) do
+          put_in(observed, ["environment", "stubs"], "observed")
+        else
+          observed
+        end
+      else
+        observed
       end
     end
   end
+
+  defp run_static_analysis(obs_py, py_root, target_exe, module, search_paths, receivers, policy) do
+    projections = build_mypy_projections(module, policy)
+
+    args =
+      [
+        "-m",
+        "snakebridge_observe.static_analysis",
+        "--module",
+        module,
+        "--target-python",
+        target_exe
+      ] ++
+        Enum.flat_map(search_paths, &["--search-path", &1]) ++
+        Enum.flat_map(receivers, &["--receiver", &1]) ++
+        if(projections != [], do: ["--projections-json", JSON.encode!(projections)], else: [])
+
+    env = [{"PYTHONPATH", py_root}]
+
+    case System.cmd(obs_py, args, env: env) do
+      {data, 0} when byte_size(data) <= 16_777_216 ->
+        JSON.decode!(data)
+
+      {_, status} ->
+        observation_error(:static_analysis, module, obs_py, {:exit_or_limit, status})
+    end
+  end
+
+  @snake_to_py %{
+    "string" => "str",
+    "bytes" => "bytes",
+    "i64" => "int",
+    "boolean" => "bool",
+    "float" => "float",
+    "json" => "Any",
+    "handle" => "Any",
+    "list" => "list[Any]"
+  }
+
+  defp build_mypy_projections(module, policy) when is_map(policy) do
+    types = Map.get(policy, :types, %{})
+    keywords = Map.get(policy, :keywords, %{})
+    conversions = Map.get(policy, :conversions, %{})
+
+    for {[mod, sym] = route, {inputs, _out}} <- types,
+        mod == module,
+        # Skip special-adapter conversions (`binary_reader`, `raster`/`bmp` maps) whose input
+        # is adapted by the guest rather than passed raw to Python.
+        not is_map(Map.get(conversions, route)) and
+          Map.get(conversions, route) not in ["binary_reader", :retain, :borrow, :list] do
+      kw_rules = Map.get(keywords, route, %{})
+
+      kw_types =
+        Map.new(kw_rules, fn
+          {k, [_, _, nil]} -> {k, "int | None"}
+          {k, _} -> {k, "int"}
+        end)
+
+      %{
+        "id" => "#{mod}.#{sym}",
+        "module" => mod,
+        "symbol" => sym,
+        "positional" => Enum.map(List.wrap(inputs), &Map.get(@snake_to_py, &1, "Any")),
+        "keywords" => kw_types
+      }
+    end
+  end
+
+  defp build_mypy_projections(_, _), do: []
 
   defp command(exe, args, module) do
     System.cmd(exe, args)
@@ -194,44 +302,22 @@ defmodule SnakeBridge.Observer.Linked do
     raise ObservationError, stage: stage, module: module, interpreter: exe, reason: reason
   end
 
-  @doc "Resolve public namespaces and their crate-local re-exports from locked Cargo library targets."
-  def rust_inventory(observer, manifest, modules) do
-    {rustc, host, metadata} = cargo_project(manifest)
-    lock = Path.join(metadata["workspace_root"], "Cargo.lock")
-    {cargo, 0} = System.cmd("cargo", ["--version"])
-    manifest_id = digest(bounded!(manifest))
+  @doc "Resolve public namespaces, aliases, globs, macros, and cross-crate re-exports via rustdoc JSON + trustfall_rustdoc."
+  def rust_inventory(observer, manifest, modules, toolchain \\ nil) do
+    manifest = Path.expand(manifest)
+    toolchain = toolchain || System.get_env("SNAKEBRIDGE_RUST_TOOLCHAIN")
 
     for namespace <- Enum.sort(modules) do
-      [crate | scope] = String.split(namespace, "::")
+      args =
+        ["--inspect", "--manifest", manifest, "--namespace", namespace] ++
+          if(is_binary(toolchain) and toolchain != "", do: ["--toolchain", toolchain], else: [])
 
-      id = package_id!(metadata, crate)
-
-      {:ok, _, path, resolution} =
-        SnakeBridge.Observer.Cargo.resolve(
-          metadata,
-          %{
-            "package_id" => id,
-            "target" => host,
-            "toolchain" => String.trim(rustc),
-            "lockfile" => lock
-          },
-          Path.dirname(manifest)
-        )
-
-      {json, 0} =
-        System.cmd(observer, ["--namespace", path | scope])
+      {json, 0} = System.cmd(observer, args)
 
       %{"sources" => sources} = inventory = JSON.decode!(json)
-      true = sources[Path.basename(path)] == resolution["module_sha256"]
 
       Map.merge(inventory, %{
         "namespace" => namespace,
-        "resolution" =>
-          Map.merge(resolution, %{
-            "cargo" => String.trim(cargo),
-            "profile" => "release",
-            "manifest_sha256" => manifest_id
-          }),
         "source_sha256" => digest(SnakeBridge.Compiler.Identity.ordered_json(sources))
       })
     end

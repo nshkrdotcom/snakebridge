@@ -24,7 +24,7 @@ defmodule SnakeBridge.Compiler.Pixels do
 
   def project(%{projection: %{ir: ir} = p} = row, inventory, spec) when is_map(spec) do
     steps = evidence(ir.lowering.adapter, inventory, spec)
-    lowering = Map.merge(ir.lowering, %{members: spec, steps: steps})
+    lowering = %{ir.lowering | members: spec, steps: steps}
     ir = %{ir | lowering: lowering}
 
     evidence =
@@ -53,11 +53,11 @@ defmodule SnakeBridge.Compiler.Pixels do
             Map.merge(ir.semantic, %{
               output: output,
               conversion: action,
-              parameters: [SnakeBridge.Compiler.OperationIR.required("data", "raster") | params],
+              parameters: [SnakeBridge.Compiler.SemanticIR.required("data", "raster") | params],
               raster: @limits
             })
 
-          lowering = Map.merge(ir.lowering, %{adapter: action, keywords: []})
+          lowering = %{ir.lowering | adapter: action, keywords: []}
           contract = %{ir | semantic: semantic, lowering: lowering, projection: name}
 
           %{
@@ -65,7 +65,7 @@ defmodule SnakeBridge.Compiler.Pixels do
             | route: route,
               selection: %{name: name},
               projection:
-                SnakeBridge.Compiler.OperationIR.linked_projection(
+                SnakeBridge.Compiler.SemanticIR.linked_projection(
                   contract,
                   name,
                   p.source,

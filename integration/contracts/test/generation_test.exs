@@ -139,7 +139,7 @@ defmodule Reference.GenerationTest do
   end
 
   test "B0 only qualified mappings share an interface, never a native binding" do
-    alias SnakeBridge.Compiler.OperationIR
+    alias SnakeBridge.Compiler.SemanticIR
 
     rows =
       for {spec, route} <-
@@ -152,7 +152,7 @@ defmodule Reference.GenerationTest do
         assert {:ok, [direct]} = Surface.generate([spec])
         [{pair, native}] = Map.to_list(direct.bindings)
 
-        eq = %OperationIR.Equivalence{
+        eq = %SemanticIR.Equivalence{
           family: "fixture",
           item: "echo",
           kind: :call,
@@ -357,7 +357,7 @@ defmodule Reference.GenerationTest do
   end
 
   test "B1 declared records and scoped streams preserve meaning through review" do
-    alias SnakeBridge.Compiler.OperationIR
+    alias SnakeBridge.Compiler.SemanticIR
 
     summary =
       {:record, "Summary", [{"count", :required, :i64}, {"label", :omittable, {:option, :utf8}}]}
@@ -391,8 +391,8 @@ defmodule Reference.GenerationTest do
 
     for {lang, signature, item} <- [{:rust, base, "summary"}, {:python, method, "Reader.scan"}] do
       evidence = %{origin: "reference", item: item, reviewed: signature}
-      assert {:ok, ir} = OperationIR.declared(lang, signature, evidence)
-      assert %{schema: "snakebridge.schema/1", semantic: semantic} = OperationIR.review(ir)
+      assert {:ok, ir} = SemanticIR.declared(lang, signature, evidence)
+      assert %{schema: "snakebridge.schema/2", semantic: semantic} = SemanticIR.review(ir)
 
       assert semantic["activity"] ==
                if(lang == :rust,
@@ -411,7 +411,7 @@ defmodule Reference.GenerationTest do
                )
 
       assert {:error, _} =
-               OperationIR.declared(lang, %{signature | result: :unsupported}, evidence)
+               SemanticIR.declared(lang, %{signature | result: :unsupported}, evidence)
     end
   end
 end

@@ -26,32 +26,15 @@ class ObserverTests(unittest.TestCase):
                 env=environment, encoding="utf-8", capture_output=True, timeout=5,
             )
 
-    def test_separate_partial_stubs_provide_inert_overload_evidence(self):
-        stub = """import typing as t
-from typing import overload, Optional as Maybe
-raise RuntimeError("never execute stub code")
-@overload
-def convert(s: "str") -> str: ...
-@overload
-def convert(s: bytes) -> "t.Union[int, list[str]]": ...
-def choose(*, limit: Maybe[int] = ...) -> int | list[str]: ...
-"""
-        result = self.run_observer("def convert(s, *, limit: int | None = None): return s",
-                                   "--surface", "linked", stub=stub)
-        live = json.loads(result.stdout)["symbols"][0]["signatures"][0]["parameters"]
-        self.assertEqual(live[1]["type"], {"alternatives": ["int", "None"]})
+    def test_linked_surface_reports_interpreter_digest_and_search_paths(self):
+        result = self.run_observer("def convert(s, *, limit: int = 1): return s",
+                                   "--surface", "linked")
         self.assertEqual(result.returncode, 0, result.stderr)
-        evidence = json.loads(result.stdout)["stub"]
-        self.assertEqual(evidence["origin"], "stub_package")
-        self.assertTrue(evidence["partial"])
-        self.assertEqual(evidence["symbols"][1]["signatures"][0]["alternatives"],
-                         ["int", {"unsupported": "list[str]"}])
-        choose = evidence["symbols"][2]["signatures"][0]
-        self.assertEqual(choose["alternatives"], ["int", {"unsupported": "list[str]"}])
-        self.assertEqual(choose["parameters"][0]["alternatives"], ["int", "None"])
-        self.assertEqual(evidence["sha256"], hashlib.sha256(stub.encode()).hexdigest())
-        self.assertEqual([s["signatures"][0]["parameters"][0]["alternatives"]
-                          for s in evidence["symbols"] if s["overload"]], [["str"], ["bytes"]])
+        data = json.loads(result.stdout)
+        self.assertEqual(len(data["interpreter_sha256"]), 64)
+        self.assertIsInstance(data["search_paths"], list)
+        self.assertTrue(len(data["search_paths"]) >= 1)
+        self.assertEqual(data["symbols"][0]["identity"], ["observed_fixture", "convert"])
 
     def test_none_static_receiver_and_constructor_shape(self):
         result = self.run_observer(

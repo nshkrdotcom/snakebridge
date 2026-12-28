@@ -6,7 +6,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   """
   @behaviour SnakeBridge.Compiler.Frontend
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Static, OperationIR}
+  alias SnakeBridge.Compiler.{DiscoveryIR, LoweringPlan, SemanticIR, Static}
 
   def library(language, module, modules, policy \\ %{}) when language in [:python, :rust] do
     obs = %{
@@ -126,9 +126,14 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     if failures != [],
       do: raise(ArgumentError, "incomplete observation of #{lib}: #{inspect(failures)}")
 
-    stubs = Enum.group_by(get_in(observed, ["stub", "symbols"]) || [], & &1["identity"])
+    static_items = get_in(observed, ["static_analysis", "griffe", "items"]) || %{}
+    mypy_results = get_in(observed, ["static_analysis", "mypy_oracle", "results"]) || %{}
 
-    stub_failures = MapSet.new(get_in(observed, ["stub", "failures"]) || [], & &1["identity"])
+    stubtest_drifts =
+      MapSet.new(
+        get_in(observed, ["static_analysis", "stubtest", "drifts"]) || [],
+        & &1["symbol"]
+      )
 
     constants =
       for %{"kind" => "get", "identity" => [^lib, k], "integer" => n} <- symbols,
@@ -138,8 +143,28 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     for item <- symbols do
       route = item["identity"]
       name = Map.get(Map.get(policy, :rename, %{}), route, Macro.underscore(List.last(route)))
-
       rules = get_in(policy, [:keywords, route]) || %{}
+
+      static_key =
+        case route do
+          [^lib | rest] -> Enum.join(rest, ".")
+          _ -> List.last(route)
+        end
+
+      griffe_item = Map.get(static_items, static_key)
+      mypy_res = Map.get(mypy_results, "#{lib}.#{static_key}")
+
+      item =
+        if is_map(griffe_item) do
+          item
+          |> Map.put("final_target", griffe_item["final_target"])
+          |> Map.put("discovery_source", griffe_item["discovery_source"])
+          |> Map.put("overloads", griffe_item["overloads"] || [])
+          |> Map.put("eligibility", griffe_item["eligibility"])
+          |> Map.put("loss_reasons", griffe_item["loss_reasons"] || [])
+        else
+          item
+        end
 
       shape =
         case item do
@@ -154,30 +179,27 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                   not Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*\z/, symbol) ->
                 "unsupported_identifier"
 
-              MapSet.member?(stub_failures, route) ->
-                "unsupported_stub_declaration"
+              MapSet.member?(stubtest_drifts, "#{lib}.#{symbol}") ->
+                "stub_runtime_drift"
 
               true ->
                 hint = get_in(policy, [:types, route])
+                conversion = get_in(policy, [:conversions, route])
 
-                case reconcile_stubs(
-                       stubs[route],
+                case reconcile_static(
+                       griffe_item,
+                       mypy_res,
                        sig,
                        get_in(policy, [:alternatives, lib]) || [],
                        hint,
+                       conversion,
                        rules
                      ) do
                   {:error, reason} ->
                     reason
 
-                  stub ->
-                    python_shape(
-                      sig,
-                      hint,
-                      stub,
-                      get_in(policy, [:conversions, route]),
-                      rules
-                    )
+                  resolved ->
+                    python_shape(sig, hint, resolved, conversion, rules)
                 end
             end
 
@@ -199,7 +221,10 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               (origin != lib and not Map.has_key?(sources, origin))),
          do: raise(ArgumentError, "unverified source for #{lib}.#{List.last(route)}")
 
-      opts = if is_tuple(shape), do: reviewed_options(item, shape, rules, constants), else: []
+      opts =
+        if is_tuple(shape),
+          do: reviewed_options(item, griffe_item, shape, rules, constants),
+          else: []
 
       row(
         :python,
@@ -294,112 +319,233 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end)
   end
 
-  # A stub may narrow an untyped live callable. It never contributes a route.
-  defp reconcile_stubs(nil, _, _, _, _), do: nil
+  # Reconcile griffe static facts + mypy call-site oracle results (replaces handwritten stub matcher).
+  defp reconcile_static(nil, nil, _, _, _, _, _), do: nil
 
-  defp reconcile_stubs(rows, %{"parameters" => live}, preferences, hint, rules) do
+  defp reconcile_static(
+         griffe,
+         mypy,
+         %{"parameters" => live},
+         preferences,
+         hint,
+         conversion,
+         rules
+       ) do
     fixed = required(live)
-    hints = if hint, do: List.wrap(elem(hint, 0)), else: Enum.map(fixed, &python_type(&1["type"]))
-    count = Enum.count(fixed, &(&1["kind"] != "keyword_only"))
-    keys = for p <- fixed, p["kind"] == "keyword_only", do: p["name"]
+    n = length(fixed)
 
-    branches =
-      for row <- rows do
-        with [%{"parameters" => params, "alternatives" => out}] <- row["signatures"],
-             {:ok, bound} <- bind_stub(params, count, keys, rules) do
-          if Enum.any?(Enum.zip(bound, hints), &disjoint?/1) do
-            :disjoint
+    cond do
+      is_map(mypy) and mypy["ok"] == false ->
+        {:error, "conflicting_type_policy"}
+
+      is_map(mypy) and
+          Enum.any?(mypy["warnings"] || [], &(&1["reason"] == "catchall_overload_fallback")) ->
+        {:error, "catchall_overload_fallback"}
+
+      is_map(mypy) and mypy["overload_policy"] == "union_fallback" and is_nil(conversion) ->
+        {:error, "ambiguous_stub_overload"}
+
+      is_map(mypy) ->
+        inputs = if hint, do: List.wrap(elem(hint, 0)), else: List.duplicate(nil, n)
+
+        out =
+          case mypy["revealed_normalized"] do
+            [single] -> resolve_static_domain(single, preferences)
+            _ -> nil
+          end
+
+        {inputs, out}
+
+      is_map(griffe) ->
+        overloads = griffe["overloads"] || []
+
+        if length(overloads) > 1 and is_nil(conversion) do
+          {:error, "ambiguous_stub_overload"}
+        else
+          g_params = griffe["parameters"] || []
+          g_by_name = Map.new(g_params, &{&1["name"], &1})
+
+          if Enum.any?(Map.keys(rules), fn k ->
+               case Map.fetch(g_by_name, k) do
+                 {:ok, gp} -> not static_option_supported?(gp, rules[k])
+                 :error -> false
+               end
+             end) do
+            {:error, "conflicting_stub_signature"}
           else
+            hints = if hint, do: List.wrap(elem(hint, 0)), else: List.duplicate(nil, n)
+
             inputs =
-              Enum.with_index(bound, fn p, i ->
-                input_domain(p["alternatives"], Enum.at(hints, i), preferences)
+              Enum.with_index(fixed, fn live_p, i ->
+                gp = Map.get(g_by_name, live_p["name"]) || Enum.at(g_params, i)
+                raw = gp && gp["type_raw"]
+                resolve_static_input(raw, Enum.at(hints, i), preferences)
               end)
 
-            {inputs, domain(out, preferences)}
+            out = resolve_static_domain(griffe["returns_raw"], preferences)
+            {inputs, out}
           end
-        else
-          :disjoint -> :disjoint
-          _ -> :incompatible
         end
-      end
-
-    cond do
-      length(rows) > 1 and not Enum.all?(rows, &(&1["overload"] == true)) ->
-        {:error, "duplicate_stub_declaration"}
-
-      :incompatible in branches ->
-        {:error, "conflicting_stub_signature"}
 
       true ->
-        case branches |> Enum.reject(&(&1 == :disjoint)) |> Enum.uniq() do
-          [one] -> one
-          [] -> {:error, "conflicting_type_policy"}
-          _ -> {:error, "ambiguous_stub_overload"}
-        end
+        nil
     end
   end
 
-  # These sets describe admitted Python values, not the spelling of a type.
-  # An opaque arm can overlap anything. It can never exclude a signature.
-  @accepts %{
-    "str" => ["string"],
-    "bytes" => ["bytes"],
-    "int" => ["i64", "boolean"],
-    "bool" => ["boolean"],
-    "float" => ["float", "i64", "boolean"],
-    "None" => ["null"]
-  }
-  defp disjoint?({%{"alternatives" => [_ | _] = arms}, type})
-       when type in ~w(string bytes boolean float i64) do
-    Enum.all?(arms, fn arm -> Map.has_key?(@accepts, arm) and type not in @accepts[arm] end)
-  end
+  defp resolve_static_input(nil, _hint, _prefs), do: nil
+  defp resolve_static_input("unknown", _hint, _prefs), do: nil
 
-  defp disjoint?(_), do: false
+  defp resolve_static_input(raw, hint, preferences) when is_binary(raw) do
+    arms = split_union_arms(raw)
 
-  defp option_arms(%{"alternatives" => arms}), do: arms
-  defp option_arms(%{"type" => %{"alternatives" => arms}}), do: arms
-  defp option_arms(%{"type" => "unknown"}), do: []
-
-  defp option_arms(%{"type" => type}),
-    do: if(python_type(type) == "i64", do: ["int"], else: [:unsupported])
-
-  defp option_supported?(p, rules) do
-    case Map.fetch(rules, p["name"]) do
-      :error ->
-        true
-
-      {:ok, rule} ->
-        arms = option_arms(p)
-        arms == [] or ("int" in arms and (not match?([_, _, nil], rule) or "None" in arms))
-    end
-  end
-
-  defp input_domain(arms, hint, preferences) do
     cond do
-      hint && Enum.any?(arms, &(hint in Map.get(@accepts, &1, []))) ->
+      hint && Enum.any?(arms, &arm_accepts?(&1, hint)) ->
         hint
 
       length(arms) > 1 ->
         case Enum.uniq(
-               for {arm, type} <- preferences, arm in arms, @python[arm] == type, do: type
+               for {arm, type} <- preferences,
+                   arm in arms,
+                   Map.get(@python, arm) == type or (arm == "Any" and type == "json"),
+                   do: type
              ) do
           [type] -> type
           _ -> :unsupported
         end
 
       true ->
-        domain(arms, preferences)
+        resolve_static_domain(hd(arms), preferences)
     end
   end
 
-  # A checked Any projection is explicit. Never choose one output arm.
-  defp domain([], _), do: nil
+  defp resolve_static_domain(nil, _), do: nil
+  defp resolve_static_domain("unknown", _), do: nil
 
-  defp domain(["Any"], preferences),
-    do: if({"Any", "json"} in preferences, do: "json", else: :unsupported)
+  defp resolve_static_domain(raw, preferences) when is_binary(raw) do
+    trimmed = String.trim(raw)
 
-  defp domain([name], _), do: Map.get(@python, name, :unsupported)
-  defp domain(_, _), do: :unsupported
+    cond do
+      trimmed in ["Any", "typing.Any", "any"] ->
+        if({"Any", "json"} in preferences, do: "json", else: :unsupported)
+
+      trimmed in ~w(string bytes boolean float i64 json) ->
+        trimmed
+
+      Map.has_key?(@python, trimmed) ->
+        Map.fetch!(@python, trimmed)
+
+      Regex.match?(~r/\Alist\[.+\]\z/, trimmed) or trimmed == "list" ->
+        "list"
+
+      type_var?(trimmed) ->
+        nil
+
+      true ->
+        :unsupported
+    end
+  end
+
+  defp type_var?(name), do: Regex.match?(~r/\A_?[A-Z][0-9]*(_co|_contra)?\z/, name)
+
+  defp split_union_arms(raw) do
+    trimmed = String.trim(raw)
+
+    cond do
+      Regex.match?(~r/\A(?:typing\.)?Optional\[(.+)\]\z/, trimmed) ->
+        [_, inner] = Regex.run(~r/\A(?:typing\.)?Optional\[(.+)\]\z/, trimmed)
+        split_union_arms(inner) ++ ["None"]
+
+      Regex.match?(~r/\A(?:typing\.)?Union\[(.+)\]\z/, trimmed) ->
+        [_, inner] = Regex.run(~r/\A(?:typing\.)?Union\[(.+)\]\z/, trimmed)
+        split_top_level(inner, ?,) |> Enum.flat_map(&split_union_arms/1)
+
+      true ->
+        split_top_level(trimmed, ?|)
+    end
+  end
+
+  defp split_top_level(text, sep) do
+    {parts, acc, _depth} =
+      text
+      |> String.to_charlist()
+      |> Enum.reduce({[], [], 0}, fn
+        ch, {parts, acc, 0} when ch == sep ->
+          {[acc |> Enum.reverse() |> List.to_string() |> String.trim() | parts], [], 0}
+
+        ch, {parts, acc, d} when ch in [?[, ?(] ->
+          {parts, [ch | acc], d + 1}
+
+        ch, {parts, acc, d} when ch in [?], ?)] ->
+          {parts, [ch | acc], max(d - 1, 0)}
+
+        ch, {parts, acc, d} ->
+          {parts, [ch | acc], d}
+      end)
+
+    [acc |> Enum.reverse() |> List.to_string() |> String.trim() | parts]
+    |> Enum.reverse()
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  defp arm_accepts?(arm, type) do
+    case {arm, type} do
+      {"str", "string"} ->
+        true
+
+      {"bytes", "bytes"} ->
+        true
+
+      {"ReadableBuffer", "bytes"} ->
+        true
+
+      {"int", t} when t in ["i64", "boolean"] ->
+        true
+
+      {"SupportsIndex", "i64"} ->
+        true
+
+      {"bool", "boolean"} ->
+        true
+
+      {"float", t} when t in ["float", "i64", "boolean"] ->
+        true
+
+      {"SupportsFloat", t} when t in ["float", "i64", "boolean"] ->
+        true
+
+      {"_SupportsFloatOrIndex", t} when t in ["float", "i64", "boolean"] ->
+        true
+
+      {"Sized", "handle"} ->
+        true
+
+      {"Any", _} ->
+        true
+
+      {"None", "null"} ->
+        true
+
+      {a, "list"} ->
+        String.starts_with?(a, "Iterable[") or String.starts_with?(a, "Sequence[") or
+          String.starts_with?(a, "list[") or a == "list"
+
+      {a, _} ->
+        type_var?(a)
+    end
+  end
+
+  defp static_option_supported?(%{"type_raw" => raw}, rule) when is_binary(raw) do
+    if raw == "unknown" do
+      true
+    else
+      arms = split_union_arms(raw)
+      int_ok = "int" in arms or "float" in arms
+      null_ok = not match?([_, _, nil], rule) or "None" in arms
+      int_ok and null_ok
+    end
+  end
+
+  defp static_option_supported?(_, _), do: true
 
   defp required(params) do
     for p <- params,
@@ -407,46 +553,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         p["default"]["status"] == "missing",
         do: p
   end
-
-  # Match the native invocation, including omitted defaults. No option is
-  # required, so each surviving signature must cover every exposed subset.
-  defp bind_stub(params, count, keys, rules) do
-    {prefix, rest} = Enum.split(params, count)
-    available = Enum.filter(rest, &keyword_slot?/1) |> Map.new(&{&1["name"], &1})
-    allowed = keys ++ Map.keys(rules)
-
-    cond do
-      Enum.any?(params, &(&1["kind"] in ["var_positional", "var_keyword"])) ->
-        :incompatible
-
-      length(prefix) != count or Enum.any?(prefix, &(&1["kind"] == "keyword_only")) ->
-        :disjoint
-
-      Enum.any?(keys, &(not Map.has_key?(available, &1))) ->
-        :disjoint
-
-      Enum.any?(required(rest), &(&1["name"] not in allowed or not keyword_slot?(&1))) ->
-        :disjoint
-
-      Enum.any?(required(rest), &(&1["name"] not in keys)) ->
-        :incompatible
-
-      Enum.any?(Map.keys(rules), fn name ->
-        not Map.has_key?(available, name) or not option_supported?(available[name], rules)
-      end) ->
-        :incompatible
-
-      true ->
-        {:ok, prefix ++ Enum.map(keys, &Map.fetch!(available, &1))}
-    end
-  end
-
-  defp keyword_slot?(%{"kind" => "keyword_only"}), do: true
-
-  defp keyword_slot?(%{"kind" => "positional_or_keyword", "name" => name}),
-    do: not String.starts_with?(name, "__") or String.ends_with?(name, "__")
-
-  defp keyword_slot?(_), do: false
 
   @copied ~w(string bytes boolean float i64 json)
   defp python_shape(%{"parameters" => params, "returns" => out}, hint, stub, conversion, rules) do
@@ -459,12 +565,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     inputs =
       for {p, t, h} <- Enum.zip([fixed, x, hints]) do
-        live =
-          case p["type"] do
-            %{"alternatives" => arms} -> input_domain(arms, h || t, [])
-            other -> python_type(other)
-          end
-
+        live = python_type(p["type"])
         resolve(live, t, h)
       end
 
@@ -482,7 +583,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
       conversion == "binary_reader" and n == 1 and hd(fixed) == hd(params) and
         hd(params)["kind"] in ["positional_only", "positional_or_keyword"] and
-        inputs == [nil] and is_nil(output) ->
+        inputs in [[:unsupported], [nil]] and output in [:unsupported, nil] ->
         {"reader", "bytes", :reader}
 
       is_map(conversion) and n == 1 and hd(fixed) == hd(params) and
@@ -648,22 +749,45 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             []
           end
 
+        discovered =
+          if lang == :rust,
+            do: DiscoveryIR.from_rust_item(route, item),
+            else: DiscoveryIR.from_python_item(route, item)
+
         ir =
-          OperationIR.linked(lang, lib, symbol, adapter, parameters, output, errors, %{
-            adapter: adapter,
-            definition: Map.take(item, ~w(origin declared_in declared_name)),
-            args: item["args"],
-            reader_default: item["reader_default"],
-            result: item["result"],
-            keywords: keywords,
-            signature: item["signature"] || item["signatures"]
-          })
+          SemanticIR.linked(
+            lang,
+            lib,
+            symbol,
+            adapter,
+            parameters,
+            output,
+            errors,
+            %LoweringPlan{
+              abi: "owned/2",
+              adapter: adapter,
+              definition: Map.take(item, ~w(origin declared_in declared_name)),
+              args: item["args"],
+              reader_default: item["reader_default"],
+              result: item["result"],
+              keywords: keywords,
+              signature: item["signature"] || item["signatures"],
+              rust_identity:
+                if(lang == :rust and is_map(item["rust_identity"]),
+                  do: discovered.canonical_item
+                )
+            },
+            canonical_item: discovered.canonical_item,
+            public_route: route,
+            eligibility: discovered.eligibility,
+            loss_reasons: discovered.loss_reasons
+          )
 
         ir = if adapter == :reader, do: put_in(ir.semantic[:output_limit], 262_144), else: ir
 
         Map.merge(base, %{
           reason: nil,
-          projection: OperationIR.linked_projection(ir, name, digest, evidence, base.doc)
+          projection: SemanticIR.linked_projection(ir, name, digest, evidence, base.doc)
         })
 
       reason ->
@@ -674,28 +798,31 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   defp fixed_parameters(:python, item, input) do
     params = required(hd(item["signatures"])["parameters"])
     true = length(params) == length(List.wrap(input))
-    Enum.zip_with(params, List.wrap(input), fn p, t -> OperationIR.required(p["name"], t) end)
+    Enum.zip_with(params, List.wrap(input), fn p, t -> SemanticIR.required(p["name"], t) end)
   end
 
   defp fixed_parameters(:rust, _, input) do
-    Enum.with_index(List.wrap(input), fn t, i -> OperationIR.required("arg#{i}", t) end)
+    Enum.with_index(List.wrap(input), fn t, i -> SemanticIR.required("arg#{i}", t) end)
   end
 
-  defp reviewed_options(_, _, rules, _) when rules == %{}, do: []
+  defp reviewed_options(_, _, _, rules, _) when rules == %{}, do: []
 
   defp reviewed_options(
          %{"signatures" => [%{"parameters" => params}]},
+         griffe_item,
          {_, _, adapter},
          rules,
          constants
        )
        when is_map(rules) and map_size(rules) < 64 and adapter == :direct do
+    g_by_name = Map.new((griffe_item && griffe_item["parameters"]) || [], &{&1["name"], &1})
+
     options =
-      for %{"name" => key, "kind" => kind, "default" => %{"status" => status}} = param <- params,
+      for %{"name" => key, "kind" => kind, "default" => %{"status" => status}} <- params,
           kind in ["positional_or_keyword", "keyword_only"],
           status in ["present_unknown", "literal"],
-          option_supported?(param, rules),
-          Map.has_key?(rules, key) do
+          Map.has_key?(rules, key),
+          static_option_supported?(Map.get(g_by_name, key), rules[key]) do
         {low, high, nullable} =
           case rules[key] do
             [a, b] ->
@@ -724,5 +851,5 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     options
   end
 
-  defp reviewed_options(_, _, _, _), do: raise(ArgumentError, "unsupported keyword policy")
+  defp reviewed_options(_, _, _, _, _), do: raise(ArgumentError, "unsupported keyword policy")
 end

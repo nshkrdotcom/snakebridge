@@ -69,7 +69,7 @@ def _content_digest(path, budget, limit=16_777_216):
 
 def observer_digest(budget):
     digest = hashlib.sha256()
-    for name in ("__init__.py", "__main__.py", "worker.py", "static_inventory.py", "etf.py"):
+    for name in ("__init__.py", "__main__.py", "worker.py", "static_analysis.py", "etf.py"):
         value = _content_digest(str(Path(__file__).with_name(name)), budget)
         if value == "unknown":
             return value
@@ -154,35 +154,6 @@ def _annotation(value):
     return "unknown"
 
 
-def linked_annotation(value):
-    """Retain ambiguous annotations without evaluating forward references."""
-    import ast
-    import typing
-    from .static_inventory import annotation
-
-    if value is inspect.Signature.empty:
-        return "unknown"
-    if type(value) is str and len(value) <= 1024:
-        arms = annotation(ast.Constant(value), {})
-        if len(arms) > 1:
-            return {"alternatives": arms}
-    origin = typing.get_origin(value)
-    if origin is typing.Union or type(value) is types.UnionType:
-        arms = []
-        for member in typing.get_args(value):
-            if member is type(None):
-                arms.append("None")
-            elif any(member is t for t in (int, bool, str, float, bytes)):
-                arms.append(member.__name__)
-            else:
-                arms.append({"unsupported": "runtime_type"})
-        return {"alternatives": arms}
-    observed = _annotation(value)
-    if observed == "unknown":
-        return {"unsupported": "runtime_type"}
-    return observed
-
-
 def observe(module, qualified, annotation=_annotation):
     parts = qualified.split(".")
     if len(parts) > 31 or not all(part and len(part.encode("utf-8")) <= 1024 for part in parts):
@@ -256,32 +227,6 @@ def observe(module, qualified, annotation=_annotation):
     return result
 
 
-def installed_stub(module, source, search):
-    """Search one selected module, never import stub code or walk package trees."""
-    from .static_inventory import inventory
-    name, *rest = module.split(".")
-    for directory in search:
-        root = Path(directory, name + "-stubs")
-        base = root.joinpath(*rest)
-        candidates = [base / "__init__.pyi"]
-        if rest:
-            candidates.append(base.with_suffix(".pyi"))
-        for path in candidates:
-            if path.is_file():
-                marker = root / "py.typed"
-                partial = False
-                if marker.is_file():
-                    with marker.open("rb") as file:
-                        partial = b"partial" in file.read(4096).splitlines()
-                return dict(inventory(module, path, stub=True), origin="stub_package", partial=partial)
-    if source:
-        source = Path(source)
-        path = source.with_name(source.name.split(".")[0] + ".pyi")
-        if path.is_file():
-            return dict(inventory(module, path, stub=True), origin="adjacent")
-    return None
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--module", required=True)
@@ -320,10 +265,9 @@ def main():
                          if not part.startswith("_"))
         if len(names) > 4096:
             raise SystemExit("selection_limit")
-        annotation = linked_annotation if options.surface == "linked" else _annotation
         for symbol in names:
             try:
-                observations.append(observe(module, symbol, annotation))
+                observations.append(observe(module, symbol, _annotation))
             except Exception as error:
                 failures.append({"identity": [options.module, *symbol.split(".")],
                                  "reason": type(error).__name__,
@@ -333,10 +277,7 @@ def main():
     if options.surface == "linked":
         program = sys._base_executable if os.name == "nt" else sys.executable
         extra["interpreter_sha256"] = _content_digest(os.path.realpath(program), [134217728], 134217728)
-        stub = installed_stub(options.module, getattr(module, "__file__", None), sys.path)
-        if stub:
-            extra["stub"] = stub
-            environment["stubs"] = "observed"
+        extra["search_paths"] = [p for p in sys.path if p and os.path.isdir(p)]
     json.dump({**extra, "schema": "snakebridge.observation/2", "root": options.module,
                "coverage": "explicit" if options.symbol else "module_" + options.surface, "symbols": observations, "failures": failures,
                "environment": environment},

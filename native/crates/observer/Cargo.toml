@@ -5,10 +5,12 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-syn.workspace = true
-quote = "1"
-sha2 = "0.10"
+anyhow = "1"
+cargo_metadata = "0.23"
 serde_json.workspace = true
+sha2 = "0.10"
+trustfall = "0.8.2"
+trustfall_rustdoc = { version = "0.41.0", default-features = false, features = ["v60", "v61", "rayon", "rustc-hash"] }
 
 [lints]
 workspace = true

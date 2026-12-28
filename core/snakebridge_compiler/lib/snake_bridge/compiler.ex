@@ -27,7 +27,7 @@ defmodule SnakeBridge.Compiler do
   output; it does not depend on or load that API. Python evaluates omitted
   defaults at call time. Recorded defaults only document that distinction.
   """
-  alias SnakeBridge.Compiler.{Artifact, Identity, Observation, OperationIR, Plan, Symbol}
+  alias SnakeBridge.Compiler.{Artifact, Identity, Observation, Plan, SemanticIR, Symbol}
 
   @max_selections 4096
   @reserved ~w(__snakebridge_definitions__ __snakebridge_bindings__ __snakebridge_interfaces__ after alias and case catch cond def defmodule do else end false fn for if import in nil not or quote raise receive require rescue true try unless unquote use when with module_info __info__ __struct__ __snakebridge_exports__ __snakebridge_abi__ __snakebridge_generation__)
@@ -152,14 +152,14 @@ defmodule SnakeBridge.Compiler do
   def interfaces(%Plan{bindings: bindings}) do
     bindings
     |> Enum.map(fn b ->
-      pair = OperationIR.identity(b.ir)
+      pair = SemanticIR.identity(b.ir)
       %{"operation_id" => pair.operation_id, "interface_id" => pair.interface_id}
     end)
     |> Enum.uniq()
     |> Enum.sort()
   end
 
-  def bindings(%Plan{bindings: rows}), do: OperationIR.binding_index(rows)
+  def bindings(%Plan{bindings: rows}), do: SemanticIR.binding_index(rows)
   def interface_digest(%Plan{} = plan), do: Identity.digest(interfaces(plan))
   def generation_id(%Plan{} = plan), do: generation_id_from_digest(plan_digest(plan))
 
@@ -180,7 +180,7 @@ defmodule SnakeBridge.Compiler do
     {:ok,
      Enum.map(files, fn {module, selected} ->
        pairs = interfaces(%{plan | bindings: selected})
-       index = OperationIR.binding_index(selected)
+       index = SemanticIR.binding_index(selected)
        authority = authority_source(selected)
 
        header =
@@ -243,7 +243,7 @@ defmodule SnakeBridge.Compiler do
   def project_python(%Symbol{} = symbol, module, name, origin) do
     if module?(module) and name?(name) and available_shape(symbol) == :ok and
          Observation.route?(symbol.route, symbol.identity) do
-      ir = OperationIR.python(symbol, origin)
+      ir = SemanticIR.python(symbol, origin)
       receiver? = ir.lowering.receiver
       fixed = fixed_args(symbol)
 
@@ -337,7 +337,7 @@ defmodule SnakeBridge.Compiler do
   end
 
   def arities(%{ir: ir, arity: n}) do
-    if not OperationIR.options?(ir),
+    if not SemanticIR.options?(ir),
       do: [n],
       else: [n, n + 1]
   end
@@ -354,7 +354,7 @@ defmodule SnakeBridge.Compiler do
 
   def validate_selection(rows) do
     signatures = for row <- rows, {name, arity} <- exports([row]), do: {row[:module], name, arity}
-    pairs = Enum.map(rows, &reference(OperationIR.identity(&1.ir)))
+    pairs = Enum.map(rows, &reference(SemanticIR.identity(&1.ir)))
 
     cond do
       length(signatures) > 2 * @max_selections or
@@ -405,7 +405,7 @@ defmodule SnakeBridge.Compiler do
   def authority_source(rows) do
     entries =
       Enum.map(rows, fn %{ir: ir} ->
-        ids = OperationIR.identity(ir)
+        ids = SemanticIR.identity(ir)
 
         native =
           case ir.language do
@@ -433,8 +433,8 @@ defmodule SnakeBridge.Compiler do
   def reference(ids),
     do: %{"operation_id" => ids.operation_id, "interface_id" => ids.interface_id}
 
-  def python_descriptor(%OperationIR{language: :python, abi: "snakebridge.python/2"} = ir) do
-    Map.merge(OperationIR.identity(ir), %{
+  def python_descriptor(%SemanticIR{language: :python, abi: "snakebridge.python/2"} = ir) do
+    Map.merge(SemanticIR.identity(ir), %{
       abi: 2,
       kind: ir.kind,
       module: ir.lowering.module,
@@ -461,7 +461,7 @@ defmodule SnakeBridge.Compiler do
     params = Enum.join(["ctx" | names], ", ")
     args = Enum.join(names, ", ")
     types = Enum.map_join(names, "", fn _ -> ", Snakepit.Core.Value.t()" end)
-    ref = inspect(reference(OperationIR.identity(binding.ir)))
+    ref = inspect(reference(SemanticIR.identity(binding.ir)))
     [sig] = binding.symbol.signatures
     signature = Enum.map_join(sig.parameters, ", ", & &1.name)
 
@@ -483,7 +483,7 @@ defmodule SnakeBridge.Compiler do
   end
 
   defp definition(binding) do
-    ref = inspect(reference(OperationIR.identity(binding.ir)))
+    ref = inspect(reference(SemanticIR.identity(binding.ir)))
     origin = Enum.join(binding.symbol.identity, ".")
 
     doc =

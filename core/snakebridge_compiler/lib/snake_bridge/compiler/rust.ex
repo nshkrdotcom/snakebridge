@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Compiler.Rust do
   @moduledoc "Static copied-value exports. Input paths are selected by the trusted build."
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Identity, Observation, OperationIR}
+  alias SnakeBridge.Compiler.{Identity, Observation, SemanticIR}
   @variants %{"String" => "Text", "bool" => "Bool", "i64" => "Int"}
   @abi "snakebridge.rust/1"
 
@@ -52,7 +52,7 @@ defmodule SnakeBridge.Compiler.Rust do
   def select(_, _), do: {:error, :invalid_selection}
 
   def project(row, origin) do
-    ir = OperationIR.rust(row, origin)
+    ir = SemanticIR.rust(row, origin)
     %{name: row.name, arity: length(row.args) + 1, doc: row.doc, ir: ir}
   end
 
@@ -62,7 +62,7 @@ defmodule SnakeBridge.Compiler.Rust do
   end
 
   defp emit_unique(module, rows, evidence_id) do
-    index = OperationIR.binding_index(rows)
+    index = SemanticIR.binding_index(rows)
     authority = Compiler.authority_source(rows)
 
     rows =
@@ -70,7 +70,8 @@ defmodule SnakeBridge.Compiler.Rust do
       |> Enum.sort_by(& &1.name)
       |> Enum.map(fn projection ->
         projection.ir.lowering
-        |> Map.merge(OperationIR.identity(projection.ir))
+        |> Map.from_struct()
+        |> Map.merge(SemanticIR.identity(projection.ir))
         |> Map.merge(Map.take(projection, [:name, :doc, :arity]))
       end)
 

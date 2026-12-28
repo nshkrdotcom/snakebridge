@@ -38,10 +38,10 @@ end
 defmodule SnakeBridge.Compiler.PythonFrontend do
   @moduledoc false
   @behaviour SnakeBridge.Compiler.Frontend
-  alias SnakeBridge.Compiler.{Bindings, Inventory, OperationIR}
+  alias SnakeBridge.Compiler.{Bindings, Inventory, SemanticIR}
 
   def declare(signature, evidence),
-    do: OperationIR.declared(:python, signature, evidence)
+    do: SemanticIR.declared(:python, signature, evidence)
 
   def inventory(obs, module), do: Inventory.python(obs, module)
   def emit(module, rows, evidence_id), do: Bindings.emit_python(module, rows, evidence_id)
@@ -50,10 +50,10 @@ end
 defmodule SnakeBridge.Compiler.RustFrontend do
   @moduledoc false
   @behaviour SnakeBridge.Compiler.Frontend
-  alias SnakeBridge.Compiler.{Inventory, OperationIR, Rust}
+  alias SnakeBridge.Compiler.{Inventory, Rust, SemanticIR}
 
   def declare(signature, evidence),
-    do: OperationIR.declared(:rust, signature, evidence)
+    do: SemanticIR.declared(:rust, signature, evidence)
 
   def inventory(obs, module), do: Inventory.rust(obs, module)
   def emit(module, rows, evidence_id), do: Rust.emit_plan(module, rows, evidence_id)

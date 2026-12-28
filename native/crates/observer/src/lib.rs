@@ -1,400 +1,1944 @@
-// Bounded syntax inventory for a trusted resolved source module. Never loads
-// target code.
-
+use anyhow::{anyhow, bail, Context, Result};
+use cargo_metadata::{Metadata, MetadataCommand, Package};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+use trustfall::FieldValue;
+use trustfall_rustdoc::{load_rustdoc, VersionedIndex, VersionedRustdocAdapter};
 
-use syn::{FnArg, Item, ReturnType, Type, Visibility};
+const EXTRA_RUSTDOCFLAGS: &str =
+    "-Z unstable-options --document-private-items --document-hidden-items --output-format=json --cap-lints=allow";
+const EXTRA_RUSTFLAGS: &str = "--cap-lints=warn -Awarnings";
 
-// Only walk the two supported container levels (Result around Vec).
-fn shape(ty: &Type, depth: usize) -> Option<String> {
-    let Type::Path(path) = ty else { return None };
-    if path.qself.is_some() || path.path.leading_colon.is_some() || path.path.segments.len() != 1 {
-        return None;
-    }
-    let segment = path.path.segments.first()?;
-    match &segment.arguments {
-        syn::PathArguments::None => Some(segment.ident.to_string()),
-        syn::PathArguments::AngleBracketed(args) if depth > 0 && args.args.len() <= 2 => {
-            let items = args
-                .args
-                .iter()
-                .map(|item| match item {
-                    syn::GenericArgument::Type(t) => shape(t, depth - 1),
-                    _ => None,
-                })
-                .collect::<Option<Vec<_>>>()?;
-            Some(format!("{}<{}>", segment.ident, items.join(",")))
+const IMPORTABLE_QUERY: &str = r#"
+{
+  Crate {
+    item {
+      ... on Importable {
+        __typename @output
+        id @output
+        name @output
+        docs @output
+        item_doc_hidden: doc_hidden @output
+        canonical_path @optional {
+          cpath: path @output
         }
+        importable_path {
+          ipath: path @output
+          public_api @output
+          doc_hidden @output
+          deprecated @output
+        }
+      }
+    }
+  }
+}
+"#;
+
+#[derive(Clone, Debug)]
+struct ToolchainInfo {
+    spec: Option<String>,
+    host: String,
+    rustc_version: String,
+    rustc_vv: String,
+    cargo_version: String,
+}
+
+#[derive(Clone, Debug)]
+struct ArtifactInfo {
+    package_id: String,
+    rmeta_hash: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct PackageContext {
+    package_id: String,
+    name: String,
+    version: String,
+    source: String,
+    crate_name: String,
+    src_path: PathBuf,
+    features: Vec<String>,
+    rmeta_hash: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct LoadedCrate {
+    pkg: PackageContext,
+    raw: Value,
+    /// Map (kind_str, canonical_path) -> item id string in raw["index"]
+    canon_to_id: HashMap<(String, Vec<String>), String>,
+    /// Public importable routes discovered by trustfall_rustdoc VisibilityTracker
+    fn_routes: Vec<ImportableEntry>,
+    struct_routes: Vec<ImportableEntry>,
+    enum_routes: Vec<ImportableEntry>,
+}
+
+#[derive(Clone, Debug)]
+struct ImportableEntry {
+    id: String,
+    kind: &'static str,
+    canonical_path: Vec<String>,
+    importable_path: Vec<String>,
+    public_api: bool,
+    doc_hidden: bool,
+    deprecated: bool,
+}
+
+/// Inspect a Cargo manifest + Rust namespace (`crate` or `crate::submod`) using
+/// `cargo doc` rustdoc JSON (Option B: host stable + `RUSTC_BOOTSTRAP=1`, or
+/// explicit `--toolchain`), `trustfall_rustdoc` `VisibilityTracker`, and
+/// `.rmeta` <-> `PackageId` bijection for multi-version & cross-crate re-exports.
+pub fn inspect(manifest: &Path, namespace: &str, toolchain: Option<&str>) -> Result<String> {
+    let manifest = fs::canonicalize(manifest)
+        .with_context(|| format!("cannot canonicalize manifest {}", manifest.display()))?;
+    let tc = probe_toolchain(toolchain)?;
+    let metadata = load_cargo_metadata(&manifest, &tc)?;
+    let segments: Vec<&str> = namespace.split("::").filter(|s| !s.is_empty()).collect();
+    if segments.is_empty() {
+        bail!("empty Rust namespace");
+    }
+    let root_alias = segments[0];
+    let scope_tail: Vec<String> = segments[1..].iter().map(|s| (*s).to_owned()).collect();
+
+    let target_pkg = resolve_target_package(&metadata, root_alias)?;
+    let mut rmeta_map: BTreeMap<PathBuf, ArtifactInfo> = BTreeMap::new();
+    let mut crate_cache: HashMap<String, LoadedCrate> = HashMap::new();
+
+    let (json_path, target_rmeta) =
+        generate_rustdoc_json(&manifest, &metadata, &target_pkg, &tc, &mut rmeta_map)?;
+    let mut root_pkg = target_pkg.clone();
+    root_pkg.rmeta_hash = target_rmeta;
+
+    let loaded = load_crate_index(&json_path, root_pkg.clone())?;
+    crate_cache.insert(root_pkg.package_id.clone(), loaded.clone());
+
+    let mut items = Vec::new();
+    let mut unprojected = Vec::new();
+    let mut visited_files: BTreeSet<PathBuf> = BTreeSet::new();
+    visited_files.insert(root_pkg.src_path.clone());
+
+    // 1. Local items in the requested namespace (functions, structs/enums + inherent methods)
+    collect_namespace_items(
+        &loaded,
+        &scope_tail,
+        &tc,
+        root_alias,
+        &mut items,
+        &mut visited_files,
+    );
+
+    // 2. Cross-crate `pub use` re-exports in the requested namespace via `.rmeta` <-> `PackageId` bijection
+    collect_external_reexports(
+        &manifest,
+        &metadata,
+        &tc,
+        &loaded,
+        &scope_tail,
+        root_alias,
+        &mut rmeta_map,
+        &mut crate_cache,
+        &mut items,
+        &mut unprojected,
+        &mut visited_files,
+    )?;
+
+    // Deterministic ordering
+    items.sort_by(|a, b| {
+        let ka = (
+            a.get("owner_name").and_then(Value::as_str).unwrap_or(""),
+            a.get("name").and_then(Value::as_str).unwrap_or(""),
+            a.get("declared_name").and_then(Value::as_str).unwrap_or(""),
+        );
+        let kb = (
+            b.get("owner_name").and_then(Value::as_str).unwrap_or(""),
+            b.get("name").and_then(Value::as_str).unwrap_or(""),
+            b.get("declared_name").and_then(Value::as_str).unwrap_or(""),
+        );
+        ka.cmp(&kb)
+    });
+
+    // Source file digests (always includes the crate root lib.rs basename)
+    let sources = collect_source_hashes(&root_pkg.src_path, &visited_files)?;
+    let lock_path = Path::new(metadata.workspace_root.as_str()).join("Cargo.lock");
+    let lock_sha = sha256_file(&lock_path)?;
+    let manifest_sha = sha256_file(&manifest)?;
+    let module_sha = sha256_file(&root_pkg.src_path)?;
+
+    let resolution = json!({
+        "package_id": root_pkg.package_id,
+        "package": root_pkg.name,
+        "version": root_pkg.version,
+        "source": root_pkg.source,
+        "crate": root_pkg.crate_name,
+        "target": tc.host,
+        "toolchain": tc.rustc_vv.trim(),
+        "rustc_version": tc.rustc_version,
+        "cargo": tc.cargo_version.trim(),
+        "profile": "release",
+        "features": root_pkg.features,
+        "lock_sha256": lock_sha,
+        "manifest_sha256": manifest_sha,
+        "module_sha256": module_sha,
+        "rmeta_hash": root_pkg.rmeta_hash,
+    });
+
+    let out = json!({
+        "schema": "snakebridge.rust.discovery/2",
+        "namespace": namespace,
+        "sources": sources,
+        "module_conditions": {},
+        "resolution": resolution,
+        "items": items,
+        "unprojected_imports": unprojected,
+    });
+
+    Ok(serde_json::to_string(&out)?)
+}
+
+/// Inspect an already-generated rustdoc JSON file directly (for fast isolated unit tests).
+pub fn inspect_rustdoc_json(json_path: &Path, namespace: &str) -> Result<String> {
+    let segments: Vec<&str> = namespace.split("::").filter(|s| !s.is_empty()).collect();
+    if segments.is_empty() {
+        bail!("empty Rust namespace");
+    }
+    let root_alias = segments[0];
+    let scope_tail: Vec<String> = segments[1..].iter().map(|s| (*s).to_owned()).collect();
+    let raw_bytes = fs::read(json_path)?;
+    let raw_val: Value = serde_json::from_slice(&raw_bytes)?;
+    let crate_version = raw_val
+        .get("crate_version")
+        .and_then(Value::as_str)
+        .unwrap_or("0.0.0")
+        .to_owned();
+    let pkg = PackageContext {
+        package_id: format!(
+            "json+file://{}#{}@{}",
+            json_path.display(),
+            root_alias,
+            crate_version
+        ),
+        name: root_alias.to_owned(),
+        version: crate_version,
+        source: "json".to_owned(),
+        crate_name: root_alias.to_owned(),
+        src_path: json_path.to_path_buf(),
+        features: vec![],
+        rmeta_hash: Some(sha256_bytes(&raw_bytes)),
+    };
+    let tc = ToolchainInfo {
+        spec: None,
+        host: "unknown".to_owned(),
+        rustc_version: "unknown".to_owned(),
+        rustc_vv: "unknown".to_owned(),
+        cargo_version: "unknown".to_owned(),
+    };
+    let loaded = load_crate_index(json_path, pkg)?;
+    let mut items = Vec::new();
+    let mut visited = BTreeSet::new();
+    collect_namespace_items(
+        &loaded,
+        &scope_tail,
+        &tc,
+        root_alias,
+        &mut items,
+        &mut visited,
+    );
+    let out = json!({
+        "schema": "snakebridge.rust.discovery/2",
+        "namespace": namespace,
+        "items": items,
+        "unprojected_imports": [],
+    });
+    Ok(serde_json::to_string(&out)?)
+}
+
+fn probe_toolchain(spec: Option<&str>) -> Result<ToolchainInfo> {
+    let mut rustc_cmd = Command::new("rustc");
+    rustc_cmd.arg("-vV");
+    if let Some(tc) = spec {
+        rustc_cmd.env("RUSTUP_TOOLCHAIN", tc);
+    }
+    let rustc_out = rustc_cmd.output().context("failed to run rustc -vV")?;
+    if !rustc_out.status.success() {
+        bail!(
+            "rustc -vV failed: {}",
+            String::from_utf8_lossy(&rustc_out.stderr)
+        );
+    }
+    let rustc_vv = String::from_utf8(rustc_out.stdout)?;
+    let host = rustc_vv
+        .lines()
+        .find_map(|l| l.strip_prefix("host: ").map(str::trim))
+        .ok_or_else(|| anyhow!("missing host in rustc -vV"))?
+        .to_owned();
+    let rustc_version = rustc_vv
+        .lines()
+        .find_map(|l| l.strip_prefix("release: ").map(str::trim))
+        .unwrap_or("unknown")
+        .to_owned();
+
+    let mut cargo_cmd = Command::new("cargo");
+    cargo_cmd.arg("--version");
+    if let Some(tc) = spec {
+        cargo_cmd.env("RUSTUP_TOOLCHAIN", tc);
+    }
+    let cargo_out = cargo_cmd
+        .output()
+        .context("failed to run cargo --version")?;
+    if !cargo_out.status.success() {
+        bail!("cargo --version failed");
+    }
+    let cargo_version = String::from_utf8(cargo_out.stdout)?;
+
+    Ok(ToolchainInfo {
+        spec: spec.map(str::to_owned),
+        host,
+        rustc_version,
+        rustc_vv,
+        cargo_version,
+    })
+}
+
+fn load_cargo_metadata(manifest: &Path, tc: &ToolchainInfo) -> Result<Metadata> {
+    let mut cmd = MetadataCommand::new();
+    cmd.manifest_path(manifest).other_options(vec![
+        "--filter-platform".to_owned(),
+        tc.host.clone(),
+        "--locked".to_owned(),
+    ]);
+    if let Some(ref spec) = tc.spec {
+        cmd.env("RUSTUP_TOOLCHAIN", spec);
+    }
+    cmd.exec()
+        .with_context(|| format!("cargo metadata failed for {}", manifest.display()))
+}
+
+fn resolve_target_package(metadata: &Metadata, alias_or_crate: &str) -> Result<PackageContext> {
+    let resolve = metadata
+        .resolve
+        .as_ref()
+        .ok_or_else(|| anyhow!("cargo metadata missing resolve graph"))?;
+    let root_id = resolve
+        .root
+        .as_ref()
+        .ok_or_else(|| anyhow!("cargo metadata missing root package"))?;
+
+    let root_pkg = metadata
+        .packages
+        .iter()
+        .find(|p| &p.id == root_id)
+        .ok_or_else(|| anyhow!("root package not found in metadata"))?;
+    let root_node = resolve
+        .nodes
+        .iter()
+        .find(|n| &n.id == root_id)
+        .ok_or_else(|| anyhow!("root resolve node not found"))?;
+
+    let mut matches: Vec<PackageContext> = Vec::new();
+
+    // Check root package lib target
+    if let Some(target) = root_pkg.targets.iter().find(|t| {
+        t.name.replace('-', "_") == alias_or_crate.replace('-', "_")
+            && t.kind
+                .iter()
+                .any(|k| matches!(k.to_string().as_str(), "lib" | "rlib"))
+    }) {
+        matches.push(build_package_ctx(root_pkg, target, root_node)?);
+    }
+
+    // Check direct normal dependencies (handling renamed deps via dep.name)
+    for dep in &root_node.deps {
+        let is_normal = dep
+            .dep_kinds
+            .iter()
+            .any(|dk| dk.kind == cargo_metadata::DependencyKind::Normal);
+        if !is_normal {
+            continue;
+        }
+        if dep.name.replace('-', "_") != alias_or_crate.replace('-', "_") {
+            continue;
+        }
+        if let Some(pkg) = metadata.packages.iter().find(|p| p.id == dep.pkg) {
+            if let Some(node) = resolve.nodes.iter().find(|n| n.id == dep.pkg) {
+                if let Some(target) = pkg.targets.iter().find(|t| {
+                    t.kind
+                        .iter()
+                        .any(|k| matches!(k.to_string().as_str(), "lib" | "rlib"))
+                }) {
+                    matches.push(build_package_ctx(pkg, target, node)?);
+                }
+            }
+        }
+    }
+
+    match matches.len() {
+        1 => Ok(matches.into_iter().next().unwrap()),
+        0 => bail!("missing normal dependency or root lib target '{alias_or_crate}'"),
+        _ => bail!("ambiguous dependency '{alias_or_crate}'"),
+    }
+}
+
+fn package_ctx_by_id(metadata: &Metadata, package_id: &str) -> Result<PackageContext> {
+    let resolve = metadata
+        .resolve
+        .as_ref()
+        .ok_or_else(|| anyhow!("cargo metadata missing resolve graph"))?;
+    let pkg = metadata
+        .packages
+        .iter()
+        .find(|p| p.id.repr == package_id)
+        .ok_or_else(|| anyhow!("package_id not found in metadata: {package_id}"))?;
+    let node = resolve
+        .nodes
+        .iter()
+        .find(|n| n.id.repr == package_id)
+        .ok_or_else(|| anyhow!("resolve node not found for {package_id}"))?;
+    let target = pkg
+        .targets
+        .iter()
+        .find(|t| {
+            t.kind
+                .iter()
+                .any(|k| matches!(k.to_string().as_str(), "lib" | "rlib"))
+        })
+        .ok_or_else(|| anyhow!("no lib target for package {package_id}"))?;
+    build_package_ctx(pkg, target, node)
+}
+
+fn build_package_ctx(
+    pkg: &Package,
+    target: &cargo_metadata::Target,
+    node: &cargo_metadata::Node,
+) -> Result<PackageContext> {
+    let mut features: Vec<String> = node.features.iter().map(|f| f.to_string()).collect();
+    features.sort();
+    Ok(PackageContext {
+        package_id: pkg.id.repr.clone(),
+        name: pkg.name.to_string(),
+        version: pkg.version.to_string(),
+        source: pkg
+            .source
+            .as_ref()
+            .map(|s| s.repr.clone())
+            .unwrap_or_else(|| "path".to_owned()),
+        crate_name: target.name.replace('-', "_"),
+        src_path: PathBuf::from(target.src_path.as_str()),
+        features,
+        rmeta_hash: None,
+    })
+}
+
+fn generate_rustdoc_json(
+    manifest: &Path,
+    metadata: &Metadata,
+    pkg: &PackageContext,
+    tc: &ToolchainInfo,
+    rmeta_map: &mut BTreeMap<PathBuf, ArtifactInfo>,
+) -> Result<(PathBuf, Option<String>)> {
+    // Isolate per-(package_id, target, features, rustc) target dir so multi-version crates never collide
+    let mut hasher = Sha256::new();
+    hasher.update(pkg.package_id.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(tc.host.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(pkg.features.join(",").as_bytes());
+    hasher.update(b"\0");
+    hasher.update(tc.rustc_version.as_bytes());
+    let slug = format!("{:x}", hasher.finalize());
+    let doc_target_dir = Path::new(metadata.target_directory.as_str())
+        .join("snakebridge_doc")
+        .join(&slug[..16]);
+
+    let pkg_spec = format!("{}@{}", pkg.name, pkg.version);
+    let mut cmd = Command::new("cargo");
+    cmd.args([
+        "doc",
+        "--manifest-path",
+        manifest
+            .to_str()
+            .ok_or_else(|| anyhow!("non-utf8 manifest path"))?,
+        "--locked",
+        "--no-deps",
+        "--lib",
+        "--package",
+        &pkg_spec,
+        "--target",
+        &tc.host,
+        "--target-dir",
+        doc_target_dir
+            .to_str()
+            .ok_or_else(|| anyhow!("non-utf8 target dir"))?,
+        "--message-format=json",
+    ]);
+
+    // Option B: use RUSTC_BOOTSTRAP=1 on stable by default; omit if explicit nightly toolchain passed
+    let use_bootstrap = !tc
+        .spec
+        .as_deref()
+        .map(|s| s.starts_with("nightly"))
+        .unwrap_or(false);
+    if use_bootstrap {
+        cmd.env("RUSTC_BOOTSTRAP", "1");
+    }
+    if let Some(ref spec) = tc.spec {
+        cmd.env("RUSTUP_TOOLCHAIN", spec);
+    }
+    cmd.env("RUSTDOCFLAGS", EXTRA_RUSTDOCFLAGS);
+    cmd.env("RUSTFLAGS", EXTRA_RUSTFLAGS);
+
+    let output = cmd
+        .output()
+        .with_context(|| format!("failed to execute cargo doc for {pkg_spec}"))?;
+    if !output.status.success() {
+        bail!(
+            "cargo doc failed for {pkg_spec} (exit {:?}):\n{}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    let mut target_rmeta_hash: Option<String> = None;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for line in stdout.lines() {
+        let Ok(msg) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if msg.get("reason").and_then(Value::as_str) != Some("compiler-artifact") {
+            continue;
+        }
+        let Some(pkg_id) = msg.get("package_id").and_then(Value::as_str) else {
+            continue;
+        };
+        if let Some(filenames) = msg.get("filenames").and_then(Value::as_array) {
+            for f in filenames.iter().filter_map(Value::as_str) {
+                if f.ends_with(".rmeta") {
+                    let pb = PathBuf::from(f);
+                    let canon = fs::canonicalize(&pb).unwrap_or(pb);
+                    let rmeta_hash = extract_rmeta_hash(&canon);
+                    if pkg_id == pkg.package_id && rmeta_hash.is_some() {
+                        target_rmeta_hash = rmeta_hash.clone();
+                    }
+                    rmeta_map.insert(
+                        canon,
+                        ArtifactInfo {
+                            package_id: pkg_id.to_owned(),
+                            rmeta_hash,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    let json_name = format!("{}.json", pkg.crate_name);
+    let candidate_target = doc_target_dir.join(&tc.host).join("doc").join(&json_name);
+    let candidate_plain = doc_target_dir.join("doc").join(&json_name);
+    let json_path = if candidate_target.is_file() {
+        candidate_target
+    } else if candidate_plain.is_file() {
+        candidate_plain
+    } else {
+        bail!(
+            "rustdoc JSON not found at {} or {}",
+            candidate_target.display(),
+            candidate_plain.display()
+        );
+    };
+
+    if target_rmeta_hash.is_none() {
+        target_rmeta_hash = Some(sha256_file(&json_path)?);
+    }
+
+    Ok((json_path, target_rmeta_hash))
+}
+
+fn extract_rmeta_hash(path: &Path) -> Option<String> {
+    let stem = path.file_stem()?.to_str()?;
+    let (_, hash) = stem.rsplit_once('-')?;
+    if hash.len() == 16 && hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(hash.to_owned())
+    } else {
+        None
+    }
+}
+
+fn load_crate_index(json_path: &Path, pkg: PackageContext) -> Result<LoadedCrate> {
+    // CRITICAL (Phase 1.5 finding): Always pass `None` to `load_rustdoc` unless using a
+    // single-dependency placeholder manifest; otherwise `trustfall_rustdoc` attaches wrong features.
+    let storage = load_rustdoc(json_path, None).map_err(|e| {
+        anyhow!(
+            "trustfall_rustdoc failed to load {}: {e}",
+            json_path.display()
+        )
+    })?;
+    let index = VersionedIndex::from_storage(&storage);
+    let adapter = VersionedRustdocAdapter::new(&index, None)
+        .map_err(|e| anyhow!("failed to build VersionedRustdocAdapter: {e}"))?;
+
+    let mut fn_routes = Vec::new();
+    let mut struct_routes = Vec::new();
+    let mut enum_routes = Vec::new();
+    let rows = adapter
+        .run_query(IMPORTABLE_QUERY, BTreeMap::<&str, FieldValue>::new())
+        .map_err(|e| anyhow!("trustfall query error: {e}"))?;
+
+    for row in rows {
+        let kind: &'static str = match field_str(row.get("__typename")).as_deref() {
+            Some("Function") => "function",
+            Some("Struct") => "struct",
+            Some("Enum") => "enum",
+            _ => continue,
+        };
+        let id = field_str(row.get("id")).unwrap_or_default();
+        let canonical_path = field_str_list(row.get("cpath"));
+        let importable_path = field_str_list(row.get("ipath"));
+        let public_api = field_bool(row.get("public_api"));
+        let doc_hidden =
+            field_bool(row.get("doc_hidden")) || field_bool(row.get("item_doc_hidden"));
+        let deprecated = field_bool(row.get("deprecated"));
+        let entry = ImportableEntry {
+            id,
+            kind,
+            canonical_path,
+            importable_path,
+            public_api,
+            doc_hidden,
+            deprecated,
+        };
+        match kind {
+            "function" => fn_routes.push(entry),
+            "struct" => struct_routes.push(entry),
+            "enum" => enum_routes.push(entry),
+            _ => {}
+        }
+    }
+
+    let raw_bytes = fs::read(json_path)?;
+    let raw: Value = serde_json::from_slice(&raw_bytes)?;
+
+    let mut canon_to_id = HashMap::new();
+    if let Some(paths) = raw.get("paths").and_then(Value::as_object) {
+        for (id, entry) in paths {
+            if entry.get("crate_id").and_then(Value::as_u64) != Some(0) {
+                continue;
+            }
+            let Some(kind) = entry.get("kind").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(path_arr) = entry.get("path").and_then(Value::as_array) else {
+                continue;
+            };
+            let path: Vec<String> = path_arr
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            canon_to_id.insert((kind.to_owned(), path), id.clone());
+        }
+    }
+
+    Ok(LoadedCrate {
+        pkg,
+        raw,
+        canon_to_id,
+        fn_routes,
+        struct_routes,
+        enum_routes,
+    })
+}
+
+fn field_str(v: Option<&FieldValue>) -> Option<String> {
+    match v {
+        Some(FieldValue::String(s)) => Some(s.to_string()),
         _ => None,
     }
 }
 
-fn owned(ty: &Type, output: bool) -> Result<String, String> {
-    let signature = shape(ty, 2).ok_or("unsupported type")?;
-    match signature.as_str() {
-        "String" | "bool" | "i64" | "f64" | "Vec<u8>" | "Vec<i64>" => Ok(signature),
-        "Result<i64,String>" | "Result<Vec<u8>,String>" if output => Ok(signature),
-        _ => Err("unsupported owned Rust type".into()),
-    }
+fn field_bool(v: Option<&FieldValue>) -> bool {
+    matches!(v, Some(FieldValue::Boolean(true)))
 }
 
-fn describe(f: &syn::ItemFn) -> Result<Value, String> {
-    let sig = &f.sig;
-    if sig.asyncness.is_some()
-        || sig.unsafety.is_some()
-        || sig.abi.is_some()
-        || sig.variadic.is_some()
-        || !sig.generics.params.is_empty()
-        || sig.inputs.len() > 16
-    {
-        return Err("unsupported signature".into());
-    }
-    let mut inputs = Vec::new();
-    for input in &sig.inputs {
-        let FnArg::Typed(arg) = input else {
-            return Err("receiver".into());
-        };
-        inputs.push(owned(&arg.ty, false)?);
-    }
-    let ReturnType::Type(_, out) = &sig.output else {
-        return Err("missing result".into());
-    };
-    let mut docs = Vec::new();
-    let mut hidden = false;
-    let mut deprecated = false;
-    for attr in &f.attrs {
-        if attr.path().is_ident("deprecated") {
-            deprecated = true;
-        }
-        if attr.path().is_ident("doc")
-            && attr
-                .parse_args::<syn::Ident>()
-                .is_ok_and(|id| id == "hidden")
-        {
-            hidden = true;
-        }
-        if attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr") {
-            return Err("requires resolved cfg".into());
-        }
-        if let syn::Meta::NameValue(pair) = &attr.meta {
-            if pair.path.is_ident("doc") {
-                if let syn::Expr::Lit(lit) = &pair.value {
-                    if let syn::Lit::Str(text) = &lit.lit {
-                        docs.push(text.value());
-                    }
-                }
-            }
-        }
-    }
-    Ok(
-        json!({"args": inputs, "result": owned(out, true)?, "hidden": hidden, "deprecated": deprecated, "doc": docs.join("\n")}),
-    )
-}
-
-/// Internal build API. Syntax in, recorded inventory out. No source acquisition.
-pub fn inventory(
-    module: &str,
-    source: &str,
-    mut selected: std::collections::BTreeSet<String>,
-) -> Result<String, String> {
-    let automatic = selected.is_empty();
-    if source.len() > 4_194_304 || selected.len() > 1024 {
-        return Err("input limit".into());
-    }
-    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
-    let mut functions = Map::new();
-    let mut failures = Map::new();
-    for item in file.items {
-        let Item::Fn(f) = item else { continue };
-        if !matches!(f.vis, Visibility::Public(_)) {
-            continue;
-        }
-        let name = f.sig.ident.to_string();
-        let path = format!("{module}::{name}");
-        if functions.contains_key(&path) || failures.contains_key(&path) {
-            return Err(format!("ambiguous export {path}"));
-        }
-        if !automatic && !selected.remove(&name) {
-            continue;
-        }
-        if functions.len() + failures.len() >= 1024 {
-            return Err("selection limit".into());
-        }
-        match describe(&f) {
-            Ok(value) => {
-                functions.insert(path, value);
-            }
-            Err(reason) if automatic => {
-                failures.insert(path, json!(reason));
-            }
-            Err(reason) => return Err(format!("{path}: {reason}")),
-        }
-    }
-    if !selected.is_empty() {
-        return Err(format!("unresolved exports {selected:?}"));
-    }
-    Ok(
-        json!({"schema": "snakebridge.rust.observation/1", "functions": functions,
-                          "failures": failures, "coverage": "module_syntax"})
-        .to_string(),
-    )
-}
-
-// Relate a borrowed input and Result payload to the same generic binder.
-// The compiler still has to type-check the specialization in the actual guest.
-fn generic_conversion(sig: &syn::Signature) -> Option<Value> {
-    use syn::{GenericArgument, PathArguments, TypeParamBound, WherePredicate};
-    let mut types = sig.generics.type_params();
-    let param = types.next()?;
-    if types.next().is_some()
-        || sig.generics.const_params().next().is_some()
-        || sig.inputs.len() != 1
-    {
-        return None;
-    }
-    let FnArg::Typed(arg) = sig.inputs.first()? else {
-        return None;
-    };
-    let Type::Reference(input) = arg.ty.as_ref() else {
-        return None;
-    };
-    if input.mutability.is_some() {
-        return None;
-    }
-    let ReturnType::Type(_, output) = &sig.output else {
-        return None;
-    };
-    let Type::Path(result) = output.as_ref() else {
-        return None;
-    };
-    if result.qself.is_some() || result.path.segments.len() != 1 {
-        return None;
-    }
-    let segment = result.path.segments.first()?;
-    if segment.ident != "Result" {
-        return None;
-    }
-    let PathArguments::AngleBracketed(args) = &segment.arguments else {
-        return None;
-    };
-    if args.args.len() != 1 {
-        return None;
-    }
-    let GenericArgument::Type(ok) = args.args.first()? else {
-        return None;
-    };
-    let binder = param.ident.to_string();
-    let predicates = sig
-        .generics
-        .where_clause
-        .iter()
-        .flat_map(|w| w.predicates.iter())
-        .filter_map(|p| match p {
-            WherePredicate::Type(t) if shape(&t.bounded_ty, 0).as_ref() == Some(&binder) => {
-                Some(&t.bounds)
-            }
-            _ => None,
-        })
-        .flatten();
-    for bound in param.bounds.iter().chain(predicates) {
-        let TypeParamBound::Trait(t) = bound else {
-            continue;
-        };
-        let name = &t.path.segments.last()?.ident;
-        if name == "Serialize" && shape(&input.elem, 0).as_ref() == Some(&binder) {
-            return Some(json!({"bound":"Serialize","borrow":"parameter","result":shape(ok,1)?}));
-        }
-        if name == "Deserialize" && shape(ok, 0).as_ref() == Some(&binder) {
-            let borrow = match input.elem.as_ref() {
-                Type::Slice(slice) if shape(&slice.elem, 0).as_deref() == Some("u8") => "bytes",
-                ty if shape(ty, 0).as_deref() == Some("str") => "string",
-                _ => return None,
-            };
-            return Some(json!({"bound":"Deserialize","borrow":borrow,"result":"parameter"}));
-        }
-    }
-    None
-}
-
-/// Record public declarations before applying any transport type restrictions.
-pub fn declarations(items: &[Item]) -> Result<Vec<Value>, String> {
-    use quote::ToTokens;
-    let mut rows = Vec::new();
-    let mut record = |implementation: Option<&syn::ItemImpl>,
-                      sig: &syn::Signature,
-                      attrs: &[syn::Attribute]| {
-        let owner = implementation.map(|i| i.self_ty.as_ref());
-        let owner_attrs = implementation.map_or(&[][..], |i| i.attrs.as_slice());
-        let owner_name = owner.and_then(|ty| match ty {
-            Type::Path(p) if p.qself.is_none() && p.path.segments.len() == 1 => {
-                Some(p.path.segments.first()?.ident.to_string())
-            }
-            _ => None,
-        });
-        let parameter = implementation.and_then(|i| {
-            let ident = &i.generics.type_params().next()?.ident;
-            let Type::Path(p) = i.self_ty.as_ref() else {
-                return None;
-            };
-            let syn::PathArguments::AngleBracketed(a) = &p.path.segments.last()?.arguments else {
-                return None;
-            };
-            match a.args.first()? {
-                syn::GenericArgument::Type(Type::Path(t))
-                    if a.args.len() == 1 && t.path.is_ident(ident) =>
-                {
-                    Some(ident)
-                }
+fn field_str_list(v: Option<&FieldValue>) -> Vec<String> {
+    match v {
+        Some(FieldValue::List(items)) => items
+            .iter()
+            .filter_map(|x| match x {
+                FieldValue::String(s) => Some(s.to_string()),
                 _ => None,
-            }
-        });
-        let tokens = |ty: &Type| ty.to_token_stream().to_string().replace(' ', "");
-        let args: Vec<_> = sig
-            .inputs
-            .iter()
-            .map(|arg| match arg {
-                // A borrow lasts only for this call. Keep the exact lifetime in signature.
-                FnArg::Typed(p) => match &*p.ty {
-                    Type::Reference(r) if r.mutability.is_none() => {
-                        json!(format!("&{}", tokens(&r.elem)))
-                    }
-                    Type::Path(t) => {
-                        let position = |g: &syn::Generics| {
-                            g.type_params()
-                                .position(|param| t.path.is_ident(&param.ident))
-                        };
-                        if let Some(index) = position(&sig.generics) {
-                            json!({"binder": "method", "index": index})
-                        } else if let Some(index) =
-                            implementation.and_then(|i| position(&i.generics))
-                        {
-                            json!({"binder":"owner", "index":index})
-                        } else {
-                            json!(tokens(&p.ty))
-                        }
-                    }
-                    ty => json!(tokens(ty)),
-                },
-                FnArg::Receiver(_) => json!("self"),
             })
-            .collect();
-        let result = match &sig.output {
-            ReturnType::Default => "()".into(),
-            ReturnType::Type(_, ty) => tokens(ty),
-        };
-        let conditions: Vec<_> = owner_attrs
-            .iter()
-            .chain(attrs)
-            .filter(|a| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr"))
-            .map(|a| a.meta.to_token_stream().to_string())
-            .collect();
-        let restricted = sig.unsafety.is_some()
-            || sig.asyncness.is_some()
-            || sig.abi.is_some()
-            || sig.variadic.is_some()
-            || owner_attrs.iter().chain(attrs).any(|a| {
-                a.path().is_ident("deprecated")
-                    || a.path().is_ident("cfg_attr")
-                    || (a.path().is_ident("doc")
-                        && a.meta.to_token_stream().to_string().contains("(hidden)"))
-            });
-        rows.push(json!({
-            "owner": owner.map(tokens),
-            "owner_name":owner_name,
-            "parameterized_owner":parameter.is_some(),
-            "name": sig.ident.to_string(),
-            "signature": sig.to_token_stream().to_string(),
-            "args": args,
-            "result": result,
-            "conditions": conditions,
-            "restricted": restricted,
-            "generic_conversion":generic_conversion(sig),
-            "generic": !sig.generics.params.is_empty()
-        }));
+            .collect(),
+        _ => vec![],
+    }
+}
+
+fn collect_namespace_items(
+    loaded: &LoadedCrate,
+    scope_tail: &[String],
+    tc: &ToolchainInfo,
+    root_alias: &str,
+    items: &mut Vec<Value>,
+    visited_files: &mut BTreeSet<PathBuf>,
+) {
+    let mut expected_prefix = vec![loaded.pkg.crate_name.clone()];
+    expected_prefix.extend(scope_tail.iter().cloned());
+
+    // Group all routes by canonical_path for public_routes metadata
+    let mut fn_by_canon: HashMap<Vec<String>, Vec<&ImportableEntry>> = HashMap::new();
+    for r in &loaded.fn_routes {
+        fn_by_canon
+            .entry(r.canonical_path.clone())
+            .or_default()
+            .push(r);
+    }
+
+    // Emit free functions directly inside `expected_prefix`
+    let mut seen_fn_routes: BTreeSet<Vec<String>> = BTreeSet::new();
+    for entry in &loaded.fn_routes {
+        if entry.doc_hidden || !entry.public_api {
+            continue;
+        }
+        if entry.importable_path.len() != expected_prefix.len() + 1 {
+            continue;
+        }
+        if entry.importable_path[..expected_prefix.len()] != expected_prefix[..] {
+            continue;
+        }
+        if !seen_fn_routes.insert(entry.importable_path.clone()) {
+            continue;
+        }
+        let public_name = entry.importable_path.last().unwrap().clone();
+        let all_routes = fn_by_canon
+            .get(&entry.canonical_path)
+            .cloned()
+            .unwrap_or_default();
+
+        if let Some(fn_json) = loaded.raw.pointer(&format!("/index/{}", entry.id)) {
+            record_span_file(fn_json, &loaded.pkg.src_path, visited_files);
+            items.push(build_function_item(
+                loaded,
+                tc,
+                root_alias,
+                &public_name,
+                None,
+                false,
+                &[],
+                &entry.canonical_path,
+                &all_routes,
+                entry.deprecated,
+                fn_json,
+            ));
+        }
+    }
+
+    // Emit inherent methods of public Structs and Enums directly inside `expected_prefix`
+    let mut seen_type_routes: BTreeSet<(String, Vec<String>)> = BTreeSet::new();
+    for entry in loaded.struct_routes.iter().chain(loaded.enum_routes.iter()) {
+        if entry.doc_hidden || !entry.public_api {
+            continue;
+        }
+        if entry.importable_path.len() != expected_prefix.len() + 1 {
+            continue;
+        }
+        if entry.importable_path[..expected_prefix.len()] != expected_prefix[..] {
+            continue;
+        }
+        if !seen_type_routes.insert((entry.kind.to_owned(), entry.importable_path.clone())) {
+            continue;
+        }
+        let owner_public_name = entry.importable_path.last().unwrap().clone();
+        if let Some(type_json) = loaded.raw.pointer(&format!("/index/{}", entry.id)) {
+            record_span_file(type_json, &loaded.pkg.src_path, visited_files);
+            emit_inherent_methods(
+                loaded,
+                tc,
+                root_alias,
+                &owner_public_name,
+                &entry.canonical_path,
+                entry.kind,
+                type_json,
+                items,
+                visited_files,
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_inherent_methods(
+    loaded: &LoadedCrate,
+    tc: &ToolchainInfo,
+    root_alias: &str,
+    owner_public_name: &str,
+    owner_canon: &[String],
+    owner_kind: &str,
+    type_json: &Value,
+    items: &mut Vec<Value>,
+    visited_files: &mut BTreeSet<PathBuf>,
+) {
+    let inner_obj = type_json.pointer(&format!("/inner/{owner_kind}"));
+    let Some(impl_ids) = inner_obj
+        .and_then(|v| v.get("impls"))
+        .and_then(Value::as_array)
+    else {
+        return;
     };
-    for item in items {
-        match item {
-            Item::Fn(f) if matches!(f.vis, Visibility::Public(_)) => record(None, &f.sig, &f.attrs),
-            Item::Impl(i) if i.trait_.is_none() => {
-                for member in &i.items {
-                    if let syn::ImplItem::Fn(f) = member {
-                        if matches!(f.vis, Visibility::Public(_)) {
-                            record(Some(i), &f.sig, &f.attrs);
+
+    let owner_type_params = extract_type_param_names(inner_obj.and_then(|v| v.get("generics")));
+    let parameterized_owner = !owner_type_params.is_empty();
+
+    for impl_id in impl_ids {
+        let impl_id_str = json_id_to_string(impl_id);
+        let Some(impl_json) = loaded.raw.pointer(&format!("/index/{impl_id_str}")) else {
+            continue;
+        };
+        let Some(impl_inner) = impl_json.pointer("/inner/impl") else {
+            continue;
+        };
+        // Inherent impls only (trait == null)
+        if !impl_inner.get("trait").map(Value::is_null).unwrap_or(false) {
+            continue;
+        }
+        let impl_type_params = extract_type_param_names(impl_inner.get("generics"));
+        let effective_owner_params = if !impl_type_params.is_empty() {
+            impl_type_params
+        } else {
+            owner_type_params.clone()
+        };
+
+        let Some(method_ids) = impl_inner.get("items").and_then(Value::as_array) else {
+            continue;
+        };
+        for mid in method_ids {
+            let mid_str = json_id_to_string(mid);
+            let Some(m_json) = loaded.raw.pointer(&format!("/index/{mid_str}")) else {
+                continue;
+            };
+            if m_json.get("visibility").and_then(Value::as_str) != Some("public") {
+                continue;
+            }
+            if has_doc_hidden_attr(m_json) {
+                continue;
+            }
+            if m_json.pointer("/inner/function").is_none() {
+                continue;
+            }
+            let Some(m_name) = m_json.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let deprecated = !m_json
+                .get("deprecation")
+                .map(Value::is_null)
+                .unwrap_or(true);
+            record_span_file(m_json, &loaded.pkg.src_path, visited_files);
+
+            let mut m_canon = owner_canon.to_vec();
+            m_canon.push(m_name.to_owned());
+
+            items.push(build_function_item(
+                loaded,
+                tc,
+                root_alias,
+                m_name,
+                Some(owner_public_name),
+                parameterized_owner,
+                &effective_owner_params,
+                &m_canon,
+                &[],
+                deprecated,
+                m_json,
+            ));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_external_reexports(
+    manifest: &Path,
+    metadata: &Metadata,
+    tc: &ToolchainInfo,
+    loaded: &LoadedCrate,
+    scope_tail: &[String],
+    root_alias: &str,
+    rmeta_map: &mut BTreeMap<PathBuf, ArtifactInfo>,
+    crate_cache: &mut HashMap<String, LoadedCrate>,
+    items: &mut Vec<Value>,
+    unprojected: &mut Vec<Value>,
+    visited_files: &mut BTreeSet<PathBuf>,
+) -> Result<()> {
+    // Navigate rustdoc JSON module tree from `root` through `scope_tail`
+    let root_id = json_id_to_string(
+        loaded
+            .raw
+            .get("root")
+            .ok_or_else(|| anyhow!("rustdoc JSON missing root"))?,
+    );
+    let mut mod_id = root_id;
+    for seg in scope_tail {
+        let Some(children) = loaded
+            .raw
+            .pointer(&format!("/index/{mod_id}/inner/module/items"))
+            .and_then(Value::as_array)
+        else {
+            return Ok(());
+        };
+        let mut next_mod = None;
+        for cid in children {
+            let cid_str = json_id_to_string(cid);
+            let Some(child) = loaded.raw.pointer(&format!("/index/{cid_str}")) else {
+                continue;
+            };
+            if child.get("name").and_then(Value::as_str) == Some(seg.as_str())
+                && child.pointer("/inner/module").is_some()
+            {
+                next_mod = Some(cid_str);
+                break;
+            }
+            if let Some(u) = child.pointer("/inner/use") {
+                if u.get("name").and_then(Value::as_str) == Some(seg.as_str()) {
+                    if let Some(tid) = u.get("id").filter(|v| !v.is_null()) {
+                        let tid_str = json_id_to_string(tid);
+                        if loaded
+                            .raw
+                            .pointer(&format!("/index/{tid_str}/inner/module"))
+                            .is_some()
+                        {
+                            next_mod = Some(tid_str);
+                            break;
                         }
+                    }
+                }
+            }
+        }
+        match next_mod {
+            Some(id) => mod_id = id,
+            None => return Ok(()),
+        }
+    }
+
+    let Some(children) = loaded
+        .raw
+        .pointer(&format!("/index/{mod_id}/inner/module/items"))
+        .and_then(Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    for cid in children {
+        let cid_str = json_id_to_string(cid);
+        let Some(child) = loaded.raw.pointer(&format!("/index/{cid_str}")) else {
+            continue;
+        };
+        if child.get("visibility").and_then(Value::as_str) != Some("public") {
+            continue;
+        }
+        if has_doc_hidden_attr(child) {
+            continue;
+        }
+        let Some(use_obj) = child.pointer("/inner/use") else {
+            continue;
+        };
+        let is_glob = use_obj
+            .get("is_glob")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let use_name = use_obj
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let use_source = use_obj
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let Some(target_id_val) = use_obj.get("id").filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let target_id = json_id_to_string(target_id_val);
+
+        // Local re-exports are already resolved by trustfall_rustdoc VisibilityTracker
+        if loaded.raw.pointer(&format!("/index/{target_id}")).is_some() {
+            continue;
+        }
+
+        // Cross-crate re-export: target is in `paths`, with `crate_id != 0`
+        let Some(path_entry) = loaded.raw.pointer(&format!("/paths/{target_id}")) else {
+            unprojected.push(json!({
+                "name": if is_glob { Value::Null } else { Value::String(use_name) },
+                "source": use_source,
+                "reason": "unresolved_external_reexport"
+            }));
+            continue;
+        };
+
+        let crate_id = path_entry
+            .get("crate_id")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let kind = path_entry
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
+        let target_canon: Vec<String> = path_entry
+            .get("path")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let ext_path = loaded
+            .raw
+            .pointer(&format!("/external_crates/{crate_id}/path"))
+            .and_then(Value::as_str)
+            .map(PathBuf::from);
+        let artifact = ext_path.as_ref().and_then(|p| {
+            let canon = fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+            rmeta_map.get(&canon).cloned()
+        });
+
+        let Some(art) = artifact else {
+            unprojected.push(json!({
+                "name": if is_glob { Value::Null } else { Value::String(use_name) },
+                "source": use_source,
+                "reason": "external_crate_unavailable"
+            }));
+            continue;
+        };
+
+        // Lazily document and load the external crate into a second trustfall_rustdoc index
+        if !crate_cache.contains_key(&art.package_id) {
+            let mut ext_pkg = package_ctx_by_id(metadata, &art.package_id)?;
+            let (ext_json, ext_rmeta) =
+                generate_rustdoc_json(manifest, metadata, &ext_pkg, tc, rmeta_map)?;
+            ext_pkg.rmeta_hash = ext_rmeta.or(art.rmeta_hash.clone());
+            let ext_loaded = load_crate_index(&ext_json, ext_pkg)?;
+            crate_cache.insert(art.package_id.clone(), ext_loaded);
+        }
+
+        let ext_loaded = crate_cache.get(&art.package_id).unwrap().clone();
+        if is_glob {
+            // Glob re-export of an external module: expand its items using the external crate's index
+            let ext_scope = if target_canon.len() > 1 {
+                target_canon[1..].to_vec()
+            } else {
+                vec![]
+            };
+            collect_namespace_items(
+                &ext_loaded,
+                &ext_scope,
+                tc,
+                root_alias,
+                items,
+                visited_files,
+            );
+            continue;
+        }
+
+        match kind {
+            "function" => {
+                if let Some(ext_id) = ext_loaded
+                    .canon_to_id
+                    .get(&("function".to_owned(), target_canon.clone()))
+                {
+                    if let Some(fn_json) = ext_loaded.raw.pointer(&format!("/index/{ext_id}")) {
+                        record_span_file(fn_json, &ext_loaded.pkg.src_path, visited_files);
+                        let deprecated = !fn_json
+                            .get("deprecation")
+                            .map(Value::is_null)
+                            .unwrap_or(true);
+                        items.push(build_function_item(
+                            &ext_loaded,
+                            tc,
+                            root_alias,
+                            &use_name,
+                            None,
+                            false,
+                            &[],
+                            &target_canon,
+                            &[],
+                            deprecated,
+                            fn_json,
+                        ));
+                    }
+                }
+            }
+            "struct" | "enum" => {
+                if let Some(ext_id) = ext_loaded
+                    .canon_to_id
+                    .get(&(kind.to_owned(), target_canon.clone()))
+                {
+                    if let Some(type_json) = ext_loaded.raw.pointer(&format!("/index/{ext_id}")) {
+                        record_span_file(type_json, &ext_loaded.pkg.src_path, visited_files);
+                        emit_inherent_methods(
+                            &ext_loaded,
+                            tc,
+                            root_alias,
+                            &use_name,
+                            &target_canon,
+                            kind,
+                            type_json,
+                            items,
+                            visited_files,
+                        );
                     }
                 }
             }
             _ => {}
         }
     }
-    if rows.len() > 4096 {
-        return Err("inventory limit".into());
+
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_function_item(
+    loaded: &LoadedCrate,
+    tc: &ToolchainInfo,
+    root_alias: &str,
+    public_name: &str,
+    owner_name: Option<&str>,
+    parameterized_owner: bool,
+    owner_type_params: &[String],
+    canonical_path: &[String],
+    all_routes: &[&ImportableEntry],
+    deprecated: bool,
+    fn_json: &Value,
+) -> Value {
+    let fn_inner = fn_json.pointer("/inner/function").unwrap_or(&Value::Null);
+    let sig = fn_inner.get("sig").unwrap_or(&Value::Null);
+    let header = fn_inner.get("header").unwrap_or(&Value::Null);
+    let generics = fn_inner.get("generics").unwrap_or(&Value::Null);
+
+    let is_unsafe = header
+        .get("is_unsafe")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let is_async = header
+        .get("is_async")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let abi_non_rust = header
+        .get("abi")
+        .map(|a| a != &Value::String("Rust".to_owned()))
+        .unwrap_or(false);
+    let is_c_variadic = sig
+        .get("is_c_variadic")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let method_type_params = extract_type_param_names(Some(generics));
+    let generic = !method_type_params.is_empty();
+
+    let inputs = sig
+        .get("inputs")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let output_val = sig.get("output").unwrap_or(&Value::Null);
+
+    let mut args = Vec::new();
+    let mut receiver: Option<Value> = None;
+    let mut has_closure = false;
+    let mut has_raw_ptr = false;
+
+    for input in &inputs {
+        let Some(pair) = input.as_array() else {
+            continue;
+        };
+        if pair.len() != 2 {
+            continue;
+        }
+        let param_name = pair[0].as_str().unwrap_or("");
+        let param_ty = &pair[1];
+
+        if param_name == "self" {
+            args.push(Value::String("self".to_owned()));
+            receiver = Some(classify_receiver(param_ty));
+        } else {
+            if contains_closure_or_fn_ptr(param_ty) {
+                has_closure = true;
+            }
+            if contains_raw_ptr(param_ty) {
+                has_raw_ptr = true;
+            }
+            args.push(render_arg_type(
+                param_ty,
+                owner_type_params,
+                &method_type_params,
+            ));
+        }
     }
-    Ok(rows)
+
+    let result_str = if output_val.is_null() {
+        "()".to_owned()
+    } else {
+        if contains_raw_ptr(output_val) {
+            has_raw_ptr = true;
+        }
+        render_type_string(output_val)
+    };
+
+    let borrowed_return = !output_val.is_null() && contains_borrowed_lifetime(output_val);
+    let generic_conversion = detect_generic_conversion(generics, &inputs, output_val);
+
+    let restricted = is_unsafe || is_async || abi_non_rust || is_c_variadic || deprecated;
+
+    let mut loss_reasons = Vec::new();
+    if is_unsafe {
+        loss_reasons.push(json!({"reason": "unsafe_fn", "detail": "unsafe Rust function"}));
+    }
+    if is_async {
+        loss_reasons.push(json!({"reason": "async_fn", "detail": "async Rust function"}));
+    }
+    if abi_non_rust || is_c_variadic {
+        loss_reasons.push(json!({"reason": "non_rust_abi", "detail": "extern/variadic ABI"}));
+    }
+    if deprecated {
+        loss_reasons.push(json!({"reason": "deprecated", "detail": "deprecated upstream item"}));
+    }
+    if has_closure {
+        loss_reasons.push(
+            json!({"reason": "closure_param", "detail": "Fn/FnMut/FnOnce or fn pointer parameter"}),
+        );
+    }
+    if has_raw_ptr {
+        loss_reasons.push(json!({"reason": "raw_pointer", "detail": "raw pointer in signature"}));
+    }
+    if borrowed_return {
+        loss_reasons.push(json!({"reason": "borrowed_return_lifetime", "detail": format!("return type `{result_str}` borrows a lifetime")}));
+    }
+    if generic && generic_conversion.is_null() {
+        loss_reasons.push(json!({"reason": "generic_uninstantiated", "detail": format!("generic params: {}", method_type_params.join(", "))}));
+    }
+    if owner_name.is_some() {
+        loss_reasons.push(json!({"reason": "opaque_receiver", "detail": format!("method on {}", owner_name.unwrap_or(""))}));
+    }
+
+    let eligibility = if restricted || has_closure || has_raw_ptr || borrowed_return {
+        "unsupported"
+    } else if generic {
+        "needs_declaration"
+    } else if owner_name.is_some() {
+        "needs_handle"
+    } else {
+        "direct"
+    };
+
+    let doc = fn_json
+        .get("docs")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+
+    let (declared_in, declared_name) = if canonical_path.len() >= 2 {
+        (
+            canonical_path[..canonical_path.len() - 1].to_vec(),
+            canonical_path.last().cloned().unwrap_or_default(),
+        )
+    } else {
+        (vec![root_alias.to_owned()], public_name.to_owned())
+    };
+
+    let public_routes_json: Vec<Value> = if all_routes.is_empty() {
+        vec![json!({
+            "path": canonical_path.join("::"),
+            "public_api": true,
+            "doc_hidden": false,
+            "deprecated": deprecated
+        })]
+    } else {
+        all_routes
+            .iter()
+            .map(|r| {
+                json!({
+                    "path": r.importable_path.join("::"),
+                    "public_api": r.public_api,
+                    "doc_hidden": r.doc_hidden,
+                    "deprecated": r.deprecated
+                })
+            })
+            .collect()
+    };
+
+    let rust_identity = json!({
+        "package_origin": {
+            "package_id": loaded.pkg.package_id,
+            "source": loaded.pkg.source,
+            "name": loaded.pkg.name,
+            "version": loaded.pkg.version,
+        },
+        "defining_item": {
+            "target_kind": "lib",
+            "target_name": loaded.pkg.crate_name,
+            "canonical_path": canonical_path,
+            "kind": if owner_name.is_some() { "method" } else { "function" },
+            "impl_owner": owner_name,
+            "impl_trait": Value::Null,
+        },
+        "build_config": {
+            "target_triple": tc.host,
+            "features": loaded.pkg.features,
+            "cfg_hash": sha256_bytes(loaded.pkg.features.join(",").as_bytes())[..16].to_owned(),
+            "rustc_version": tc.rustc_version,
+        },
+        "public_routes": public_routes_json,
+        "rmeta_hash": loaded.pkg.rmeta_hash,
+    });
+
+    json!({
+        "owner": owner_name.map(|_| true),
+        "owner_name": owner_name,
+        "parameterized_owner": parameterized_owner,
+        "name": public_name,
+        "declared_in": declared_in,
+        "declared_name": declared_name,
+        "args": args,
+        "result": result_str,
+        "generic": generic,
+        "generics": method_type_params,
+        "generic_conversion": generic_conversion,
+        "receiver": receiver,
+        "restricted": restricted,
+        "conditions": [],
+        "eligibility": eligibility,
+        "loss_reasons": loss_reasons,
+        "provenance": "rustdoc_json",
+        "rust_identity": rust_identity,
+        "doc": doc,
+    })
+}
+
+fn classify_receiver(ty: &Value) -> Value {
+    if let Some(br) = ty.get("borrowed_ref") {
+        let is_mut = br
+            .get("is_mutable")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        json!({"kind": if is_mut { "borrow_mut" } else { "borrow" }})
+    } else {
+        json!({"kind": "consume"})
+    }
+}
+
+fn render_arg_type(ty: &Value, owner_params: &[String], method_params: &[String]) -> Value {
+    // Unwrap `&T` / `&mut T` when checking whether the inner type is a generic binder
+    // (e.g., `DynamicImage::write_to<W>(&self, w: &mut W, format: ImageFormat)`).
+    if let Some(g) = unwrap_generic_name(ty) {
+        if let Some(idx) = owner_params.iter().position(|p| p == g) {
+            return json!({"binder": "owner", "index": idx});
+        }
+        if let Some(idx) = method_params.iter().position(|p| p == g) {
+            return json!({"binder": "method", "index": idx});
+        }
+    }
+    Value::String(render_type_string(ty))
+}
+
+fn unwrap_generic_name(ty: &Value) -> Option<&str> {
+    if let Some(g) = ty.get("generic").and_then(Value::as_str) {
+        return Some(g);
+    }
+    if let Some(inner) = ty.pointer("/borrowed_ref/type") {
+        return inner.get("generic").and_then(Value::as_str);
+    }
+    None
+}
+
+fn render_type_string(ty: &Value) -> String {
+    if let Some(p) = ty.get("primitive").and_then(Value::as_str) {
+        return p.to_owned();
+    }
+    if let Some(g) = ty.get("generic").and_then(Value::as_str) {
+        return g.to_owned();
+    }
+    if let Some(br) = ty.get("borrowed_ref") {
+        let is_mut = br
+            .get("is_mutable")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let inner = br.get("type").map(render_type_string).unwrap_or_default();
+        return if is_mut {
+            format!("&mut {inner}")
+        } else {
+            format!("&{inner}")
+        };
+    }
+    if let Some(slice_inner) = ty.get("slice") {
+        return format!("[{}]", render_type_string(slice_inner));
+    }
+    if let Some(arr) = ty.get("array") {
+        let inner = arr.get("type").map(render_type_string).unwrap_or_default();
+        let len = arr.get("len").and_then(Value::as_str).unwrap_or("_");
+        return format!("[{inner};{len}]");
+    }
+    if let Some(tup) = ty.get("tuple").and_then(Value::as_array) {
+        let parts: Vec<String> = tup.iter().map(render_type_string).collect();
+        return format!("({})", parts.join(","));
+    }
+    if let Some(rp) = ty.get("resolved_path") {
+        let raw_path = rp.get("path").and_then(Value::as_str).unwrap_or("");
+        let short = raw_path.rsplit("::").next().unwrap_or(raw_path);
+        let args = render_generic_args(rp.get("args"));
+        return format!("{short}{args}");
+    }
+    if let Some(qp) = ty.get("qualified_path") {
+        let name = qp.get("name").and_then(Value::as_str).unwrap_or("");
+        let self_ty = qp
+            .get("self_type")
+            .map(render_type_string)
+            .unwrap_or_default();
+        return format!("{self_ty}::{name}");
+    }
+    if let Some(ptr) = ty.get("raw_pointer") {
+        let is_mut = ptr
+            .get("is_mutable")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let inner = ptr.get("type").map(render_type_string).unwrap_or_default();
+        return if is_mut {
+            format!("*mut {inner}")
+        } else {
+            format!("*const {inner}")
+        };
+    }
+    if ty.get("impl_trait").is_some() {
+        return "impl Trait".to_owned();
+    }
+    if ty.get("dyn_trait").is_some() {
+        return "dyn Trait".to_owned();
+    }
+    if ty.get("function_pointer").is_some() {
+        return "fn(...)".to_owned();
+    }
+    "unknown".to_owned()
+}
+
+fn render_generic_args(args: Option<&Value>) -> String {
+    let Some(angle) = args.and_then(|v| v.get("angle_bracketed")) else {
+        return String::new();
+    };
+    let Some(list) = angle.get("args").and_then(Value::as_array) else {
+        return String::new();
+    };
+    let mut rendered = Vec::new();
+    for item in list {
+        if let Some(t) = item.get("type") {
+            rendered.push(render_type_string(t));
+        } else if let Some(lt) = item.get("lifetime").and_then(Value::as_str) {
+            // Omit lifetime args from short owned/Result spelling (matches `Result<T,String>`)
+            if lt != "'_" && lt != "'static" && !lt.starts_with('\'') {
+                rendered.push(lt.to_owned());
+            }
+        }
+    }
+    if rendered.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", rendered.join(","))
+    }
+}
+
+fn extract_type_param_names(generics: Option<&Value>) -> Vec<String> {
+    let Some(params) = generics
+        .and_then(|g| g.get("params"))
+        .and_then(Value::as_array)
+    else {
+        return vec![];
+    };
+    params
+        .iter()
+        .filter_map(|p| {
+            let kind = p.get("kind")?;
+            if kind.get("type").is_some() {
+                let is_synth = kind
+                    .pointer("/type/is_synthetic")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if is_synth {
+                    None
+                } else {
+                    p.get("name").and_then(Value::as_str).map(str::to_owned)
+                }
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Detect `serde_json`-style `T: Serialize` (`&T -> Result<String|Vec<u8>>`) and
+/// `T: Deserialize` (`&str|&[u8] -> Result<T>`) directly from resolved rustdoc generics.
+fn detect_generic_conversion(generics: &Value, inputs: &[Value], output: &Value) -> Value {
+    let type_params = extract_type_param_names(Some(generics));
+    if type_params.len() != 1 || inputs.len() != 1 {
+        return Value::Null;
+    }
+    let param_name = &type_params[0];
+    let bounds = collect_trait_bounds_for_param(generics, param_name);
+
+    let arg_ty = match inputs[0].as_array() {
+        Some(pair) if pair.len() == 2 => &pair[1],
+        _ => return Value::Null,
+    };
+
+    // Output must be `Result<OkTy, ...>` (including single-arg alias `serde_json::Result<OkTy>`)
+    let Some(res_rp) = output.get("resolved_path") else {
+        return Value::Null;
+    };
+    let res_path = res_rp.get("path").and_then(Value::as_str).unwrap_or("");
+    if res_path.rsplit("::").next() != Some("Result") {
+        return Value::Null;
+    }
+    let ok_ty = res_rp
+        .pointer("/args/angle_bracketed/args/0/type")
+        .unwrap_or(&Value::Null);
+    let ok_str = render_type_string(ok_ty);
+
+    if bounds
+        .iter()
+        .any(|b| b == "Deserialize" || b == "DeserializeOwned")
+        && ok_ty.get("generic").and_then(Value::as_str) == Some(param_name.as_str())
+    {
+        let arg_str = render_type_string(arg_ty);
+        let borrow = match arg_str.as_str() {
+            "&str" => "string",
+            "&[u8]" => "bytes",
+            _ => return Value::Null,
+        };
+        return json!({
+            "bound": "Deserialize",
+            "borrow": borrow,
+            "result": "parameter"
+        });
+    }
+
+    if bounds.iter().any(|b| b == "Serialize")
+        && arg_ty
+            .pointer("/borrowed_ref/type/generic")
+            .and_then(Value::as_str)
+            == Some(param_name.as_str())
+        && (ok_str == "String" || ok_str == "Vec<u8>")
+    {
+        return json!({
+            "bound": "Serialize",
+            "borrow": "parameter",
+            "result": ok_str
+        });
+    }
+
+    Value::Null
+}
+
+fn collect_trait_bounds_for_param(generics: &Value, param_name: &str) -> Vec<String> {
+    let mut bounds = Vec::new();
+    if let Some(params) = generics.get("params").and_then(Value::as_array) {
+        for p in params {
+            if p.get("name").and_then(Value::as_str) == Some(param_name) {
+                if let Some(bs) = p.pointer("/kind/type/bounds").and_then(Value::as_array) {
+                    push_trait_bound_names(bs, &mut bounds);
+                }
+            }
+        }
+    }
+    if let Some(preds) = generics.get("where_predicates").and_then(Value::as_array) {
+        for pred in preds {
+            let Some(bp) = pred.get("bound_predicate") else {
+                continue;
+            };
+            if bp.pointer("/type/generic").and_then(Value::as_str) == Some(param_name) {
+                if let Some(bs) = bp.get("bounds").and_then(Value::as_array) {
+                    push_trait_bound_names(bs, &mut bounds);
+                }
+            }
+        }
+    }
+    bounds
+}
+
+fn push_trait_bound_names(bs: &[Value], out: &mut Vec<String>) {
+    for b in bs {
+        if let Some(path) = b.pointer("/trait_bound/trait/path").and_then(Value::as_str) {
+            if let Some(short) = path.rsplit("::").next() {
+                out.push(short.to_owned());
+            }
+        }
+    }
+}
+
+fn contains_borrowed_lifetime(ty: &Value) -> bool {
+    if ty.get("borrowed_ref").is_some() {
+        return true;
+    }
+    if let Some(rp) = ty.get("resolved_path") {
+        if let Some(args) = rp
+            .pointer("/args/angle_bracketed/args")
+            .and_then(Value::as_array)
+        {
+            for a in args {
+                if let Some(lt) = a.get("lifetime").and_then(Value::as_str) {
+                    if lt != "'static" {
+                        return true;
+                    }
+                }
+                if let Some(t) = a.get("type") {
+                    if contains_borrowed_lifetime(t) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(tup) = ty.get("tuple").and_then(Value::as_array) {
+        return tup.iter().any(contains_borrowed_lifetime);
+    }
+    if let Some(inner) = ty.get("slice") {
+        return contains_borrowed_lifetime(inner);
+    }
+    false
+}
+
+fn contains_closure_or_fn_ptr(ty: &Value) -> bool {
+    if ty.get("function_pointer").is_some() {
+        return true;
+    }
+    if let Some(bounds) = ty.get("impl_trait").and_then(Value::as_array) {
+        let mut names = Vec::new();
+        push_trait_bound_names(bounds, &mut names);
+        if names
+            .iter()
+            .any(|n| matches!(n.as_str(), "Fn" | "FnMut" | "FnOnce"))
+        {
+            return true;
+        }
+    }
+    if let Some(inner) = ty.pointer("/borrowed_ref/type") {
+        return contains_closure_or_fn_ptr(inner);
+    }
+    false
+}
+
+fn contains_raw_ptr(ty: &Value) -> bool {
+    if ty.get("raw_pointer").is_some() {
+        return true;
+    }
+    if let Some(inner) = ty.pointer("/borrowed_ref/type") {
+        return contains_raw_ptr(inner);
+    }
+    false
+}
+
+fn has_doc_hidden_attr(item: &Value) -> bool {
+    let Some(attrs) = item.get("attrs").and_then(Value::as_array) else {
+        return false;
+    };
+    attrs.iter().any(|a| match a {
+        Value::String(s) => s.contains("doc(hidden") || s.contains("hidden"),
+        Value::Object(map) => map
+            .get("other")
+            .and_then(Value::as_str)
+            .map(|s| s.contains("doc(") && s.contains("hidden"))
+            .unwrap_or(false),
+        _ => false,
+    })
+}
+
+fn json_id_to_string(v: &Value) -> String {
+    match v {
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn record_span_file(item: &Value, root_src: &Path, visited: &mut BTreeSet<PathBuf>) {
+    let Some(fname) = item.pointer("/span/filename").and_then(Value::as_str) else {
+        return;
+    };
+    let p = PathBuf::from(fname);
+    if p.is_absolute() && p.is_file() {
+        visited.insert(p);
+        return;
+    }
+    if let Some(parent) = root_src.parent() {
+        // Walk up to crate root (parent of src/) to resolve relative span filenames like `src/lib.rs`
+        for anc in parent.ancestors().take(3) {
+            let cand = anc.join(&p);
+            if cand.is_file() {
+                visited.insert(cand);
+                return;
+            }
+        }
+    }
+}
+
+fn collect_source_hashes(
+    root_src: &Path,
+    visited: &BTreeSet<PathBuf>,
+) -> Result<Map<String, Value>> {
+    let mut map = Map::new();
+    let root_name = root_src
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("lib.rs")
+        .to_owned();
+    map.insert(root_name, Value::String(sha256_file(root_src)?));
+
+    let base_dir = root_src.parent().unwrap_or(Path::new("."));
+    for path in visited {
+        if path == root_src || !path.is_file() {
+            continue;
+        }
+        let key = path
+            .strip_prefix(base_dir)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        map.insert(key, Value::String(sha256_file(path)?));
+    }
+    Ok(map)
+}
+
+fn sha256_file(path: &Path) -> Result<String> {
+    let bytes = fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
+    Ok(sha256_bytes(&bytes))
+}
+
+fn sha256_bytes(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::inventory;
-    use serde_json::json;
-    use std::collections::BTreeSet;
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_tmp(prefix: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
 
     #[test]
-    fn reader_input_tracks_the_owner_binder_and_rejects_concrete_specializations() {
-        let file = syn::parse_file(
-            "impl<Source: Read> Reader<Source> {
-          pub fn new(r:Source)->Self{todo!()}
-        }
-        impl Reader<R> {pub fn other(r:R)->Self{todo!()}}",
+    fn resolves_chained_aliases_macros_globs_hidden_and_cross_crate_reexports() {
+        let root = unique_tmp("sb-rust-observer");
+        let dep_dir = root.join("dep_crate");
+        let app_dir = root.join("app_crate");
+        fs::create_dir_all(dep_dir.join("src")).unwrap();
+        fs::create_dir_all(app_dir.join("src")).unwrap();
+
+        fs::write(
+            dep_dir.join("Cargo.toml"),
+            r#"[package]
+name = "dep_crate"
+version = "1.2.3"
+edition = "2021"
+"#,
         )
         .unwrap();
-        let rows = super::declarations(&file.items).unwrap();
-        assert_eq!(rows[0]["args"][0], json!({"binder":"owner","index":0}));
-        assert_eq!(rows[1]["args"][0], "R");
-        assert_eq!(rows[1]["parameterized_owner"], false);
-    }
+        fs::write(
+            dep_dir.join("src/lib.rs"),
+            r#"pub fn ext_helper(x: i64) -> i64 { x + 10 }
+"#,
+        )
+        .unwrap();
 
-    #[test]
-    fn conversion_follows_the_bound_type_parameter() {
-        let conversion = |source: &str| {
-            super::generic_conversion(&syn::parse_str::<syn::ItemFn>(source).unwrap().sig)
+        fs::write(
+            app_dir.join("Cargo.toml"),
+            r#"[package]
+name = "app_crate"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dep_alias = { package = "dep_crate", path = "../dep_crate" }
+"#,
+        )
+        .unwrap();
+        fs::write(
+            app_dir.join("src/lib.rs"),
+            r#"mod inner {
+    pub fn compute(x: i64) -> i64 { x * 2 }
+}
+mod glob_mod {
+    pub fn from_glob(x: bool) -> bool { !x }
+    #[doc(hidden)]
+    pub fn hidden_in_glob() -> i64 { 0 }
+}
+macro_rules! gen_fn {
+    ($name:ident) => {
+        pub fn $name(s: &str) -> String { s.to_owned() }
+    };
+}
+pub use inner::compute as alias_a;
+pub use inner::compute as alias_b;
+pub use glob_mod::*;
+pub use dep_alias::ext_helper as reexported_ext;
+gen_fn!(macro_fn);
+pub fn borrowed_ret<'a>(s: &'a str) -> &'a str { s }
+"#,
+        )
+        .unwrap();
+
+        // Generate Cargo.lock so --locked succeeds
+        let status = Command::new("cargo")
+            .args(["generate-lockfile", "--manifest-path"])
+            .arg(app_dir.join("Cargo.toml"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let out_str = inspect(&app_dir.join("Cargo.toml"), "app_crate", None).unwrap();
+        let out: Value = serde_json::from_str(&out_str).unwrap();
+        let items = out["items"].as_array().unwrap();
+
+        let by_name = |name: &str| {
+            items
+                .iter()
+                .find(|i| i["name"].as_str() == Some(name) && i["owner_name"].is_null())
         };
-        let renamed =
-            conversion("fn encode<Other: Serialize>(x:&Other)->Result<Vec<u8>> {todo!()}").unwrap();
-        assert_eq!(renamed["result"], "Vec<u8>");
-        assert!(
-            conversion("fn encode<Other: Serialize>(x:&str)->Result<Vec<u8>> {todo!()}").is_none()
+
+        // 1. Chained aliases resolve to the SAME defining canonical path
+        let a = by_name("alias_a").expect("alias_a discovered");
+        let b = by_name("alias_b").expect("alias_b discovered");
+        assert_eq!(
+            a["rust_identity"]["defining_item"]["canonical_path"],
+            json!(["app_crate", "inner", "compute"])
         );
-        assert!(conversion("fn encode<Other>(x:&Other)->Result<Vec<u8>> {todo!()}").is_none());
+        assert_eq!(
+            b["rust_identity"]["defining_item"]["canonical_path"],
+            json!(["app_crate", "inner", "compute"])
+        );
+
+        // 2. Glob expands visible item and omits #[doc(hidden)]
+        assert!(by_name("from_glob").is_some());
+        assert!(by_name("hidden_in_glob").is_none());
+
+        // 3. Macro-generated function discovered post-expansion
+        let m = by_name("macro_fn").expect("macro_fn discovered");
+        assert_eq!(m["args"], json!(["&str"]));
+        assert_eq!(m["result"], json!("String"));
+        assert_eq!(m["eligibility"], json!("direct"));
+
+        // 4. Cross-crate renamed dependency re-export resolved via .rmeta bijection
+        let ext = by_name("reexported_ext").expect("reexported_ext discovered");
+        assert_eq!(ext["args"], json!(["i64"]));
+        assert_eq!(ext["result"], json!("i64"));
+        assert_eq!(
+            ext["rust_identity"]["package_origin"]["name"],
+            json!("dep_crate")
+        );
+        assert_eq!(
+            ext["rust_identity"]["package_origin"]["version"],
+            json!("1.2.3")
+        );
+
+        // 5. Borrowed return classified as unsupported with CaptureLossReason
+        let br = by_name("borrowed_ret").expect("borrowed_ret discovered");
+        assert_eq!(br["eligibility"], json!("unsupported"));
+        assert!(br["loss_reasons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["reason"] == "borrowed_return_lifetime"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn supported_fallible_result_remains_explicit() {
-        for ty in ["i64", "Vec<u8>"] {
-            let source = format!("pub fn check(v: {ty}) -> Result<{ty}, String> {{ Ok(v) }}");
-            let recorded = inventory("fixture", &source, BTreeSet::from(["check".into()])).unwrap();
-            let value: serde_json::Value = serde_json::from_str(&recorded).unwrap();
-            assert_eq!(
-                value["functions"]["fixture::check"]["result"],
-                format!("Result<{ty},String>")
-            );
-        }
-    }
+    fn distinguishes_two_versions_of_same_crate_via_package_id_and_rmeta_bijection() {
+        let root = unique_tmp("sb-rust-multiver");
+        let v1_dir = root.join("dup_v1");
+        let v2_dir = root.join("dup_v2");
+        let app_dir = root.join("app");
+        fs::create_dir_all(v1_dir.join("src")).unwrap();
+        fs::create_dir_all(v2_dir.join("src")).unwrap();
+        fs::create_dir_all(app_dir.join("src")).unwrap();
 
-    #[test]
-    fn unsupported_owned_or_borrowed_results_fail_selected_observation() {
-        for result in [
-            "Result<Vec<i64>, String>",
-            "Result<String, String>",
-            "&str",
-            "Vec<Vec<u8>>",
-        ] {
-            let source = format!("pub fn check(v: i64) -> {result} {{ panic!() }}");
-            assert!(inventory("fixture", &source, BTreeSet::from(["check".into()])).is_err());
-            let recorded = inventory("fixture", &source, BTreeSet::new()).unwrap();
-            let value: serde_json::Value = serde_json::from_str(&recorded).unwrap();
-            assert!(value["functions"].as_object().unwrap().is_empty());
-            assert!(value["failures"]["fixture::check"].is_string());
+        for (dir, ver, ret) in [(&v1_dir, "1.0.0", "i64"), (&v2_dir, "2.0.0", "bool")] {
+            fs::write(
+                dir.join("Cargo.toml"),
+                format!(
+                    "[package]\nname = \"dup_local\"\nversion = \"{ver}\"\nedition = \"2021\"\n"
+                ),
+            )
+            .unwrap();
+            let body = if ret == "i64" { "1" } else { "true" };
+            fs::write(
+                dir.join("src/lib.rs"),
+                format!("pub fn shared_fn() -> {ret} {{ {body} }}\n"),
+            )
+            .unwrap();
         }
+
+        fs::write(
+            app_dir.join("Cargo.toml"),
+            r#"[package]
+name = "multi_app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+local_v1 = { package = "dup_local", version = "1.0.0", path = "../dup_v1" }
+local_v2 = { package = "dup_local", version = "2.0.0", path = "../dup_v2" }
+"#,
+        )
+        .unwrap();
+        fs::write(
+            app_dir.join("src/lib.rs"),
+            r#"pub use local_v1::shared_fn as v1_fn;
+pub use local_v2::shared_fn as v2_fn;
+"#,
+        )
+        .unwrap();
+
+        let status = Command::new("cargo")
+            .args(["generate-lockfile", "--manifest-path"])
+            .arg(app_dir.join("Cargo.toml"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let out_str = inspect(&app_dir.join("Cargo.toml"), "multi_app", None).unwrap();
+        let out: Value = serde_json::from_str(&out_str).unwrap();
+        let items = out["items"].as_array().unwrap();
+
+        let v1 = items.iter().find(|i| i["name"] == "v1_fn").expect("v1_fn");
+        let v2 = items.iter().find(|i| i["name"] == "v2_fn").expect("v2_fn");
+        assert_eq!(v1["result"], json!("i64"));
+        assert_eq!(v2["result"], json!("bool"));
+        assert_eq!(
+            v1["rust_identity"]["package_origin"]["version"],
+            json!("1.0.0")
+        );
+        assert_eq!(
+            v2["rust_identity"]["package_origin"]["version"],
+            json!("2.0.0")
+        );
+        assert_ne!(
+            v1["rust_identity"]["package_origin"]["package_id"],
+            v2["rust_identity"]["package_origin"]["package_id"]
+        );
+        assert_ne!(
+            v1["rust_identity"]["rmeta_hash"],
+            v2["rust_identity"]["rmeta_hash"]
+        );
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

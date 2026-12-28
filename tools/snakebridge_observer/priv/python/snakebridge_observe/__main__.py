@@ -147,13 +147,9 @@ def main():
         parser.error("invalid observation limits")
     try:
         if options.source:
-            if options.symbol or options.manifest_sha256:
-                parser.error("source inventory requires selection at plan time")
-            from .static_inventory import inventory
-            data = inventory(options.module, options.source)
-        else:
-            data = observe(options.module, options.symbol, options.timeout_ms, options.max_output_bytes,
-                           manifest_sha256=options.manifest_sha256, surface=options.surface, receivers=options.receiver)
+            raise RuntimeError("use snakebridge_observe.static_analysis for static source inspection")
+        data = observe(options.module, options.symbol, options.timeout_ms, options.max_output_bytes,
+                       manifest_sha256=options.manifest_sha256, surface=options.surface, receivers=options.receiver)
         output = encode(data) if options.format == "etf" else json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         if len(output) > options.max_output_bytes:
             raise RuntimeError("observation_output_limit")

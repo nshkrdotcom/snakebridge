@@ -2,7 +2,7 @@ defmodule Mix.Tasks.Snakebridge.Bind do
   @moduledoc "Binds a reviewed observation to generated client operations."
   use Mix.Task
   alias SnakeBridge.Compiler.{Identity, Surface}
-  alias SnakeBridge.Observer.{Cargo, Linked}
+  alias SnakeBridge.Observer.Linked
   @shortdoc "Generate documented Python and Rust bindings from a trusted library list"
 
   def run(args) do
@@ -183,26 +183,24 @@ defmodule Mix.Tasks.Snakebridge.Bind do
     )
   end
 
-  defp observe(:rust, %{"cargo_metadata" => file} = entry, root, _) do
-    metadata = read_json(Path.expand(file, root))
+  defp observe(:rust, %{"manifest" => manifest, "namespace" => namespace} = entry, root, _) do
+    args = ["--inspect", "--manifest", Path.expand(manifest, root), "--namespace", namespace]
 
-    case Cargo.resolve(metadata, entry, root) do
-      {:ok, crate, source, evidence} ->
-        executable(entry, "snakebridge-rust-observer", root)
-        |> run_observer(["--source", source, crate])
-        |> Map.put("resolution", evidence)
+    args =
+      case entry["toolchain"] do
+        tc when is_binary(tc) and tc != "" -> args ++ ["--toolchain", tc]
+        _ -> args
+      end
 
-      {:error, reason} ->
-        Mix.raise("Cargo inventory failed #{inspect(reason)}")
-    end
+    executable(entry, "snakebridge-rust-observer", root)
+    |> run_observer(args)
   end
 
-  defp observe(:rust, %{"package" => package, "source" => source} = entry, root, _) do
-    run_observer(
-      executable(entry, "snakebridge-rust-observer", root),
-      ["--source", Path.expand(source, root), package]
-    )
-  end
+  defp observe(:rust, _, _, _),
+    do:
+      Mix.raise(
+        "Rust observation requires a Cargo manifest and namespace (or recorded inventory)"
+      )
 
   defp executable(%{"executable" => path}, _, root), do: Path.expand(path, root)
 

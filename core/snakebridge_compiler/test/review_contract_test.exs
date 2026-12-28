@@ -99,70 +99,35 @@ defmodule SnakeBridge.ReviewContractTest do
     assert [%{reason: "conflicting_type_policy"}] = hd(blocked.libraries).entries
   end
 
-  test "overload resolution uses inputs, and placement changes the binding alone" do
+  test "overload resolution uses mypy/griffe static_analysis evidence, and placement changes the binding alone" do
     alias Compiler.{LinkedFrontend, Surface}
     route = ["sample", "pick"]
 
-    sig = fn kind, domain, result ->
+    live_sig = fn kind ->
       %{
         "parameters" => [
           %{
             "name" => "x",
             "kind" => kind,
             "type" => "unknown",
-            "default" => %{"status" => "missing"},
-            "alternatives" => [domain]
+            "default" => %{"status" => "missing"}
+          },
+          %{
+            "name" => "hidden",
+            "kind" => "keyword_only",
+            "type" => "unknown",
+            "default" => %{"status" => "literal"}
           }
         ],
-        "returns" => "unknown",
-        "alternatives" => [result]
+        "returns" => "unknown"
       }
     end
 
-    plan = fn kind, other, option ->
-      add_option = fn sig, arm ->
-        if option do
-          param = %{
-            "name" => "limit",
-            "type" => "unknown",
-            "kind" => "keyword_only",
-            "default" => %{"status" => "present_unknown"},
-            "alternatives" => [arm]
-          }
-
-          Map.update!(sig, "parameters", &(&1 ++ [param]))
-        else
-          sig
-        end
-      end
-
-      stub =
-        for {domain, result} <- [{"int", "int"}, {other, "str"}] do
-          %{
-            "identity" => route,
-            "overload" => true,
-            "signatures" => [
-              add_option.(
-                sig.(if(domain == "str", do: "positional_only", else: kind), domain, result),
-                if(result == "str", do: option, else: "int")
-              )
-            ]
-          }
-        end
-
-      # The public call never supplies this live-only default.
-      hidden = %{
-        "kind" => "keyword_only",
-        "name" => "hidden",
-        "default" => %{"status" => "literal"}
-      }
-
-      live = Map.update!(sig.(kind, "int", "int"), "parameters", &(&1 ++ [hidden]))
-
+    plan = fn kind, static_analysis, keywords ->
       observed = %{
         "root" => "sample",
         "failures" => [],
-        "stub" => %{"symbols" => stub},
+        "static_analysis" => static_analysis,
         "environment" => %{
           "modules" => [
             %{"identity" => ["sample"], "content_sha256" => String.duplicate("a", 64)}
@@ -173,7 +138,7 @@ defmodule SnakeBridge.ReviewContractTest do
             "identity" => route,
             "kind" => "call",
             "activity" => "sync",
-            "signatures" => [add_option.(live, "int")]
+            "signatures" => [live_sig.(kind)]
           }
         ]
       }
@@ -181,7 +146,7 @@ defmodule SnakeBridge.ReviewContractTest do
       library =
         LinkedFrontend.library(:python, "Reviewed.Sample", [observed], %{
           types: %{route => {["i64"], "i64"}},
-          keywords: if(option, do: %{route => %{"limit" => [0, 4]}}, else: %{})
+          keywords: keywords
         })
 
       {:ok, snapshot} = Surface.plan([library])
@@ -189,15 +154,80 @@ defmodule SnakeBridge.ReviewContractTest do
       entry
     end
 
-    assert %{reason: "ambiguous_stub_overload"} = plan.("keyword_only", "int", nil)
-    assert %{reason: "ambiguous_stub_overload"} = plan.("keyword_only", "float", nil)
+    # 1. Unresolved multi-overload without mypy oracle -> blocked as ambiguous
+    multi_griffe = %{
+      "griffe" => %{
+        "items" => %{
+          "pick" => %{
+            "overloads" => [
+              %{"parameters" => [%{"name" => "x", "type_raw" => "int"}], "returns_raw" => "int"},
+              %{"parameters" => [%{"name" => "x", "type_raw" => "str"}], "returns_raw" => "str"}
+            ],
+            "parameters" => [%{"name" => "x", "type_raw" => "int | str"}],
+            "returns_raw" => "int | str"
+          }
+        }
+      }
+    }
 
-    assert %{reason: "ambiguous_stub_overload"} =
-             plan.("keyword_only", %{"unsupported" => "Alias[int]"}, nil)
+    assert %{reason: "ambiguous_stub_overload"} = plan.("keyword_only", multi_griffe, %{})
 
-    assert %{reason: "conflicting_stub_signature"} = plan.("keyword_only", "int", "str")
-    a = plan.("positional_only", "str", nil).operation
-    b = plan.("keyword_only", "str", nil).operation
+    # 2. mypy catch-all overload fallback guardrail -> blocked explicitly
+    catchall_mypy = %{
+      "mypy_oracle" => %{
+        "results" => %{
+          "sample.pick" => %{
+            "ok" => true,
+            "revealed_normalized" => ["i64 | string"],
+            "overload_policy" => "union_fallback",
+            "warnings" => [%{"reason" => "catchall_overload_fallback"}]
+          }
+        }
+      }
+    }
+
+    assert %{reason: "catchall_overload_fallback"} = plan.("keyword_only", catchall_mypy, %{})
+
+    # 3. stubtest drift -> blocked explicitly
+    drift = %{
+      "stubtest" => %{
+        "checked" => true,
+        "drifts" => [%{"symbol" => "sample.pick", "detail" => "default mismatch"}]
+      }
+    }
+
+    assert %{reason: "stub_runtime_drift"} = plan.("keyword_only", drift, %{})
+
+    # 4. mypy rejected call -> conflicting_type_policy
+    rejected_mypy = %{
+      "mypy_oracle" => %{
+        "results" => %{
+          "sample.pick" => %{
+            "ok" => false,
+            "errors" => [%{"code" => "call-overload", "message" => "no matching overload"}]
+          }
+        }
+      }
+    }
+
+    assert %{reason: "conflicting_type_policy"} = plan.("keyword_only", rejected_mypy, %{})
+
+    # 5. mypy verified monomorphic projection: placement change updates binding_id alone
+    verified_mypy = %{
+      "mypy_oracle" => %{
+        "results" => %{
+          "sample.pick" => %{
+            "ok" => true,
+            "revealed_normalized" => ["i64"],
+            "overload_policy" => "monomorphic",
+            "warnings" => []
+          }
+        }
+      }
+    }
+
+    a = plan.("positional_only", verified_mypy, %{}).operation
+    b = plan.("keyword_only", verified_mypy, %{}).operation
     assert a.origin_status == "observed"
     assert a.operation_id == b.operation_id
     assert a.interface_id == b.interface_id

@@ -4,7 +4,7 @@ defmodule SnakeBridge.Compiler.Surface do
   It grants no authority to import a package, load a binary or execute a call.
   """
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{Frontend, Identity, Observation, OperationIR, PublicAPI}
+  alias SnakeBridge.Compiler.{Frontend, Identity, Observation, PublicAPI, SemanticIR}
 
   defmodule Snapshot do
     @moduledoc false
@@ -181,7 +181,7 @@ defmodule SnakeBridge.Compiler.Surface do
         {:ok, row}
 
       {:ok, mapping} when not is_nil(row.projection) ->
-        with {:ok, ir} <- OperationIR.qualify(row.projection.ir, mapping),
+        with {:ok, ir} <- SemanticIR.qualify(row.projection.ir, mapping),
              do: {:ok, put_in(row.projection.ir, ir)}
 
       _ ->
@@ -194,7 +194,7 @@ defmodule SnakeBridge.Compiler.Surface do
       %{
         reason: nil,
         selection: %{name: name},
-        projection: %{name: name, arity: arity, ir: %OperationIR{language: ^language}}
+        projection: %{name: name, arity: arity, ir: %SemanticIR{language: ^language}}
       } ->
         Compiler.name?(name) and arity in 1..255
 
@@ -245,7 +245,7 @@ defmodule SnakeBridge.Compiler.Surface do
 
     operation =
       if status == "selected" do
-        Map.merge(OperationIR.review(row.projection.ir), %{
+        Map.merge(SemanticIR.review(row.projection.ir), %{
           namespace: mod,
           name: name,
           arities: Compiler.arities(row.projection),

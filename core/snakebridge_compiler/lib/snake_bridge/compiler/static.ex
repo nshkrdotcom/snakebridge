@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Compiler.Static do
   @moduledoc "Deterministic compiler for reviewed linked exports."
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.OperationIR
+  alias SnakeBridge.Compiler.SemanticIR
 
   @types %{
     "boolean" => "boolean()",
@@ -17,7 +17,7 @@ defmodule SnakeBridge.Compiler.Static do
   defp emit(module, language, plan) do
     entries =
       for %{name: name, ir: ir, source: digest} = projection <- plan do
-        identity = OperationIR.identity(ir)
+        identity = SemanticIR.identity(ir)
 
         %{
           "name" => name,
@@ -130,13 +130,13 @@ defmodule SnakeBridge.Compiler.Static do
       if language == "rust" do
         functions =
           Map.new(rows, fn %{ir: ir} ->
-            {OperationIR.identity(ir).binding_id,
+            {SemanticIR.identity(ir).binding_id,
              %{
                "args" => ir.lowering.args,
                "reader_default" => ir.lowering.reader_default,
                "result" => ir.lowering.result,
                "limit" => ir.semantic[:output_limit],
-               "members" => ir.lowering[:members],
+               "members" => ir.lowering.members,
                "adapter" => ir.lowering.adapter
              }}
           end)

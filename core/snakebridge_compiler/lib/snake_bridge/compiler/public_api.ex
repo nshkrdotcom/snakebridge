@@ -55,7 +55,7 @@ defmodule SnakeBridge.Compiler.PublicAPI do
   defp shape(_, _), do: {:error, :unsupported_convention}
 
   defp arguments(%{ir: %{abi: "owned/2"}} = p) do
-    if Compiler.OperationIR.options?(p.ir), do: "positional_with_options", else: "positional"
+    if Compiler.SemanticIR.options?(p.ir), do: "positional_with_options", else: "positional"
   end
 
   defp arguments(%{fixed: nil, ir: %{language: :python}}), do: "args_kwargs"

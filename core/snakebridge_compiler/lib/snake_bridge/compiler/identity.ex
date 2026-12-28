@@ -5,7 +5,7 @@ defmodule SnakeBridge.Compiler.Identity do
   spelling, documentation, export set, artifact and deployment remain separate.
   Unresolved origins are local development identities; not publication identities.
   """
-  alias SnakeBridge.Compiler.Schema
+  alias SnakeBridge.Compiler.{LoweringPlan, Schema}
   def valid_origin?(nil), do: true
 
   def valid_origin?(family) when is_binary(family),
@@ -45,7 +45,7 @@ defmodule SnakeBridge.Compiler.Identity do
     binding =
       fingerprint(
         {"snakebridge.binding/1", op, iface, ir.language, ir.abi, ir.origin, ir.item,
-         ir.projection, ir.kind, ir.semantic, ir.lowering}
+         ir.projection, ir.kind, ir.semantic, LoweringPlan.to_canonical_map(ir.lowering)}
       )
 
     %{operation_id: op, interface_id: iface, binding_id: binding}

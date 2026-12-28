@@ -1,0 +1,640 @@
+"""Author-time Python static discovery (`griffe` + typeshed) and overload/drift
+oracle (`mypy --output=json` + `mypy.stubtest`).
+
+Runs strictly in the author-time observer environment (never installed into
+deployed target runtime virtualenvs). Inspects target site-packages statically
+with zero third-party code execution by default.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from typing import Any
+
+import griffe
+import mypy
+
+_SCALAR_MAP = {
+    "str": "string",
+    "builtins.str": "string",
+    "bytes": "bytes",
+    "builtins.bytes": "bytes",
+    "int": "i64",
+    "builtins.int": "i64",
+    "bool": "boolean",
+    "builtins.bool": "boolean",
+    "float": "float",
+    "builtins.float": "float",
+    "None": "null",
+    "builtins.None": "null",
+    "Any": "any",
+    "typing.Any": "any",
+}
+
+_SNAKE_TO_PY = {
+    "string": "str",
+    "bytes": "bytes",
+    "i64": "int",
+    "boolean": "bool",
+    "float": "float",
+    "json": "Any",
+    "handle": "Any",
+    "list": "list[Any]",
+    "null": "None",
+}
+
+_PARAM_KINDS = {
+    griffe.ParameterKind.positional_only: "positional_only",
+    griffe.ParameterKind.positional_or_keyword: "positional_or_keyword",
+    griffe.ParameterKind.var_positional: "var_positional",
+    griffe.ParameterKind.keyword_only: "keyword_only",
+    griffe.ParameterKind.var_keyword: "var_keyword",
+}
+
+# Structural C/Rust extension stubtest noise that does not indicate parameter/default drift
+_STUBTEST_NOISE_SUBSTRINGS = (
+    "__all__ is not present in stub",
+    "cannot be subclassed at runtime, but isn't marked with @final",
+    "is a disjoint base at runtime, but isn't marked with @disjoint_base",
+    "failed to find stubs",
+    "is not present at runtime",
+)
+
+
+def typeshed_stdlib_dir() -> Path | None:
+    cand = Path(mypy.__file__).resolve().parent / "typeshed" / "stdlib"
+    return cand if cand.is_dir() else None
+
+
+def _expr_str(expr: Any) -> str | None:
+    if expr is None:
+        return None
+    try:
+        return str(expr)
+    except Exception:
+        return None
+
+
+def _safe_resolve_alias(member: Any) -> tuple[Any, list[str] | None, str | None]:
+    """Safely resolve a griffe Alias without crashing on external unresolved aliases."""
+    if not getattr(member, "is_alias", False):
+        target_path = getattr(member, "path", None)
+        return member, target_path.split(".") if isinstance(target_path, str) else None, None
+    try:
+        target = member.final_target
+        tpath = getattr(target, "path", None)
+        return target, tpath.split(".") if isinstance(tpath, str) else None, None
+    except Exception as exc:
+        raw_target = getattr(member, "target_path", None)
+        return None, raw_target.split(".") if isinstance(raw_target, str) else None, f"unresolved_alias:{exc}"
+
+
+def _load_griffe_module(
+    module_name: str,
+    search_paths: list[str],
+    allow_inspection: bool = False,
+) -> tuple[Any | None, str, str | None]:
+    """Load a module via griffe static-first, automatically merging bundled typeshed
+    stubs for stdlib packages AND single-file stdlib modules (e.g. `gzip.pyi`, `re.pyi`)."""
+    ts = typeshed_stdlib_dir()
+    base_paths = [p for p in search_paths if p and os.path.isdir(p)]
+
+    # 1. Try loading from target site-packages / stdlib search paths
+    loaded = None
+    source_kind = "static_ast"
+    load_err = None
+    try:
+        loaded = griffe.load(
+            module_name,
+            search_paths=base_paths or None,
+            allow_inspection=allow_inspection,
+            resolve_aliases=False,
+        )
+    except Exception as exc:
+        load_err = str(exc)
+
+    # 2. If stdlib typeshed exists, merge package stubs or single-file .pyi stubs
+    if ts is not None:
+        parts = module_name.split(".")
+        pkg_stub = ts.joinpath(*parts, "__init__.pyi")
+        file_stub = ts.joinpath(*parts).with_suffix(".pyi")
+
+        if loaded is None and pkg_stub.is_file():
+            try:
+                loaded = griffe.load(
+                    module_name,
+                    search_paths=[str(ts), *base_paths],
+                    allow_inspection=False,
+                    resolve_aliases=False,
+                )
+                source_kind = "typeshed"
+                load_err = None
+            except Exception as exc:
+                load_err = str(exc)
+        elif loaded is not None and file_stub.is_file():
+            # Phase 1.5 proven fix for single-file stdlib stubs (`gzip.pyi`, `re.pyi`, `base64.pyi`):
+            # `griffe.visit` + `griffe.merge_stubs` grafts types & @overloads while keeping docstrings!
+            try:
+                stub_code = file_stub.read_text(encoding="utf-8")
+                stub_mod = griffe.visit(module_name, filepath=file_stub, code=stub_code)
+                griffe.merge_stubs(loaded, stub_mod)
+                source_kind = "typeshed"
+            except Exception:
+                pass
+        elif loaded is not None and pkg_stub.is_file():
+            try:
+                stub_mod = griffe.load(
+                    module_name,
+                    search_paths=[str(ts)],
+                    allow_inspection=False,
+                    resolve_aliases=False,
+                )
+                griffe.merge_stubs(loaded, stub_mod)
+                source_kind = "typeshed"
+            except Exception:
+                pass
+
+    if loaded is not None:
+        fp = getattr(loaded, "filepath", None)
+        if isinstance(fp, Path) and fp.suffix == ".pyi":
+            source_kind = "pyi_stub"
+        elif isinstance(fp, list) and any(isinstance(p, Path) and p.suffix == ".pyi" for p in fp):
+            source_kind = "pyi_stub"
+
+    return loaded, source_kind, load_err
+
+
+def _serialize_parameter(param: Any) -> dict[str, Any]:
+    kind = _PARAM_KINDS.get(param.kind, "positional_or_keyword")
+    has_default = param.default is not None
+    default_repr = _expr_str(param.default) if has_default else None
+    ann = _expr_str(param.annotation)
+    return {
+        "name": param.name,
+        "kind": kind,
+        "has_default": has_default,
+        "default_repr": default_repr,
+        "type_raw": ann or "unknown",
+    }
+
+
+def _serialize_function(
+    func: Any,
+    module_name: str,
+    path_parts: list[str],
+    final_target: list[str] | None,
+    source_kind: str,
+    receiver: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    labels = set(getattr(func, "labels", set()) or set())
+    is_async = "async" in labels
+    params = [_serialize_parameter(p) for p in func.parameters]
+    if receiver and params and params[0]["name"] in ("self", "cls"):
+        params = params[1:]
+    ret_raw = _expr_str(func.returns) or "unknown"
+
+    overloads = []
+    for ov in getattr(func, "overloads", None) or []:
+        ov_params = [_serialize_parameter(p) for p in ov.parameters]
+        if receiver and ov_params and ov_params[0]["name"] in ("self", "cls"):
+            ov_params = ov_params[1:]
+        overloads.append({
+            "parameters": ov_params,
+            "returns_raw": _expr_str(ov.returns) or "unknown",
+        })
+
+    loss_reasons = []
+    if is_async:
+        loss_reasons.append({"reason": "async_function", "detail": "async def requires activity adapter"})
+    if receiver is not None:
+        loss_reasons.append({"reason": "opaque_receiver", "detail": f"method on {receiver.get('owner')}"})
+    if any("Callable" in (p.get("type_raw") or "") for p in params):
+        loss_reasons.append({"reason": "callback_param", "detail": "Callable parameter requires callback lowering"})
+    if overloads:
+        loss_reasons.append({"reason": "overloaded_callable", "detail": f"{len(overloads)} @overload signatures"})
+
+    if is_async:
+        eligibility = "unsupported"
+    elif receiver is not None:
+        eligibility = "needs_handle"
+    elif overloads or ret_raw == "unknown" or any(p["type_raw"] == "unknown" for p in params):
+        eligibility = "needs_declaration"
+    else:
+        eligibility = "direct"
+
+    doc_obj = getattr(func, "docstring", None)
+    doc = doc_obj.value if doc_obj is not None else ""
+
+    return {
+        "identity": [module_name, *path_parts],
+        "final_target": final_target or [module_name, *path_parts],
+        "kind": receiver["kind"] if receiver else "call",
+        "activity": "async" if is_async else "sync",
+        "discovery_source": source_kind,
+        "receiver": receiver,
+        "parameters": params,
+        "returns_raw": ret_raw,
+        "overloads": overloads,
+        "eligibility": eligibility,
+        "loss_reasons": loss_reasons,
+        "doc": doc,
+    }
+
+
+def extract_module_griffe(
+    module_name: str,
+    search_paths: list[str],
+    receivers: list[str] | None = None,
+    allow_inspection: bool = False,
+) -> dict[str, Any]:
+    """Extract static public API facts from `module_name` via griffe + typeshed."""
+    loaded, source_kind, load_err = _load_griffe_module(
+        module_name, search_paths, allow_inspection=allow_inspection
+    )
+    if loaded is None:
+        return {
+            "module": module_name,
+            "loaded": False,
+            "source_kind": "unavailable",
+            "error": load_err,
+            "items": {},
+            "classes": {},
+            "stub_sha256": None,
+        }
+
+    # Hash adjacent or package .pyi stub if present
+    stub_sha = None
+    fp = getattr(loaded, "filepath", None)
+    fps = fp if isinstance(fp, list) else ([fp] if isinstance(fp, Path) else [])
+    for p in fps:
+        if isinstance(p, Path) and p.suffix == ".pyi" and p.is_file():
+            stub_sha = hashlib.sha256(p.read_bytes()).hexdigest()
+            break
+
+    exports = getattr(loaded, "exports", None)
+    if isinstance(exports, (list, tuple, set)):
+        public_names = [n for n in exports if isinstance(n, str)]
+    else:
+        public_names = [n for n in loaded.members.keys() if not n.startswith("_")]
+
+    items: dict[str, Any] = {}
+    classes: dict[str, Any] = {}
+    requested_receivers = set(receivers or [])
+
+    for name in sorted(set(public_names)):
+        if name not in loaded.members:
+            continue
+        member = loaded.members[name]
+        target, final_target, alias_err = _safe_resolve_alias(member)
+        if target is None:
+            items[name] = {
+                "identity": [module_name, name],
+                "final_target": final_target,
+                "kind": "unknown",
+                "discovery_source": source_kind,
+                "eligibility": "unsupported",
+                "loss_reasons": [{"reason": "unresolved_alias", "detail": alias_err}],
+            }
+            continue
+
+        if getattr(target, "is_function", False):
+            items[name] = _serialize_function(
+                target, module_name, [name], final_target, source_kind, receiver=None
+            )
+        elif getattr(target, "is_class", False):
+            bases = [_expr_str(b) for b in getattr(target, "bases", [])]
+            classes[name] = {
+                "identity": [module_name, name],
+                "final_target": final_target,
+                "bases": [b for b in bases if b],
+            }
+            if name in requested_receivers or not requested_receivers:
+                for mname, mmember in sorted(target.members.items()):
+                    if mname.startswith("_") and mname != "__init__":
+                        continue
+                    mtarget, mfinal, _ = _safe_resolve_alias(mmember)
+                    if mtarget is None:
+                        continue
+                    if getattr(mtarget, "is_function", False):
+                        labels = set(getattr(mtarget, "labels", set()) or set())
+                        if mname == "__init__":
+                            rkind = "constructor"
+                        elif "staticmethod" in labels:
+                            rkind = "static_method"
+                        elif "classmethod" in labels:
+                            rkind = "class_method"
+                        else:
+                            rkind = "method"
+                        rec = {"kind": rkind, "owner": name}
+                        items[f"{name}.{mname}"] = _serialize_function(
+                            mtarget, module_name, [name, mname], mfinal, source_kind, receiver=rec
+                        )
+
+    return {
+        "module": module_name,
+        "loaded": True,
+        "source_kind": source_kind,
+        "error": None,
+        "items": items,
+        "classes": classes,
+        "stub_sha256": stub_sha,
+    }
+
+
+def _extract_revealed_type(message: str) -> str | None:
+    m = re.search(r'Revealed type is "([^"]+)"', message)
+    return m.group(1) if m else None
+
+
+def _normalize_mypy_type(raw: str) -> str:
+    """Normalize mypy revealed type string into SnakeBridge's closed wire domain when unambiguous."""
+    cleaned = raw.replace("builtins.", "").strip()
+    # Strip trailing `*` inference markers emitted by mypy (e.g. `builtins.list[builtins.int*]`)
+    cleaned = cleaned.replace("*", "")
+    if cleaned in _SCALAR_MAP:
+        return _SCALAR_MAP[cleaned]
+    if cleaned in ("Any", "typing.Any"):
+        return "any"
+    return cleaned
+
+
+def _is_excluded_mypypath(path: str) -> bool:
+    p = Path(path)
+    if p.name in ("site-packages", "dist-packages"):
+        return True
+    return (p / "os.py").is_file() and (p / "gzip.py").is_file()
+
+
+def run_mypy_oracle(
+    target_python: str,
+    projections: list[dict[str, Any]],
+    search_paths: list[str] | None = None,
+) -> dict[str, Any]:
+    """Batched `mypy --follow-imports=silent --output=json` call-site overload oracle.
+
+    Each projection entry:
+      {
+        "id": "<route key>",
+        "module": "gzip",
+        "symbol": "open",
+        "positional": ["str", "Literal['rb']"],
+        "keywords": {"compresslevel": "int"},
+        "split_bool_kw": "in_place" | null,
+        "literal_discriminants": ["rb"] | [],
+        "expected_return": "bytes" | null
+      }
+    """
+    if not projections:
+        return {"ok": True, "results": {}, "definition_overlaps": {}}
+
+    lines = [
+        "from __future__ import annotations",
+        "from typing import Any, Literal, Sequence, Mapping",
+    ]
+    modules = sorted({p["module"] for p in projections})
+    for idx, mod in enumerate(modules):
+        lines.append(f"import {mod} as _mod_{idx}")
+    mod_alias = {mod: f"_mod_{idx}" for idx, mod in enumerate(modules)}
+
+    # Collect parameter declarations for `def _verify(...) -> None:` (Phase 1.5 harness rule:
+    # typed function parameters prevent Unbound errors and keep mypy/pyright consistent)
+    probe_meta: dict[int, tuple[str, str]] = {}  # line_no -> (proj_id, variant_tag)
+    fn_params: list[str] = []
+    body_lines: list[str] = []
+    p_counter = 0
+
+    for proj in projections:
+        pid = proj["id"]
+        alias = mod_alias[proj["module"]]
+        sym = proj["symbol"]
+        pos_types: list[str] = proj.get("positional", [])
+        kw_types: dict[str, str] = proj.get("keywords", {})
+        split_bool_kw = proj.get("split_bool_kw")
+
+        variants = [("true", "True"), ("false", "False")] if split_bool_kw else [("main", None)]
+        for vtag, bool_lit in variants:
+            call_args = []
+            for ty in pos_types:
+                if ty.startswith("Literal[") and ty.endswith("]"):
+                    inner = ty[len("Literal[") : -1]
+                    if "," not in inner:
+                        call_args.append(inner)
+                        continue
+                pname = f"_p{p_counter}"
+                p_counter += 1
+                fn_params.append(f"{pname}: {ty}")
+                call_args.append(pname)
+            for k, ty in sorted(kw_types.items()):
+                if split_bool_kw and k == split_bool_kw and bool_lit is not None:
+                    call_args.append(f"{k}={bool_lit}")
+                elif ty.startswith("Literal[") and ty.endswith("]") and "," not in ty:
+                    inner = ty[len("Literal[") : -1]
+                    call_args.append(f"{k}={inner}")
+                else:
+                    pname = f"_p{p_counter}"
+                    p_counter += 1
+                    fn_params.append(f"{pname}: {ty}")
+                    call_args.append(f"{k}={pname}")
+            body_lines.append((pid, vtag, f"    reveal_type({alias}.{sym}({', '.join(call_args)}))"))
+
+    lines.append(f"def _verify({', '.join(fn_params)}) -> None:")
+    for pid, vtag, code_line in body_lines:
+        line_no = len(lines) + 1
+        lines.append(code_line)
+        probe_meta[line_no] = (pid, vtag)
+
+    with tempfile.TemporaryDirectory(prefix="sb-mypy-") as tmpdir:
+        probe_file = Path(tmpdir) / "_verify.py"
+        probe_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        env = dict(os.environ)
+        if search_paths:
+            existing = env.get("MYPYPATH", "")
+            # Never pass stdlib or site-packages in MYPYPATH — mypy --python-executable
+            # discovers both automatically and rejects site-packages in MYPYPATH.
+            parts = [p for p in search_paths if p and os.path.isdir(p) and not _is_excluded_mypypath(p)]
+            if existing:
+                parts.append(existing)
+            if parts:
+                env["MYPYPATH"] = os.pathsep.join(parts)
+
+        cmd = [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--python-executable",
+            target_python,
+            "--follow-imports=silent",
+            "--output=json",
+            "--no-error-summary",
+            "--show-error-codes",
+            "--cache-dir",
+            str(Path(tmpdir) / ".mypy_cache"),
+            str(probe_file),
+        ]
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
+        if proc.returncode == 2:
+            return {
+                "ok": False,
+                "error": (proc.stderr or proc.stdout).strip() or "mypy_fatal_error",
+                "results": {},
+            }
+
+    by_proj: dict[str, dict[str, Any]] = {
+        p["id"]: {
+            "ok": True,
+            "revealed_raw": [],
+            "revealed_normalized": [],
+            "errors": [],
+            "overload_policy": "monomorphic",
+            "warnings": [],
+        }
+        for p in projections
+    }
+
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line or not line.startswith("{"):
+            continue
+        try:
+            diag = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if Path(diag.get("file", "")).name != "_verify.py":
+            continue
+        line_no = diag.get("line")
+        if line_no not in probe_meta:
+            continue
+        pid, _vtag = probe_meta[line_no]
+        entry = by_proj[pid]
+        sev = diag.get("severity")
+        msg = diag.get("message", "")
+        code = diag.get("code")
+        if sev == "note" and "Revealed type is" in msg:
+            rev = _extract_revealed_type(msg)
+            if rev:
+                entry["revealed_raw"].append(rev)
+                entry["revealed_normalized"].append(_normalize_mypy_type(rev))
+        elif sev == "error":
+            entry["ok"] = False
+            entry["errors"].append({"code": code, "message": msg})
+
+    # Post-process bool-split unions and catch-all overload fallback guardrail
+    for proj in projections:
+        pid = proj["id"]
+        entry = by_proj[pid]
+        uniq_raw = list(dict.fromkeys(entry["revealed_raw"]))
+        uniq_norm = list(dict.fromkeys(entry["revealed_normalized"]))
+        entry["revealed_raw"] = uniq_raw
+        entry["revealed_normalized"] = uniq_norm
+        if len(uniq_raw) > 1 or any("|" in r for r in uniq_raw):
+            entry["overload_policy"] = "union_fallback"
+        # Catch-all guardrail: if a Literal discriminant (e.g. mode="rb") yielded a union
+        # return type (meaning mypy fell through to a wide `mode: str` catch-all overload), flag it!
+        if proj.get("literal_discriminants") and any("|" in r for r in uniq_raw):
+            entry["warnings"].append({
+                "reason": "catchall_overload_fallback",
+                "detail": f"Literal discriminant fell through to union return `{uniq_raw[0]}`",
+            })
+
+    return {"ok": True, "results": by_proj}
+
+
+def run_stubtest_drift(
+    target_python: str,
+    module_name: str,
+    search_paths: list[str] | None = None,
+) -> dict[str, Any]:
+    """Run `mypy.stubtest` to detect `.py` vs `.pyi` parameter/default drift that
+    `griffe.merge_stubs` silently drops (`merger.py:48-57`)."""
+    del target_python
+    env = dict(os.environ)
+    if search_paths:
+        py_parts = [p for p in search_paths if p and os.path.isdir(p)]
+        mypy_parts = [p for p in py_parts if not _is_excluded_mypypath(p)]
+        if py_parts:
+            env["PYTHONPATH"] = os.pathsep.join(py_parts)
+        if mypy_parts:
+            env["MYPYPATH"] = os.pathsep.join(mypy_parts)
+
+    cmd = [
+        sys.executable,
+        "-m",
+        "mypy.stubtest",
+        "--ignore-missing-stub",
+        "--concise",
+        module_name,
+    ]
+    try:
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return {"checked": False, "drifts": [], "error": "stubtest_timeout"}
+
+    drifts = []
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if any(noise in line for noise in _STUBTEST_NOISE_SUBSTRINGS):
+            continue
+        # Handle both `error: pkg.fn is inconsistent...` and `--concise` `pkg.fn is inconsistent...`
+        if "is inconsistent" in line or "default value" in line or "does not have parameter" in line:
+            cleaned = line[len("error:") :].strip() if line.startswith("error:") else line
+            m = re.match(r"([^\s]+)\s+(.*)", cleaned)
+            symbol = m.group(1) if m else module_name
+            detail = m.group(2) if m else cleaned
+            drifts.append({"symbol": symbol, "detail": detail})
+
+    return {"checked": True, "exit_code": proc.returncode, "drifts": drifts}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Author-time Python static analysis (griffe + mypy)")
+    parser.add_argument("--module", required=True)
+    parser.add_argument("--target-python", required=True)
+    parser.add_argument("--search-path", action="append", default=[])
+    parser.add_argument("--receiver", action="append", default=[])
+    parser.add_argument("--projections-json")
+    parser.add_argument("--check-stubtest", action="store_true")
+    parser.add_argument("--allow-inspection", action="store_true")
+    opts = parser.parse_args()
+
+    griffe_data = extract_module_griffe(
+        opts.module,
+        opts.search_path,
+        receivers=opts.receiver,
+        allow_inspection=opts.allow_inspection,
+    )
+
+    projections = json.loads(opts.projections_json) if opts.projections_json else []
+    mypy_data = (
+        run_mypy_oracle(opts.target_python, projections, opts.search_path)
+        if projections
+        else {"ok": True, "results": {}}
+    )
+
+    stubtest_data = (
+        run_stubtest_drift(opts.target_python, opts.module, opts.search_path)
+        if opts.check_stubtest
+        else {"checked": False, "drifts": []}
+    )
+
+    out = {
+        "schema": "snakebridge.python.static/2",
+        "module": opts.module,
+        "griffe": griffe_data,
+        "mypy_oracle": mypy_data,
+        "stubtest": stubtest_data,
+    }
+    sys.stdout.write(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    main()

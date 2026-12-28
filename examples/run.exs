@@ -64,7 +64,14 @@ defmodule Examples do
     preflight(languages, false)
     IO.puts("Preparing locked dependencies and generated clients…")
     command("mix", ~w(deps.get --check-locked))
-    if "python" in languages, do: command("uv", ~w(sync --locked --no-editable --python 3.13))
+
+    if "python" in languages do
+      command("uv", ~w(sync --locked --no-editable --python 3.13))
+
+      command("uv", ~w(sync --locked --project ../tools/snakebridge_observer),
+        uv_env: Path.expand("../tools/snakebridge_observer/.venv", __DIR__)
+      )
+    end
 
     if "rust" in languages do
       command(
@@ -99,10 +106,12 @@ defmodule Examples do
   end
 
   defp command(tool, args, opts \\ []) do
-    env = [
-      {"SNAKEBRIDGE_EXAMPLE_CUSTODY", opts[:config]},
-      {"MIX_ENV", Keyword.get(opts, :env, "dev")} | @env
-    ]
+    env =
+      [
+        {"SNAKEBRIDGE_EXAMPLE_CUSTODY", opts[:config]},
+        {"MIX_ENV", Keyword.get(opts, :env, "dev")}
+        | @env
+      ] ++ if(opts[:uv_env], do: [{"UV_PROJECT_ENVIRONMENT", opts[:uv_env]}], else: [])
 
     sink = if opts[:stream], do: IO.stream(:stdio, :line), else: ""
 

@@ -223,7 +223,7 @@ defmodule SnakeBridge.ReviewContractTest do
     b = source.("beta", "size", "Result<i64,String>")
 
     spec =
-      lib.([a, b], %{"alpha" => %{"alpha::copy" => :retain}, "beta" => %{"beta::size" => :borrow}})
+      lib.([a, b], %{"alpha::copy" => :retain, "beta::size" => :borrow})
 
     assert {:ok, [%{guest: [table, driver]}]} = Surface.generate([spec])
 
@@ -236,7 +236,7 @@ defmodule SnakeBridge.ReviewContractTest do
              Surface.generate([lib.([a, source.("beta", "copy", "Vec<u8>")], %{})])
 
     assert {:error, {:review_required, _}} =
-             Surface.generate([lib.([b], %{"beta" => %{"beta::size" => :retain}})])
+             Surface.generate([lib.([b], %{"beta::size" => :retain})])
   end
 
   test "text provenance rejects invalid UTF8 before semantic identity" do

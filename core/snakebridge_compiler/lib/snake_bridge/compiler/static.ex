@@ -141,6 +141,7 @@ defmodule SnakeBridge.Compiler.Static do
             {OperationIR.identity(ir).binding_id,
              %{
                "args" => ir.lowering.args,
+               "reader_default" => ir.lowering.reader_default,
                "result" => ir.lowering.result,
                "limit" => ir.semantic[:output_limit],
                "adapter" => ir.lowering.adapter
@@ -181,13 +182,13 @@ defmodule SnakeBridge.Compiler.Static do
     "raster::process(&Vec::<u8>::read(v,b)?, Some([#{fields}]))"
   end
 
-  defp call(path, %{"adapter" => :reader, "args" => args, "limit" => limit}, _) do
-    level = if length(args) == 2, do: ", Default::default()", else: ""
+  defp call(path, %{"adapter" => :reader, "reader_default" => default, "limit" => limit}, _) do
+    level = if default, do: ", <#{default} as std::default::Default>::default()", else: ""
 
     """
     {
       let data = Vec::<u8>::read(v,b)?;
-      let reader = #{path}(data.as_slice()#{level});
+      let reader: #{path |> String.split("::") |> Enum.drop(-1) |> Enum.join("::")}<&[u8]> = #{path}(data.as_slice()#{level});
       let mut out = Vec::new();
       std::io::Read::read_to_end(&mut std::io::Read::take(reader,#{limit + 1}),&mut out)#{@foreign};
       if out.len()>#{limit} {return Err(snakepit_guest::HandlerError::Foreign("reader output limit".into()));}
@@ -197,11 +198,9 @@ defmodule SnakeBridge.Compiler.Static do
   end
 
   defp call(path, %{"adapter" => :serialize_json}, _) do
-    [crate | _] = String.split(path, "::")
-
     """
     {
-       let value = #{crate}::Value::read(v,b)?;
+       let value = snakebridge_guest::linked::Json::read(v,b)?;
        let encoded = #{path}(&value)#{@foreign};
        if encoded.len()>1_048_576 {return Err(snakepit_guest::HandlerError::Foreign("JSON result limit".into()));}
        encoded.write()
@@ -216,8 +215,6 @@ defmodule SnakeBridge.Compiler.Static do
         do: "parsed.write()",
         else: "snakebridge_guest::linked::normalized_json(parsed)"
 
-    [crate | _] = String.split(path, "::")
-
     {read, arg} =
       if input == "string",
         do: {"String::read(v,b)?.into_bytes()", "std::str::from_utf8(&data)#{@foreign}"},
@@ -227,7 +224,7 @@ defmodule SnakeBridge.Compiler.Static do
     {
       let mut data = #{read};
       snakebridge_guest::linked::signed_json(&mut data)?;
-      let parsed = #{path}::<#{crate}::Value>(#{arg})#{@foreign};
+      let parsed = #{path}::<snakebridge_guest::linked::Json>(#{arg})#{@foreign};
       #{write}
     }
     """

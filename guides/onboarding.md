@@ -88,3 +88,12 @@ Regenerate the wrapper, export table and guest as one reviewed unit when changin
 The Python evidence includes the worker, observation runner, static reader, package initializer and term encoder, along with the actual interpreter hash. Changing them requires a fresh review, even when the generated names stay identical.
 
 Rust preparation targets the rustc host in release mode. Use a normal dependency, including its Cargo alias where applicable. The compiler checks the selected binary and resolved library artifacts from Cargo, including cached units. A feature union from development dependencies can disagree with the actual release. Resolve that conflict in the author package or isolate the guest package. The command refuses to approve a mismatch. It rechecks source resolution after the build. Cargo configuration, build scripts and the local toolchain remain trusted.
+
+### Reviewing conversions
+
+Use full public call names under the manifest’s conversions key. A new member of a module receives no conversion permission from its neighbors. An unknown route or a rejected conversion blocks the plan.
+
+- Python copy_bytes explicitly approves a bytes-to-bytes call whose resource behavior you have reviewed. A type hint alone cannot establish bounds. Use binary_reader for a callable accepting a binary stream and returning a context-managed binary reader. The guest reads at most 262145 bytes and rejects a result over 262144. Select deserialize_json for a byte parser requiring signed integer token checks.
+- Rust reader requires a constructor that accepts the input slice and returns a reader over that slice. Use a reader_default object with a qualified type name only when a second default argument is intended. The emitted call checks the type, Default and Read against the selected build. The json conversion specializes each selected parser or serializer against the guest JSON value type.
+
+The [example manifest](../examples/libraries.json) shows the selections and option bounds. Verify resource behavior independently before approving a new dependency.

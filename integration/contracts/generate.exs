@@ -32,7 +32,12 @@ names = for [name, lib, symbol, _, _] <- rows, into: %{}, do: {[lib, symbol], na
 python =
   LinkedFrontend.library(:python, "PyExample", inventories, %{
     types: declarations,
-    reviewed: Map.keys(declarations),
+    conversions: %{
+      ["linked_fixture", "invalid_retained"] => :retain,
+      ["builtins", "len"] => :borrow,
+      ["builtins", "sorted"] => :list,
+      ["zlib", "compress"] => "copy_bytes"
+    },
     rename: names,
     constructors: [["builtins", "bytearray"]]
   })
@@ -44,7 +49,8 @@ modules = Linked.rust_inventory(observer, Path.expand("guest/Cargo.toml"), ~w(nu
 
 rust =
   LinkedFrontend.library(:rust, "RustExample", modules, %{
-    "numbers" => %{"numbers::retain" => :retain, "numbers::size" => :borrow}
+    "numbers::retain" => :retain,
+    "numbers::size" => :borrow
   })
   |> Map.put(:preferred, [
     "hex_facade::encode"

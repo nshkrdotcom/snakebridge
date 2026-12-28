@@ -76,20 +76,27 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       Map.keys(Map.get(policy, :keywords, %{})) ++
         Map.keys(Map.get(policy, :types, %{})) ++ Map.keys(Map.get(policy, :rename, %{}))
 
-    scopes =
-      if language == :rust,
-        do: Map.keys(policy),
-        else:
-          Enum.uniq(
-            Map.keys(Map.get(policy, :alternatives, %{})) ++
-              Map.keys(Map.get(policy, :conversions, %{}))
-          )
+    conversions = if language == :rust, do: policy, else: Map.get(policy, :conversions, %{})
+    scopes = Map.keys(Map.get(policy, :alternatives, %{}))
 
     names = Enum.map(modules, &(&1["namespace"] || &1["root"]))
 
-    if scopes -- names == [] and Enum.all?(overrides, &MapSet.member?(routes, &1)),
-      do: {:ok, rows},
-      else: {:error, :unknown_override}
+    rejected =
+      for %{route: route, projection: nil, reason: reason} <- rows,
+          Map.has_key?(conversions, route),
+          do: "#{inspect(route)}: #{reason}"
+
+    cond do
+      scopes -- names != [] or
+          not Enum.all?(overrides ++ Map.keys(conversions), &MapSet.member?(routes, &1)) ->
+        {:error, :unknown_override}
+
+      rejected != [] ->
+        {:error, {:review_required, Enum.sort(rejected)}}
+
+      true ->
+        {:ok, rows}
+    end
   end
 
   @impl true
@@ -165,8 +172,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                       sig,
                       hint,
                       stub,
-                      get_in(policy, [:conversions, lib]),
-                      route in Map.get(policy, :reviewed, [])
+                      get_in(policy, [:conversions, route])
                     )
                 end
             end
@@ -239,14 +245,27 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             "unsupported_identifier"
 
           true ->
-            shape = rust_shape(item, Map.get(policy, ns, :owned))
+            rule = Map.get(policy, route, :owned)
+            shape = rust_shape(item, rule)
 
-            case {if(is_map(policy[ns]), do: policy[ns][route]), shape} do
-              {nil, _} -> shape
+            case {rule, shape} do
               {:retain, {inputs, "bytes", :direct}} -> {inputs, "handle", :direct}
               {:borrow, {["bytes"], out, :direct}} -> {["handle"], out, :direct}
-              _ -> "unsupported_resource_policy"
+              {r, _} when r in [:retain, :borrow] -> "unsupported_resource_policy"
+              _ -> shape
             end
+        end
+
+      item =
+        case policy[route] do
+          {:reader, type} when is_binary(type) ->
+            unless Regex.match?(~r/\A[a-z][a-z0-9_]*(?:::[A-Za-z][A-Za-z0-9_]*)+\z/, type),
+              do: raise(ArgumentError, "invalid default type for #{route}")
+
+            Map.put(item, "reader_default", type)
+
+          _ ->
+            item
         end
 
       base = row(:rust, lib, symbol, route, name, digest, item, shape, %{}, [])
@@ -400,7 +419,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   @copied ~w(string bytes boolean float i64 json)
-  defp python_shape(%{"parameters" => params, "returns" => out}, hint, stub, conversion, reviewed) do
+  defp python_shape(%{"parameters" => params, "returns" => out}, hint, stub, conversion) do
     fixed = required(params)
     n = length(fixed)
     unknown = List.duplicate(nil, n)
@@ -417,23 +436,34 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       n == 0 and params != [] ->
         "requires_explicit_projection"
 
-      conversion == "compression" and hint != nil ->
-        "conflicting_type_policy"
-
       :conflict in [output | inputs] ->
         "conflicting_type_policy"
 
-      (conversion == "compression" or (conversion == "image" and inputs == [:unsupported])) and
-        n == 1 and hd(fixed) == hd(params) and
-          hd(params)["kind"] in ["positional_only", "positional_or_keyword"] ->
+      conversion == "binary_reader" and n == 1 and hd(fixed) == hd(params) and
+        hd(params)["kind"] in ["positional_only", "positional_or_keyword"] and
+        inputs == [nil] and is_nil(output) ->
+        {"reader", "bytes", :reader}
+
+      conversion == "image" and n == 1 and hd(fixed) == hd(params) and inputs == [:unsupported] ->
         specialize(conversion, params, out)
 
       conversion == "deserialize_json" and {inputs, output} == {["bytes"], "json"} ->
         {"json_bytes", "json", :deserialize_json}
 
-      reviewed and Enum.all?([output | inputs], &(&1 in ["list", "handle" | @copied])) and
-          ("handle" not in inputs or (inputs == ["handle"] and output != "handle")) ->
+      conversion == "copy_bytes" and {inputs, output} == {["bytes"], "bytes"} ->
         {inputs, output, :direct}
+
+      conversion == :retain and {inputs, output} == {["bytes"], "handle"} ->
+        {inputs, output, :direct}
+
+      conversion == :borrow and inputs == ["handle"] and output in @copied ->
+        {inputs, output, :direct}
+
+      conversion == :list and {inputs, output} == {["list"], "list"} ->
+        {inputs, output, :direct}
+
+      not is_nil(conversion) ->
+        "unsupported_conversion_signature"
 
       Enum.any?(Enum.zip([inputs, fixed, x]), fn {type, p, t} ->
         type == "bytes" and (output == "bytes" or (p["type"] == "unknown" and t == nil))
@@ -447,25 +477,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         {inputs, output, :direct}
     end
   end
-
-  # A policy selects a family of call shapes, never a symbol.
-  defp specialize(
-         "compression",
-         [
-           %{"name" => "data", "type" => "unknown"},
-           %{"name" => "compresslevel", "kind" => "positional_or_keyword"},
-           %{"name" => "mtime", "kind" => "keyword_only"}
-         ],
-         "unknown"
-       ),
-       do: {"bytes", "bytes", :direct}
-
-  defp specialize(
-         "compression",
-         [%{"name" => "filename"}, %{"name" => "mode", "default" => %{"value" => "rb"}} | _],
-         "unknown"
-       ),
-       do: {"reader", "bytes", :reader}
 
   defp specialize(
          "image",
@@ -534,15 +545,13 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp rust_shape(
          %{
-           "owner" => owner,
            "parameterized_owner" => true,
-           "result" => result,
            "args" => [%{"binder" => "owner", "index" => 0} | tail],
            "generic" => false
          },
-         :reader
+         {:reader, default}
        )
-       when result in [owner, "Self"] and tail in [[], ["Compression"], ["crate::Compression"]],
+       when (tail == [] and is_nil(default)) or (length(tail) == 1 and is_binary(default)),
        do: {"bytes", "bytes", :reader}
 
   defp rust_shape(
@@ -557,7 +566,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
        ),
        do: {"bmp", "list", :dimensions}
 
-  defp rust_shape(%{"owner" => nil, "args" => args, "result" => out, "generic" => false}, _) do
+  defp rust_shape(%{"owner" => nil, "args" => args, "result" => out, "generic" => false}, rule)
+       when rule in [:owned, :retain, :borrow] do
     case Static.owned_types(args, out) do
       nil -> "unsupported_owned_types"
       {input, output} -> {input, output, :direct}
@@ -608,6 +618,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           OperationIR.linked(lang, lib, symbol, adapter, parameters, output, errors, %{
             adapter: adapter,
             args: item["args"],
+            reader_default: item["reader_default"],
             result: item["result"],
             keywords: keywords,
             signature: item["signature"] || item["signatures"]

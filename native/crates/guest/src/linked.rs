@@ -1,3 +1,4 @@
+pub use serde_json::Value as Json;
 use serde_json::{json, Value};
 use snakepit_wire::{Handler, HandlerError, HandlerResult, Result};
 type Output = HandlerResult<(Value, Vec<u8>)>;

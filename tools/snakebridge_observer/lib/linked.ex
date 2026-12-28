@@ -65,7 +65,7 @@ defmodule SnakeBridge.Observer.Linked do
 
     policy = %{
       keywords: Map.new(entry["keywords"] || %{}, fn {k, rules} -> {route.(k), rules} end),
-      conversions: Map.get(entry, "conversions", %{}),
+      conversions: Map.new(entry["conversions"] || %{}, fn {k, v} -> {route.(k), v} end),
       rename: Map.new(entry["rename"] || %{}, fn {k, v} -> {route.(k), v} end),
       types:
         Map.new(entry["types"] || %{}, fn {k, types}
@@ -84,7 +84,7 @@ defmodule SnakeBridge.Observer.Linked do
     }
 
     unless Enum.all?(policy.conversions, fn {_, v} ->
-             v in ["compression", "image", "deserialize_json"]
+             v in ["copy_bytes", "binary_reader", "image", "deserialize_json"]
            end),
            do: raise(ArgumentError, "unsupported Python conversion")
 
@@ -118,14 +118,24 @@ defmodule SnakeBridge.Observer.Linked do
        when is_list(modules) and length(modules) in 1..128 do
     if Map.has_key?(entry, "rename"), do: raise(ArgumentError, "use public_api for Rust names")
 
-    adapters = %{
-      "json" => :json,
-      "reader" => :reader,
-      "image" => :image
-    }
-
     policy =
-      Map.new(entry["conversions"] || %{}, fn {ns, name} -> {ns, Map.fetch!(adapters, name)} end)
+      Map.new(entry["conversions"] || %{}, fn
+        {route, "json"} ->
+          {route, :json}
+
+        {route, "image"} ->
+          {route, :image}
+
+        {route, "reader"} ->
+          {route, {:reader, nil}}
+
+        {route, %{"reader_default" => type} = spec}
+        when map_size(spec) == 1 and is_binary(type) ->
+          {route, {:reader, type}}
+
+        {route, _} ->
+          raise ArgumentError, "unsupported Rust conversion for #{route}"
+      end)
 
     LinkedFrontend.library(
       :rust,

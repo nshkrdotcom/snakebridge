@@ -15,7 +15,10 @@ defmodule SnakeBridge.Observer.Linked do
 
     Enum.reduce([:preferred, :exclude, :public_api], spec, fn key, acc ->
       field = Atom.to_string(key)
-      if Map.has_key?(entry, field), do: Map.put(acc, key, entry[field]), else: acc
+
+      if Map.has_key?(entry, field) and not Map.has_key?(acc, key),
+        do: Map.put(acc, key, entry[field]),
+        else: acc
     end)
   end
 
@@ -59,22 +62,29 @@ defmodule SnakeBridge.Observer.Linked do
        )
        when is_list(modules) and length(modules) in 1..128 do
     route = fn name ->
-      [leaf | parts] = name |> String.split(".") |> Enum.reverse()
-      [Enum.reverse(parts) |> Enum.join("."), leaf]
+      case Enum.find(Enum.sort_by(modules, &(-byte_size(&1))), fn m ->
+             String.starts_with?(name, m <> ".")
+           end) do
+        nil ->
+          [leaf | parts] = name |> String.split(".") |> Enum.reverse()
+          [Enum.reverse(parts) |> Enum.join("."), leaf]
+
+        mod ->
+          rest = String.trim_leading(name, mod <> ".") |> String.split(".")
+          [mod | rest]
+      end
     end
 
     policy = %{
       keywords: Map.new(entry["keywords"] || %{}, fn {k, rules} -> {route.(k), rules} end),
       conversions: Map.new(entry["conversions"] || %{}, fn {k, v} -> {route.(k), v} end),
       rename: Map.new(entry["rename"] || %{}, fn {k, v} -> {route.(k), v} end),
+      resources: entry["resources"] || %{},
+      consume: Enum.map(entry["consume"] || [], route),
       types:
         Map.new(entry["types"] || %{}, fn {k, types}
                                           when is_list(types) and length(types) in 1..65 ->
           {out, inputs} = List.pop_at(types, -1)
-
-          unless Enum.all?(types, &(&1 in ~w(string bytes boolean float i64 json))),
-            do: raise(ArgumentError, "invalid type domain")
-
           {route.(k), {inputs, out}}
         end),
       alternatives:
@@ -82,11 +92,6 @@ defmodule SnakeBridge.Observer.Linked do
           {lib, Enum.map(pairs, fn [key, val] -> {key, val} end)}
         end)
     }
-
-    unless Enum.all?(policy.conversions, fn {_, v} ->
-             is_map(v) or v in ["copy_bytes", "binary_reader", "deserialize_json"]
-           end),
-           do: raise(ArgumentError, "unsupported Python conversion")
 
     receivers = Map.get(entry, "receivers", %{})
 
@@ -106,7 +111,12 @@ defmodule SnakeBridge.Observer.Linked do
       )
     end
 
-    LinkedFrontend.library(:python, module, inventory, policy)
+    spec = LinkedFrontend.library(:python, module, inventory, policy)
+
+    case entry["preferred"] do
+      list when is_list(list) -> Map.put(spec, :preferred, Enum.map(list, route))
+      _ -> spec
+    end
   end
 
   defp acquire(
@@ -116,29 +126,17 @@ defmodule SnakeBridge.Observer.Linked do
          root
        )
        when is_list(modules) and length(modules) in 1..128 do
-    if Map.has_key?(entry, "rename"), do: raise(ArgumentError, "use public_api for Rust names")
-
     policy =
       Map.new(entry["conversions"] || %{}, fn
-        {route, "owned"} ->
-          {route, :owned}
-
-        {route, "json"} ->
-          {route, :json}
-
-        {route, "reader"} ->
-          {route, {:reader, nil}}
-
-        {route, %{"reader_default" => type} = spec}
-        when map_size(spec) == 1 and is_binary(type) ->
-          {route, {:reader, type}}
-
-        {route, spec} when is_map(spec) ->
-          {route, spec}
-
-        {route, _} ->
-          raise ArgumentError, "unsupported Rust conversion for #{route}"
+        {route, "owned"} -> {route, :owned}
+        {route, "retain"} -> {route, :retain}
+        {route, "borrow"} -> {route, :borrow}
+        {route, spec} when is_map(spec) -> {route, spec}
+        {route, _} -> raise ArgumentError, "unsupported Rust conversion for #{route}"
       end)
+      |> Map.put(:resources, entry["resources"] || %{})
+      |> Map.put(:monomorphize, entry["monomorphize"] || %{})
+      |> Map.put(:rename, entry["rename"] || %{})
 
     LinkedFrontend.library(
       :rust,
@@ -253,9 +251,19 @@ defmodule SnakeBridge.Observer.Linked do
   @snake_to_py %{
     "string" => "str",
     "bytes" => "bytes",
+    "i8" => "int",
+    "i16" => "int",
+    "i32" => "int",
     "i64" => "int",
+    "u8" => "int",
+    "u16" => "int",
+    "u32" => "int",
+    "u64" => "int",
     "boolean" => "bool",
+    "f32" => "float",
+    "f64" => "float",
     "float" => "float",
+    "unit" => "None",
     "json" => "Any",
     "handle" => "Any",
     "list" => "list[Any]"
@@ -268,14 +276,14 @@ defmodule SnakeBridge.Observer.Linked do
 
     for {[mod, sym] = route, {inputs, _out}} <- types,
         mod == module,
-        # Skip special-adapter conversions (`binary_reader`, `raster`/`bmp` maps) whose input
-        # is adapted by the guest rather than passed raw to Python.
-        not is_map(Map.get(conversions, route)) and
-          Map.get(conversions, route) not in ["binary_reader", :retain, :borrow, :list] do
+        not Enum.any?(List.wrap(inputs), &is_map/1),
+        Map.get(conversions, route) not in [:retain, :borrow, :list] do
       kw_rules = Map.get(keywords, route, %{})
 
       kw_types =
         Map.new(kw_rules, fn
+          {k, %{"type" => t, "nullable" => true}} -> {k, "#{py_type_expr(t)} | None"}
+          {k, %{"type" => t}} -> {k, py_type_expr(t)}
           {k, [_, _, nil]} -> {k, "int | None"}
           {k, _} -> {k, "int"}
         end)
@@ -284,13 +292,19 @@ defmodule SnakeBridge.Observer.Linked do
         "id" => "#{mod}.#{sym}",
         "module" => mod,
         "symbol" => sym,
-        "positional" => Enum.map(List.wrap(inputs), &Map.get(@snake_to_py, &1, "Any")),
+        "positional" => Enum.map(List.wrap(inputs), &py_type_expr/1),
         "keywords" => kw_types
       }
     end
   end
 
   defp build_mypy_projections(_, _), do: []
+
+  defp py_type_expr(t) when is_binary(t), do: Map.get(@snake_to_py, t, "Any")
+  defp py_type_expr(%{"list" => inner}), do: "list[#{py_type_expr(inner)}]"
+  defp py_type_expr(%{"map" => inner}), do: "dict[str, #{py_type_expr(inner)}]"
+  defp py_type_expr(%{"option" => inner}), do: "#{py_type_expr(inner)} | None"
+  defp py_type_expr(_), do: "Any"
 
   defp command(exe, args, module) do
     System.cmd(exe, args)

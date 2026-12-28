@@ -26,7 +26,6 @@ defmodule SnakeBridge.Compiler.Inventory do
       cond do
         symbol.availability != :observed -> Atom.to_string(symbol.availability)
         symbol.activity in ["async", "stream"] -> "requires_activity_adapter"
-        symbol.kind in [:method, :attr, :set_attr] -> "contract_receiver_profile_deferred"
         true -> nil
       end
 

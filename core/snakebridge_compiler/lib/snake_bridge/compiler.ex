@@ -297,9 +297,6 @@ defmodule SnakeBridge.Compiler do
   defp available_shape(%{kind: nil, identity: identity}),
     do: {:error, {:missing_observation, identity}}
 
-  defp available_shape(%{kind: kind}) when kind in [:method, :attr, :set_attr],
-    do: {:error, :contract_receiver_profile_deferred}
-
   defp available_shape(%{activity: activity}) when activity in ["async", "stream"],
     do: {:error, :requires_activity_adapter}
 

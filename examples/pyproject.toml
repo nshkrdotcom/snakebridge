@@ -2,7 +2,7 @@
 name = "snakebridge-examples"
 version = "0.1.0"
 requires-python = "==3.13.*"
-dependencies = ["Markdown==3.10.2", "orjson>=3.11", "Pillow>=12", "snakebridge-guest", "snakepit-guest"]
+dependencies = ["Markdown==3.10.2", "orjson>=3.11", "Pillow>=12", "httpx>=0.28", "snakebridge-guest", "snakepit-guest"]
 
 [tool.uv.sources]
 snakebridge-guest = { path = "../python" }

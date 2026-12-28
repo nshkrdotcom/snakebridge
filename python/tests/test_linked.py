@@ -1,0 +1,324 @@
+"""Unit tests for Phase 3 general Python guest lowering and unlocked Guest receivers."""
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from snakebridge_guest.guest import Guest
+from snakebridge_guest.linked import Handler, dump_value, load_value
+from snakebridge_guest.values import Handle
+
+
+def _scope():
+    return {
+        "authority_id": "auth",
+        "authority_epoch": "1" * 32,
+        "domain_id": "worker",
+        "domain_epoch": "2" * 32,
+        "id": "3" * 32,
+        "owner_id": "owner",
+        "generation": 0,
+        "pool": None,
+    }
+
+
+def _scope_wire():
+    return {
+        "type": "map",
+        "value": [
+            ["authority_epoch", {"type": "string", "value": "1" * 32}],
+            ["authority_id", {"type": "string", "value": "auth"}],
+            ["domain_epoch", {"type": "string", "value": "2" * 32}],
+            ["domain_id", {"type": "string", "value": "worker"}],
+            ["generation", {"type": "integer", "value": "0"}],
+            ["id", {"type": "string", "value": "3" * 32}],
+            ["owner_id", {"type": "string", "value": "owner"}],
+            ["pool", {"type": "null"}],
+        ],
+    }
+
+
+class Phase3PythonGuestTest(unittest.TestCase):
+    def test_closed_structured_codecs(self):
+        rec_spec = {
+            "record": [
+                {"name": "name", "type": "string", "required": True},
+                {"name": "count", "type": "u32", "required": False},
+            ]
+        }
+        wire = dump_value({"name": "ok", "count": 7}, rec_spec)
+        self.assertEqual(load_value(wire, rec_spec), {"name": "ok", "count": 7})
+
+        enum_spec = {"enum": {"repr": "string", "values": ["red", "blue"]}}
+        self.assertEqual(load_value(dump_value("red", enum_spec), enum_spec), "red")
+        with self.assertRaises(ValueError):
+            dump_value("green", enum_spec)
+
+        flags_spec = {"flags": 0b1011}
+        self.assertEqual(load_value(dump_value(0b1001, flags_spec), flags_spec), 0b1001)
+        with self.assertRaises(ValueError):
+            dump_value(0b0100, flags_spec)
+
+        var_spec = {"variant": {"ok": "i64", "err": "string"}}
+        self.assertEqual(
+            load_value(dump_value({"tag": "ok", "value": 42}, var_spec), var_spec),
+            {"tag": "ok", "value": 42},
+        )
+
+        tup_spec = {"tuple": ["i64", "string"]}
+        self.assertEqual(load_value(dump_value((3, "hi"), tup_spec), tup_spec), (3, "hi"))
+
+    def test_linked_handler_construct_method_attr_consume_and_callbuilder_defaults(self):
+        import io
+        from snakebridge_guest.linked import file_digest
+        import sys
+
+        origin = sys._base_executable if sys.platform == "win32" else sys.executable
+        io_sha = file_digest(origin)
+        op_id = "a" * 64
+        if_id = "b" * 64
+        bind_id = "c" * 64
+        ref = {"operation_id": op_id, "interface_id": if_id}
+
+        exports = [
+            {
+                "name": "bytes_io",
+                "language": "python",
+                "library": "io",
+                "symbol": "BytesIO",
+                "call_kind": "construct",
+                "receiver_type": "BytesIO",
+                "finalizer": "close",
+                "source_sha256": io_sha,
+                "binding_id": bind_id,
+                "ref": ref,
+                "keywords": ["initial_bytes"],
+                "parameters": [
+                    {"name": "initial_bytes", "type": "bytes", "required": False, "nullable": False}
+                ],
+                "output": {"handle": "bytes_io"},
+            },
+            {
+                "name": "bytes_io_close",
+                "language": "python",
+                "library": "io",
+                "symbol": "BytesIO.close",
+                "call_kind": "method",
+                "receiver_type": "BytesIO",
+                "source_sha256": io_sha,
+                "binding_id": bind_id,
+                "ref": ref,
+                "keywords": [],
+                "parameters": [
+                    {"name": "self", "type": {"handle": "bytes_io"}, "required": True, "mode": "consume"}
+                ],
+                "output": "unit",
+            },
+            {
+                "name": "bytes_io_closed",
+                "language": "python",
+                "library": "io",
+                "symbol": "BytesIO.closed",
+                "call_kind": "attr",
+                "receiver_type": "BytesIO",
+                "source_sha256": io_sha,
+                "binding_id": bind_id,
+                "ref": ref,
+                "keywords": [],
+                "parameters": [
+                    {"name": "self", "type": {"handle": "bytes_io"}, "required": True, "mode": "borrow"}
+                ],
+                "output": "boolean",
+            },
+            {
+                "name": "bytes_io_getvalue",
+                "language": "python",
+                "library": "io",
+                "symbol": "BytesIO.getvalue",
+                "call_kind": "method",
+                "receiver_type": "BytesIO",
+                "source_sha256": io_sha,
+                "binding_id": bind_id,
+                "ref": ref,
+                "keywords": [],
+                "parameters": [
+                    {"name": "self", "type": {"handle": "bytes_io"}, "required": True, "mode": "borrow"}
+                ],
+                "output": "bytes",
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "exports.json"
+            p.write_text(json.dumps(exports), encoding="utf-8")
+            h = Handler(str(p), "dep")
+            scope = _scope()
+
+            # Open scope
+            prep = h.prepare({"namespace": "snakepit.resource", "name": "open_scope", "payload": _scope_wire()}, None)
+            staged = h.invoke(prep, 1000)
+            h.commit(staged)
+
+            # CallBuilder omit: initial_bytes omitted -> empty BytesIO
+            prep = h.prepare(
+                {"namespace": "python", "name": "bytes_io", "ref": ref, "payload": {"type": "slots", "value": []}},
+                scope,
+            )
+            staged = h.invoke(prep, 1000)
+            h.commit(staged)
+            handle_empty = staged[0]
+            self.assertEqual(handle_empty["type"], "handle")
+            self.assertEqual(handle_empty["value"]["kind"], "bytes_io")
+
+            # Construct with bytes
+            prep = h.prepare(
+                {
+                    "namespace": "python",
+                    "name": "bytes_io",
+                    "ref": ref,
+                    "payload": {"type": "slots", "value": [["initial_bytes", {"type": "bytes", "value": b"abc"}]]},
+                },
+                scope,
+            )
+            staged = h.invoke(prep, 1000)
+            h.commit(staged)
+            handle_abc = staged[0]
+
+            # Method call
+            prep = h.prepare(
+                {
+                    "namespace": "python",
+                    "name": "bytes_io_getvalue",
+                    "ref": ref,
+                    "payload": {"type": "slots", "value": [["self", handle_abc]]},
+                },
+                scope,
+            )
+            res, err, _ = h.invoke(prep, 1000)
+            self.assertIsNone(err)
+            self.assertEqual(res, {"type": "bytes", "value": b"abc"})
+
+            # Attr call
+            prep = h.prepare(
+                {
+                    "namespace": "python",
+                    "name": "bytes_io_closed",
+                    "ref": ref,
+                    "payload": {"type": "slots", "value": [["self", handle_abc]]},
+                },
+                scope,
+            )
+            res, err, _ = h.invoke(prep, 1000)
+            self.assertIsNone(err)
+            self.assertEqual(res, {"type": "boolean", "value": False})
+
+            # Consume method removes handle on commit
+            prep = h.prepare(
+                {
+                    "namespace": "python",
+                    "name": "bytes_io_close",
+                    "ref": ref,
+                    "payload": {"type": "slots", "value": [["self", handle_abc]]},
+                },
+                scope,
+            )
+            staged = h.invoke(prep, 1000)
+            h.commit(staged)
+            with self.assertRaises(ValueError):
+                h.prepare(
+                    {
+                        "namespace": "python",
+                        "name": "bytes_io_closed",
+                        "ref": ref,
+                        "payload": {"type": "slots", "value": [["self", handle_abc]]},
+                    },
+                    scope,
+                )
+
+            # close_scope runs finalizer on remaining handle
+            raw_obj = h.objects[handle_empty["value"]["id"]][2]
+            self.assertFalse(raw_obj.closed)
+            prep = h.prepare({"namespace": "snakepit.resource", "name": "close_scope", "payload": {"type": "null"}}, scope)
+            staged = h.invoke(prep, 1000)
+            h.commit(staged)
+            self.assertTrue(raw_obj.closed)
+            self.assertEqual(len(h.objects), 0)
+
+    def test_guest_contract_bound_allows_receiver_method_and_attr(self):
+        table = {
+            "schema": "snakebridge.python.exports/2",
+            "generation_id": "gen1",
+            "exports": [
+                {
+                    "operation_id": "op_ctor",
+                    "interface_id": "if_ctor",
+                    "binding_id": "b1",
+                    "kind": "construct",
+                    "module": "decimal",
+                    "path": ["Decimal"],
+                    "receiver": False,
+                },
+                {
+                    "operation_id": "op_meth",
+                    "interface_id": "if_meth",
+                    "binding_id": "b2",
+                    "kind": "method",
+                    "module": None,
+                    "path": ["is_finite"],
+                    "receiver": True,
+                },
+                {
+                    "operation_id": "op_attr",
+                    "interface_id": "if_attr",
+                    "binding_id": "b3",
+                    "kind": "attr",
+                    "module": None,
+                    "path": ["real"],
+                    "receiver": True,
+                },
+            ],
+        }
+        g = Guest("worker", "2" * 32, trust_profile="contract_bound", export_table=table)
+        scope = _scope()
+        g.open_scope(scope)
+        handle = g.invoke(
+            scope,
+            {
+                "namespace": "snakebridge.python/2",
+                "name": "construct",
+                "ref": {"operation_id": "op_ctor", "interface_id": "if_ctor"},
+                "payload": {
+                    "module": "decimal",
+                    "path": ["Decimal"],
+                    "args": ["12.5"],
+                    "kwargs": {},
+                    "result_policy": {"mode": "ref"},
+                },
+            },
+        )
+        self.assertIsInstance(handle, Handle)
+        self.assertEqual(
+            g.invoke(
+                scope,
+                {
+                    "namespace": "snakebridge.python/2",
+                    "name": "method",
+                    "ref": {"operation_id": "op_meth", "interface_id": "if_meth"},
+                    "payload": {
+                        "receiver": handle,
+                        "path": ["is_finite"],
+                        "args": [],
+                        "kwargs": {},
+                        "result_policy": {"mode": "copy"},
+                    },
+                },
+            ),
+            True,
+        )
+        g.close_scope(scope)
+
+
+if __name__ == "__main__":
+    unittest.main()

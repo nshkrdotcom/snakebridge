@@ -343,6 +343,7 @@ defmodule SnakeBridge.Launch do
 
   defp export_table(_, _), do: error(:invalid_exports)
 
+  @optional_export_keys ~w(sources call_kind receiver_type finalizer)
   defp export?(row, language) when is_map(row) do
     sources = Map.get(row, "sources", %{})
 
@@ -350,8 +351,8 @@ defmodule SnakeBridge.Launch do
       Enum.all?(sources, fn {k, v} ->
         identifier?(k, 256) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_.]*\z/, k) and sha?(v)
       end) and
-      valid_members?(row) and
-      Enum.sort(Map.keys(Map.drop(row, ["sources", "members"]))) ==
+      valid_optional_fields?(row, language) and
+      Enum.sort(Map.keys(Map.drop(row, @optional_export_keys))) ==
         ~w(binding_id keywords language library name output parameters ref source_sha256 symbol) and
       row["language"] == language and export_name?(row["name"]) and
       library?(language, row["library"]) and callable?(language, row["symbol"]) and
@@ -362,20 +363,29 @@ defmodule SnakeBridge.Launch do
 
   defp export?(_, _), do: false
 
-  defp valid_members?(%{"language" => "python", "parameters" => [%{"type" => type} | _]} = row)
-       when type in ["raster", "bmp"] do
-    members = row["members"]
+  defp valid_optional_fields?(row, language) do
+    receiver_ok =
+      case Map.fetch(row, "receiver_type") do
+        :error ->
+          true
 
-    is_map(members) and
-      Enum.sort(Map.keys(members)) ==
-        ~w(close crop decode encode encoding formats metadata mode receiver size) and
-      Enum.all?(
-        Map.values(members),
-        &(is_binary(&1) and Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]{0,63}\z/, &1))
-      )
+        {:ok, r} ->
+          language == "python" and is_binary(r) and
+            Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_.]*\z/, r) and byte_size(r) <= 256
+      end
+
+    finalizer_ok =
+      case Map.fetch(row, "finalizer") do
+        :error ->
+          true
+
+        {:ok, f} ->
+          language == "python" and is_binary(f) and
+            Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, f)
+      end
+
+    receiver_ok and finalizer_ok
   end
-
-  defp valid_members?(row), do: not Map.has_key?(row, "members")
 
   defp export_ref?(row) do
     is_map(row["ref"]) and Enum.sort(Map.keys(row["ref"])) == ~w(interface_id operation_id) and
@@ -386,7 +396,9 @@ defmodule SnakeBridge.Launch do
     do: identifier?(name, 120) and Regex.match?(~r/\A[a-z][a-z0-9_]*[!?]?\z/, name)
 
   defp callable?("python", name),
-    do: identifier?(name, 256) and Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*\z/, name)
+    do:
+      identifier?(name, 256) and
+        Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\z/, name)
 
   defp callable?("rust", name),
     do:

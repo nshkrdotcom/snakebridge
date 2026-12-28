@@ -1,25 +1,309 @@
 defmodule SnakeBridge.Compiler.Static do
-  @moduledoc "Deterministic compiler for reviewed linked exports."
+  @moduledoc "General deterministic compiler for reviewed linked exports (Phase 3)."
   alias SnakeBridge.Compiler
   alias SnakeBridge.Compiler.SemanticIR
 
-  @types %{
+  @primitives %{
+    "unit" => "nil",
     "boolean" => "boolean()",
-    "json" => "term()",
+    "i8" => "integer()",
+    "i16" => "integer()",
+    "i32" => "integer()",
     "i64" => "integer()",
-    "float" => "float()",
-    "bytes" => "Snakepit.Core.Value.Bytes.t()",
+    "u8" => "non_neg_integer()",
+    "u16" => "non_neg_integer()",
+    "u32" => "non_neg_integer()",
+    "u64" => "non_neg_integer()",
+    "f32" => "float()",
+    "f64" => "float()",
     "string" => "String.t()",
-    "list" => "[integer()]",
-    "handle" => "Snakepit.Core.Handle.t()"
+    "bytes" => "Snakepit.Core.Value.Bytes.t()",
+    "json" => "term()"
   }
+
+  @rust_owned %{
+    "()" => "unit",
+    "bool" => "boolean",
+    "i8" => "i8",
+    "i16" => "i16",
+    "i32" => "i32",
+    "i64" => "i64",
+    "u8" => "u8",
+    "u16" => "u16",
+    "u32" => "u32",
+    "u64" => "u64",
+    "f32" => "f32",
+    "f64" => "f64",
+    "String" => "string",
+    "Vec<u8>" => "bytes",
+    "Vec<i64>" => %{"list" => "i64"},
+    "serde_json::Value" => "json",
+    "Value" => "json"
+  }
+
+  @rust_inputs Map.merge(@rust_owned, %{
+                 "&str" => "string",
+                 "&'static str" => "string",
+                 "&[u8]" => "bytes",
+                 "&serde_json::Value" => "json",
+                 "&Value" => "json"
+               })
+
+  @doc "Return true when the wire output type produces a Handle (directly or optionally)."
+  def returns_handle?(%{"handle" => _}), do: true
+  def returns_handle?(%{"option" => %{"handle" => _}}), do: true
+  def returns_handle?(_), do: false
+
+  @doc "Return true when any type descriptor contains a Handle."
+  def contains_handle?(%{"handle" => _}), do: true
+  def contains_handle?(%{"list" => elem}), do: contains_handle?(elem)
+  def contains_handle?(%{"map" => val}), do: contains_handle?(val)
+  def contains_handle?(%{"option" => inner}), do: contains_handle?(inner)
+
+  def contains_handle?(%{"tuple" => elems}) when is_list(elems),
+    do: Enum.any?(elems, &contains_handle?/1)
+
+  def contains_handle?(%{"record" => fields}) when is_list(fields),
+    do: Enum.any?(fields, &contains_handle?(&1["type"]))
+
+  def contains_handle?(%{"variant" => cases}) when is_map(cases),
+    do: Enum.any?(cases, fn {_, v} -> contains_handle?(v) end)
+
+  def contains_handle?(_), do: false
+
+  @doc "Format an Elixir typespec string for any closed wire type."
+  def typespec(t) when is_binary(t), do: Map.fetch!(@primitives, t)
+  def typespec(%{"handle" => _}), do: "Snakepit.Core.Handle.t()"
+  def typespec(%{"list" => elem}), do: "[#{typespec(elem)}]"
+  def typespec(%{"map" => val}), do: "%{optional(String.t()) => #{typespec(val)}}"
+
+  def typespec(%{"tuple" => elems}),
+    do: "[#{Enum.map_join(Enum.uniq(Enum.map(elems, &typespec/1)), " | ", & &1)}]"
+
+  def typespec(%{"option" => inner}), do: "#{typespec(inner)} | nil"
+  def typespec(%{"record" => _}), do: "map()"
+  def typespec(%{"enum" => %{"repr" => repr}}), do: typespec(repr)
+  def typespec(%{"flags" => _}), do: "non_neg_integer()"
+  def typespec(%{"variant" => _}), do: "map()"
+
+  @doc "Resolve a Rust input type string (with optional resource map) to a closed wire type."
+  def rust_input_type(type_str, resources \\ %{}) do
+    trimmed = String.trim(type_str)
+
+    cond do
+      Map.has_key?(@rust_inputs, trimmed) ->
+        {:ok, Map.fetch!(@rust_inputs, trimmed)}
+
+      String.starts_with?(trimmed, "&mut ") ->
+        inner = String.trim_leading(trimmed, "&mut ")
+
+        case lookup_resource(inner, resources) do
+          {:ok, kind, _} -> {:ok, %{"handle" => kind}, :borrow_mut}
+          :error -> :error
+        end
+
+      String.starts_with?(trimmed, "&") ->
+        inner = trimmed |> String.trim_leading("&") |> strip_lifetime()
+
+        case lookup_resource(inner, resources) do
+          {:ok, kind, _} -> {:ok, %{"handle" => kind}, :borrow}
+          :error -> :error
+        end
+
+      match?({:ok, _, _}, lookup_resource(trimmed, resources)) ->
+        {:ok, kind, _} = lookup_resource(trimmed, resources)
+        {:ok, %{"handle" => kind}, :consume}
+
+      String.starts_with?(trimmed, "Option<") and String.ends_with?(trimmed, ">") ->
+        inner = slice_generic(trimmed, "Option<")
+
+        case rust_input_type(inner, resources) do
+          {:ok, wire} -> {:ok, %{"option" => wire}}
+          _ -> :error
+        end
+
+      String.starts_with?(trimmed, "Vec<") and String.ends_with?(trimmed, ">") ->
+        inner = slice_generic(trimmed, "Vec<")
+
+        if inner == "u8" do
+          {:ok, "bytes"}
+        else
+          case rust_input_type(inner, resources) do
+            {:ok, wire} -> {:ok, %{"list" => wire}}
+            _ -> :error
+          end
+        end
+
+      true ->
+        :error
+    end
+  end
+
+  @doc "Resolve a Rust return type string (with optional resource map) to `{:ok, wire_type, info}`."
+  def rust_output_type(type_str, resources \\ %{}) do
+    trimmed = String.trim(type_str)
+
+    if String.starts_with?(trimmed, "Result<") and String.ends_with?(trimmed, ">") do
+      inner = slice_generic(trimmed, "Result<")
+      ok_str = first_generic_arg(inner)
+
+      case rust_non_result_output(ok_str, resources) do
+        {:ok, wire, info} -> {:ok, wire, Map.put(info, :fallible, true)}
+        :error -> :error
+      end
+    else
+      case rust_non_result_output(trimmed, resources) do
+        {:ok, wire, info} -> {:ok, wire, Map.put(info, :fallible, false)}
+        :error -> :error
+      end
+    end
+  end
+
+  defp rust_non_result_output("&'static str", _resources) do
+    {:ok, "string", %{static_str: true, resource: nil, option: false, tuple: nil}}
+  end
+
+  defp rust_non_result_output(trimmed, resources) do
+    cond do
+      Map.has_key?(@rust_owned, trimmed) ->
+        {:ok, Map.fetch!(@rust_owned, trimmed),
+         %{static_str: false, resource: nil, option: false, tuple: nil}}
+
+      match?({:ok, _, _}, lookup_resource(trimmed, resources)) ->
+        {:ok, kind, rust_ty} = lookup_resource(trimmed, resources)
+
+        {:ok, %{"handle" => kind},
+         %{static_str: false, resource: {kind, rust_ty}, option: false, tuple: nil}}
+
+      String.starts_with?(trimmed, "Option<") and String.ends_with?(trimmed, ">") ->
+        inner = slice_generic(trimmed, "Option<")
+
+        case rust_non_result_output(inner, resources) do
+          {:ok, wire, info} ->
+            {:ok, %{"option" => wire}, %{info | option: true}}
+
+          :error ->
+            :error
+        end
+
+      String.starts_with?(trimmed, "Vec<") and String.ends_with?(trimmed, ">") ->
+        inner = slice_generic(trimmed, "Vec<")
+
+        if inner == "u8" do
+          {:ok, "bytes", %{static_str: false, resource: nil, option: false, tuple: nil}}
+        else
+          case rust_non_result_output(inner, resources) do
+            {:ok, wire, %{resource: nil}} ->
+              {:ok, %{"list" => wire},
+               %{static_str: false, resource: nil, option: false, tuple: nil}}
+
+            _ ->
+              :error
+          end
+        end
+
+      String.starts_with?(trimmed, "(") and String.ends_with?(trimmed, ")") and trimmed != "()" ->
+        inner = String.slice(trimmed, 1, String.length(trimmed) - 2)
+        parts = split_top_level(inner, ?,)
+
+        resolved =
+          Enum.map(parts, fn p ->
+            case rust_non_result_output(p, resources) do
+              {:ok, wire, %{resource: nil}} -> {:ok, wire}
+              _ -> :error
+            end
+          end)
+
+        if parts != [] and Enum.all?(resolved, &match?({:ok, _}, &1)) do
+          wires = Enum.map(resolved, fn {:ok, w} -> w end)
+
+          {:ok, %{"tuple" => wires},
+           %{static_str: false, resource: nil, option: false, tuple: wires}}
+        else
+          :error
+        end
+
+      true ->
+        :error
+    end
+  end
+
+  defp lookup_resource(name, resources) when is_map(resources) do
+    short = name |> String.split("<") |> hd() |> String.split("::") |> List.last()
+
+    case Map.get(resources, name) || Map.get(resources, short) do
+      %{"kind" => kind, "rust_type" => rust_ty} -> {:ok, kind, rust_ty}
+      %{kind: kind, rust_type: rust_ty} -> {:ok, kind, rust_ty}
+      _ -> :error
+    end
+  end
+
+  defp strip_lifetime(s) do
+    case Regex.run(~r/\A'[A-Za-z0-9_]+\s+(.+)\z/, s) do
+      [_, rest] -> String.trim(rest)
+      _ -> String.trim(s)
+    end
+  end
+
+  defp slice_generic(str, prefix) do
+    pre_len = String.length(prefix)
+    String.slice(str, pre_len, String.length(str) - pre_len - 1) |> String.trim()
+  end
+
+  defp first_generic_arg(inner), do: inner |> split_top_level(?,) |> hd() |> String.trim()
+
+  defp split_top_level(text, sep) do
+    {parts, acc, _} =
+      text
+      |> String.to_charlist()
+      |> Enum.reduce({[], [], 0}, fn
+        ch, {parts, acc, 0} when ch == sep ->
+          {[acc |> Enum.reverse() |> List.to_string() |> String.trim() | parts], [], 0}
+
+        ch, {parts, acc, d} when ch in [?<, ?(, ?[] ->
+          {parts, [ch | acc], d + 1}
+
+        ch, {parts, acc, d} when ch in [?>, ?), ?]] ->
+          {parts, [ch | acc], max(d - 1, 0)}
+
+        ch, {parts, acc, d} ->
+          {parts, [ch | acc], d}
+      end)
+
+    [acc |> Enum.reverse() |> List.to_string() |> String.trim() | parts]
+    |> Enum.reverse()
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  def fallible?(out) when is_binary(out),
+    do: String.starts_with?(String.trim(out), "Result<")
+
+  def fallible?(_), do: false
+
+  @doc false
+  def direct_types(args, out, resources \\ %{}) do
+    with {:ok, output, out_info} <- rust_output_type(out, resources),
+         true <- length(args) <= 64,
+         parsed = Enum.map(args, &rust_input_type(&1, resources)),
+         true <- Enum.all?(parsed, &(&1 != :error)) do
+      inputs =
+        Enum.map(parsed, fn
+          {:ok, wire} -> {wire, nil}
+          {:ok, wire, mode} -> {wire, mode}
+        end)
+
+      {:ok, inputs, output, out_info}
+    else
+      _ -> nil
+    end
+  end
 
   defp emit(module, language, plan) do
     entries =
       for %{name: name, ir: ir, source: digest} = projection <- plan do
         identity = SemanticIR.identity(ir)
 
-        %{
+        base = %{
           "name" => name,
           "source_sha256" => digest,
           "library" => ir.origin.family,
@@ -31,13 +315,31 @@ defmodule SnakeBridge.Compiler.Static do
           "binding_id" => identity.binding_id,
           "ref" => Compiler.reference(identity)
         }
-        |> Map.merge(Map.get(projection, :evidence, %{}))
+
+        base =
+          if ir.kind != :call,
+            do: Map.put(base, "call_kind", to_string(ir.kind)),
+            else: base
+
+        base =
+          case Map.get(ir.lowering, :members) do
+            %{"receiver_type" => rt} when is_binary(rt) -> Map.put(base, "receiver_type", rt)
+            _ -> base
+          end
+
+        base =
+          case Map.get(ir.lowering, :members) do
+            %{"finalizer" => fin} when is_binary(fin) -> Map.put(base, "finalizer", fin)
+            _ -> base
+          end
+
+        Map.merge(base, Map.get(projection, :evidence, %{}))
       end
 
     exports = Compiler.Identity.ordered_json(entries)
 
     render = fn %{entry: e, doc: doc, arity: base} = projection ->
-      result = if e["output"] == "handle", do: :handle, else: :copy
+      result = if returns_handle?(e["output"]), do: :handle, else: :copy
       {fixed, optional} = Enum.split_with(e["parameters"], & &1.required)
       names = Enum.map(optional, & &1.name)
       args = Enum.with_index(fixed, fn rule, i -> {rule.name, "arg#{i}"} end)
@@ -49,7 +351,7 @@ defmodule SnakeBridge.Compiler.Static do
           end) <> "}"
 
       required = Enum.map_join(args, "", fn {_, v} -> ", " <> v end)
-      required_types = Enum.map_join(fixed, "", &(", " <> input_type(&1.type)))
+      required_types = Enum.map_join(fixed, "", &(", " <> typespec(&1.type)))
 
       Enum.map_join(Compiler.arities(projection), "\n", fn arity ->
         {params, types, options} =
@@ -61,11 +363,8 @@ defmodule SnakeBridge.Compiler.Static do
           e["name"],
           "ctx" <> required <> params,
           required_types <> types,
-          Map.fetch!(@types, e["output"]),
-          String.trim(
-            "Call #{e["library"]}.#{e["symbol"]}.\n\n" <>
-              projection_doc(get_in(fixed, [Access.at(0), :type]), doc)
-          ),
+          typespec(e["output"]),
+          String.trim("Call #{e["library"]}.#{e["symbol"]}.\n\n" <> doc),
           "SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots}, #{inspect(result)}#{options})"
         )
       end)
@@ -78,46 +377,7 @@ defmodule SnakeBridge.Compiler.Static do
     {%{artifact | source: IO.iodata_to_binary(Code.format_string!(artifact.source))}, exports}
   end
 
-  defp projection_doc("reader", _),
-    do: "Read compressed bytes in memory. Output beyond 262,144 bytes returns a completed error."
-
-  defp projection_doc("raster", _),
-    do:
-      "Inspect or crop a static RGB/RGBA PNG or 24-bit BMP. Coordinates are x, y, width, height in source pixels from the top left."
-
-  defp projection_doc("bmp", _),
-    do:
-      "Return [width, height] for a complete 24-bit uncompressed BMP with a 54-byte header and dimensions up to 4096."
-
-  defp projection_doc(_, doc), do: doc
-
-  defp input_type(type) when type in ["reader", "bmp", "json_bytes", "raster"],
-    do: @types["bytes"]
-
-  defp input_type(type), do: Map.fetch!(@types, type)
-
   defp hash(data), do: Base.encode16(:crypto.hash(:sha256, data), case: :lower)
-
-  @owned %{
-    "i64" => "i64",
-    "bool" => "boolean",
-    "f64" => "float",
-    "String" => "string",
-    "Vec<u8>" => "bytes",
-    "Vec<i64>" => "list"
-  }
-  @inputs Map.merge(@owned, %{"&str" => "string", "&[u8]" => "bytes"})
-  @fallible Map.new(@owned, fn {ty, domain} -> {"Result<#{ty},String>", domain} end)
-
-  def fallible?(out), do: Map.has_key?(@fallible, out)
-
-  @doc false
-  def direct_types(args, out) do
-    output = @owned[out] || @fallible[out]
-
-    if not is_nil(output) and length(args) <= 64 and Enum.all?(args, &Map.has_key?(@inputs, &1)),
-      do: {Enum.map(args, &Map.fetch!(@inputs, &1)), output}
-  end
 
   @doc false
   def emit_plan(module, rows, evidence_id) do
@@ -128,23 +388,15 @@ defmodule SnakeBridge.Compiler.Static do
 
     native =
       if language == "rust" do
-        functions =
+        plans =
           Map.new(rows, fn %{ir: ir} ->
-            {SemanticIR.identity(ir).binding_id,
-             %{
-               "args" => ir.lowering.args,
-               "reader_default" => ir.lowering.reader_default,
-               "result" => ir.lowering.result,
-               "limit" => ir.semantic[:output_limit],
-               "members" => ir.lowering.members,
-               "adapter" => ir.lowering.adapter
-             }}
+            {SemanticIR.identity(ir).binding_id, ir}
           end)
 
         [
           %{
             path: module <> "/main.rs",
-            source: dispatch(exports, fn e -> Map.fetch!(functions, e["binding_id"]) end)
+            source: dispatch(exports, fn e -> Map.fetch!(plans, e["binding_id"]) end)
           }
         ]
       else
@@ -163,174 +415,229 @@ defmodule SnakeBridge.Compiler.Static do
      }}
   end
 
-  @foreign ".map_err(|e|snakepit_guest::HandlerError::Foreign(e.to_string()))?"
-  defp call(path, %{"adapter" => action, "members" => s}, _)
-       when action in [:inspect_image, :crop_image] do
-    [lib | _] = String.split(path, "::")
-
-    {rect, emit} =
-      if action == :crop_image do
-        fields = Enum.map_join(1..4, ",", fn i -> "i64::read(args[#{i}],b)?" end)
-
-        {"let rect = [#{fields}]; let bounds = Some(rect);",
-         """
-         let [x,y,cw,ch] = rect;
-         let crop: #{lib}::#{s["surface"]} = image.#{s["crop"]}(x as u32,y as u32,cw as u32,ch as u32);
-         drop(image);
-         let mut out = vec![0u8;1_048_576];
-         let mut sink = Cursor::new(out.as_mut_slice());
-         crop.#{s["encode"]}(&mut sink,#{lib}::#{s["format"]}::#{s["png"]})#{@foreign};
-         let written = sink.position() as usize;
-         out.truncate(written);
-         out.write()
-         """}
-      else
-        {"let bounds = None;",
-         """
-         mode.describe(w,h).write()
-         """}
-      end
-
-    """
-    use snakebridge_guest::pixels::{checked,Format,Mode};
-    use std::io::Cursor;
-    let data = snakebridge_guest::linked::byte_slice(v,b)?;
-    #{rect}
-    let (fmt,w,h,mode) = checked(data,bounds)?;
-    let format = match fmt {Format::Bmp=>#{lib}::#{s["format"]}::#{s["bmp"]},Format::Png=>#{lib}::#{s["format"]}::#{s["png"]}};
-    let expected = match mode {Mode::Rgb=>#{lib}::#{s["mode"]}::#{s["rgb"]},Mode::Rgba=>#{lib}::#{s["mode"]}::#{s["rgba"]}};
-    let mut reader = #{lib}::#{s["reader"]}::#{s["create"]}(Cursor::new(data),format);
-    let mut limits = #{lib}::#{s["limits"]}::default();
-    limits.#{s["axis_x"]} = Some(w);
-    limits.#{s["axis_y"]} = Some(h);
-    limits.#{s["allocation"]} = Some(16_777_216);
-    reader.#{s["apply"]}(limits);
-    let image: #{lib}::#{s["surface"]} = reader.#{s["decode"]}()#{@foreign};
-    if image.#{s["width"]}()!=w || image.#{s["height"]}()!=h || image.#{s["color"]}()!=expected {
-      return Err(snakepit_guest::HandlerError::Foreign("inconsistent raster".into()));
-    }
-    #{emit}
-    """
+  defp variant_name(kind) do
+    kind
+    |> String.split("_", trim: true)
+    |> Enum.map_join("", &String.capitalize/1)
   end
 
-  defp call(path, %{"adapter" => :reader, "reader_default" => default, "limit" => limit}, _) do
-    level = if default, do: ", <#{default} as std::default::Default>::default()", else: ""
-
-    """
-    {
-      let data = snakebridge_guest::linked::byte_slice(v,b)?;
-      let reader: #{path |> String.split("::") |> Enum.drop(-1) |> Enum.join("::")}<&[u8]> = #{path}(data#{level});
-      let mut out = Vec::new();
-      std::io::Read::read_to_end(&mut std::io::Read::take(reader,#{limit + 1}),&mut out)#{@foreign};
-      if out.len()>#{limit} {return Err(snakepit_guest::HandlerError::Foreign("reader output limit".into()));}
-      out.write()
-    }
-    """
-  end
-
-  defp call(path, %{"adapter" => :serialize_json}, _) do
-    """
-    {
-       let value = snakebridge_guest::linked::Json::read(v,b)?;
-       let encoded = #{path}(&value)#{@foreign};
-       if encoded.len()>1_048_576 {return Err(snakepit_guest::HandlerError::Foreign("JSON result limit".into()));}
-       encoded.write()
-    }
-    """
-  end
-
-  defp call(path, %{"adapter" => adapter}, input)
-       when adapter in [:deserialize_json, :parse_json] do
-    write =
-      if adapter == :parse_json,
-        do: "parsed.write()",
-        else: "snakebridge_guest::linked::normalized_json(parsed)"
-
-    {read, arg} =
-      if input == "string",
-        do: {"String::read(v,b)?.into_bytes()", "std::str::from_utf8(&data)#{@foreign}"},
-        else: {"Vec::<u8>::read(v,b)?", "&data"}
-
-    """
-    {
-      let mut data = #{read};
-      snakebridge_guest::linked::signed_json(&mut data)?;
-      let parsed = #{path}::<snakebridge_guest::linked::Json>(#{arg})#{@foreign};
-      #{write}
-    }
-    """
-  end
-
-  defp call(path, %{"adapter" => :dimensions, "members" => s}, _) do
-    [crate | _] = String.split(path, "::")
-
-    """
-    {
-      let data = snakebridge_guest::linked::byte_slice(v,b)?;
-      let reader = #{crate}::#{s["reader"]}::#{s["create"]}(std::io::Cursor::new(data),#{crate}::#{s["format"]}::#{s["bmp"]});
-      let (width,height) = #{path}(reader)#{@foreign};
-      vec![i64::from(width),i64::from(height)].write()
-    }
-    """
-  end
-
-  defp call(path, %{"adapter" => :mime_type, "members" => s}, _) do
-    [lib | _] = String.split(path, "::")
-
-    """
-    let format: #{lib}::#{s["format"]} = #{path}(snakebridge_guest::linked::byte_slice(v,b)?)#{@foreign};
-    let mime: &str = format.#{s["mime"]}();
-    mime.to_owned().write()
-    """
-  end
-
-  defp call(path, %{"args" => inputs, "result" => out}, _) do
-    arguments =
-      Enum.map_join(Enum.with_index(inputs), ",", fn
-        {"&str", i} -> "snakebridge_guest::linked::text(args[#{i}])?"
-        {"&[u8]", i} -> "snakebridge_guest::linked::byte_slice(args[#{i}],b)?"
-        {type, i} -> "<#{type}>::read(args[#{i}],b)?"
-      end)
-
-    suffix = if fallible?(out), do: ".map_err(snakepit_guest::HandlerError::Foreign)?", else: ""
-
-    "let target: fn(#{Enum.join(inputs, ",")}) -> #{out} = #{path}; target(#{arguments})#{suffix}.write()"
+  defp collect_resources(entries, lookup) do
+    entries
+    |> Enum.flat_map(fn e ->
+      ir = lookup.(e)
+      mono = ir.lowering.monomorphization || %{}
+      Map.get(mono, :resources, [])
+    end)
+    |> Enum.uniq_by(&elem(&1, 0))
+    |> Enum.sort_by(&elem(&1, 0))
   end
 
   defp dispatch(exports, lookup) do
     entries = JSON.decode!(exports)
+    resources = collect_resources(entries, lookup)
+
+    resource_enum =
+      if resources == [] do
+        """
+        enum ResourceSlot {}
+        impl Resource for ResourceSlot {
+            fn kind(&self) -> &'static str { match *self {} }
+        }
+        """
+      else
+        variants =
+          Enum.map_join(resources, "\n", fn {kind, rust_ty} ->
+            "    #{variant_name(kind)}(#{rust_ty}),"
+          end)
+
+        arms =
+          Enum.map_join(resources, "\n", fn {kind, _} ->
+            "            Self::#{variant_name(kind)}(_) => \"#{kind}\","
+          end)
+
+        """
+        enum ResourceSlot {
+        #{variants}
+        }
+        impl Resource for ResourceSlot {
+            fn kind(&self) -> &'static str {
+                match self {
+        #{arms}
+                }
+            }
+        }
+        """
+      end
 
     arms =
       for e <- entries do
+        ir = lookup.(e)
         slots = JSON.encode!(Enum.map(e["parameters"], & &1["name"]))
-        input = get_in(e, ["parameters", Access.at(0), "type"])
-        target = lookup.(e)
-        init = if target["adapter"] in [nil, :direct], do: "", else: "let v=args[0];"
 
-        params =
-          cond do
-            e["parameters"] == [] ->
-              "_,_"
+        scoped =
+          returns_handle?(e["output"]) or
+            Enum.any?(e["parameters"], &contains_handle?(&1["type"]))
 
-            target["adapter"] == :direct and Enum.all?(target["args"], &(&1 == "&str")) ->
-              "args,_"
-
-            true ->
-              "args,b"
-          end
-
-        path = e["library"] <> "::" <> e["symbol"]
+        body = emit_rust_call(e, ir)
 
         """
-        Export{retain: #{e["output"] == "handle"},borrow: #{input == "handle"},name: "#{e["name"]}",operation:"#{e["ref"]["operation_id"]}",interface:"#{e["ref"]["interface_id"]}",
-          slots: &#{slots}, call: |#{params}| {#{init} #{call(path, target, input)}}},
+        Export {
+            scoped: #{scoped},
+            name: "#{e["name"]}",
+            operation: "#{e["ref"]["operation_id"]}",
+            interface: "#{e["ref"]["interface_id"]}",
+            slots: &#{slots},
+            call: |ctx, args, b| { #{body} },
+        },
         """
       end
 
     """
-    use snakebridge_guest::linked::{Export,Table,CopyValue};
-    static EXPORTS:&[Export]=&[#{arms}];
-    fn main()->Result<(), &'static str>{snakepit_guest::serve("#{hash(exports)}",&std::env::args().nth(1).ok_or("deployment")?,Table::new(EXPORTS)?)}
+    #![allow(irrefutable_let_patterns, unused_variables, dead_code)]
+    use snakebridge_guest::linked::{CopyValue, Export, Resource, Table};
+    #{resource_enum}
+    static EXPORTS: &[Export<ResourceSlot>] = &[
+    #{Enum.join(arms, "\n")}
+    ];
+    fn main() -> Result<(), &'static str> {
+        snakepit_guest::serve(
+            "#{hash(exports)}",
+            &std::env::args().nth(1).ok_or("deployment")?,
+            Table::new(EXPORTS)?,
+        )
+    }
     """
+  end
+
+  defp emit_rust_call(entry, ir) do
+    mono = ir.lowering.monomorphization || %{}
+    rust_args = ir.lowering.args || []
+    params = entry["parameters"]
+    out_info = Map.get(mono, :out_info, %{})
+    impl_trait = Map.get(mono, :impl_trait)
+    call_path = Map.get(mono, :rust_path, entry["library"] <> "::" <> entry["symbol"])
+    method_name = Map.get(mono, :method_name)
+
+    {decls, exprs} =
+      params
+      |> Enum.with_index()
+      |> Enum.map(fn {param, idx} ->
+        rust_ty = Enum.at(rust_args, idx)
+        decode_rust_arg(param, rust_ty, idx)
+      end)
+      |> Enum.unzip()
+
+    invoke_expr =
+      cond do
+        ir.kind == :method and is_binary(impl_trait) ->
+          [recv | rest] = exprs
+          "#{impl_trait}::#{method_name}(#{Enum.join([recv | rest], ", ")})"
+
+        ir.kind == :method ->
+          [recv | rest] = exprs
+          "(#{recv}).#{method_name}(#{Enum.join(rest, ", ")})"
+
+        true ->
+          "#{call_path}(#{Enum.join(exprs, ", ")})"
+      end
+
+    call_stmt =
+      if Map.get(out_info, :fallible, false) do
+        "let out = #{invoke_expr}.map_err(|e| snakepit_guest::HandlerError::Foreign(e.to_string()))?;"
+      else
+        "let out = #{invoke_expr};"
+      end
+
+    encode_stmt = encode_rust_result(entry["output"], out_info)
+
+    Enum.join(decls ++ [call_stmt, encode_stmt], "\n")
+  end
+
+  defp decode_rust_arg(%{"type" => %{"handle" => kind}} = param, rust_ty, idx) do
+    var = variant_name(kind)
+    mode = Map.get(param, "mode", "borrow")
+
+    case mode do
+      "borrow_mut" ->
+        {"let ResourceSlot::#{var}(ref mut a#{idx}) = *ctx.borrow_mut(args[#{idx}], \"#{kind}\")? else { return Err(\"handle kind\".into()); };",
+         "a#{idx}"}
+
+      "consume" ->
+        {"let ResourceSlot::#{var}(a#{idx}) = ctx.take(args[#{idx}], \"#{kind}\")? else { return Err(\"handle kind\".into()); };",
+         "a#{idx}"}
+
+      _ ->
+        expr =
+          if kind == "buffer" and rust_ty == "&[u8]",
+            do: "a#{idx}.as_slice()",
+            else: "a#{idx}"
+
+        {"let ResourceSlot::#{var}(ref a#{idx}) = *ctx.borrow(args[#{idx}], \"#{kind}\")? else { return Err(\"handle kind\".into()); };",
+         expr}
+    end
+  end
+
+  defp decode_rust_arg(%{"type" => "string"}, "&str", idx) do
+    {"let a#{idx} = snakebridge_guest::linked::text(args[#{idx}])?;", "a#{idx}"}
+  end
+
+  defp decode_rust_arg(%{"type" => "bytes"}, "&[u8]", idx) do
+    {"let a#{idx} = snakebridge_guest::linked::byte_slice(args[#{idx}], b)?;", "a#{idx}"}
+  end
+
+  defp decode_rust_arg(%{"type" => "json"}, rust_ty, idx)
+       when rust_ty in ["&serde_json::Value", "&Value"] do
+    {"let a#{idx} = snakebridge_guest::linked::Json::read(args[#{idx}], b)?;", "&a#{idx}"}
+  end
+
+  defp decode_rust_arg(%{"type" => "json"}, _, idx) do
+    {"let a#{idx} = snakebridge_guest::linked::Json::read(args[#{idx}], b)?;", "a#{idx}"}
+  end
+
+  defp decode_rust_arg(%{"type" => %{"list" => _}}, rust_ty, idx) do
+    inner = slice_generic(rust_ty, "Vec<")
+
+    {"let a#{idx} = snakebridge_guest::linked::read_list::<#{inner}>(args[#{idx}], b)?;",
+     "a#{idx}"}
+  end
+
+  defp decode_rust_arg(%{"type" => %{"option" => _}}, rust_ty, idx) do
+    inner = slice_generic(rust_ty, "Option<")
+
+    {"let a#{idx} = snakebridge_guest::linked::read_option::<#{inner}>(args[#{idx}], b)?;",
+     "a#{idx}"}
+  end
+
+  defp decode_rust_arg(_, rust_ty, idx) do
+    {"let a#{idx} = <#{rust_ty}>::read(args[#{idx}], b)?;", "a#{idx}"}
+  end
+
+  defp encode_rust_result(%{"handle" => kind}, _info) do
+    "ctx.retain(ResourceSlot::#{variant_name(kind)}(out))"
+  end
+
+  defp encode_rust_result(%{"option" => %{"handle" => kind}}, _info) do
+    "ctx.retain_option(out.map(ResourceSlot::#{variant_name(kind)}))"
+  end
+
+  defp encode_rust_result("string", %{static_str: true}) do
+    "out.to_owned().write()"
+  end
+
+  defp encode_rust_result(%{"tuple" => elems}, _info) do
+    parts = Enum.map_join(0..(length(elems) - 1), ", ", &"out.#{&1}.write()")
+    "snakebridge_guest::linked::write_tuple(vec![#{parts}])"
+  end
+
+  defp encode_rust_result(%{"list" => _}, _info) do
+    "snakebridge_guest::linked::write_list(out)"
+  end
+
+  defp encode_rust_result(%{"option" => _}, _info) do
+    "snakebridge_guest::linked::write_option(out)"
+  end
+
+  defp encode_rust_result(_, _info) do
+    "out.write()"
   end
 end

@@ -180,4 +180,130 @@ defmodule SnakeBridge.UnifiedIRTest do
              receiver: false
            }
   end
+
+  test "Phase 3 general Rust lowering emits typed ResourceSlot, borrow_mut, consume, trait methods, and excludes borrowed returns" do
+    digest = String.duplicate("a", 64)
+
+    items = [
+      %{
+        "owner" => true,
+        "owner_name" => "GzEncoder",
+        "owner_generics" => ["W"],
+        "parameterized_owner" => true,
+        "name" => "new",
+        "declared_in" => ["flate2", "write", "GzEncoder"],
+        "declared_name" => "new",
+        "args" => [%{"binder" => "owner", "index" => 0}],
+        "result" => "GzEncoder<W>",
+        "generic" => false,
+        "generics" => [],
+        "receiver" => nil,
+        "restricted" => false,
+        "conditions" => [],
+        "loss_reasons" => [],
+        "doc" => "Construct encoder"
+      },
+      %{
+        "owner" => true,
+        "owner_name" => "GzEncoder",
+        "owner_generics" => ["W"],
+        "impl_trait" => "std::io::Write",
+        "parameterized_owner" => true,
+        "name" => "write_all",
+        "declared_in" => ["flate2", "write", "GzEncoder"],
+        "declared_name" => "write_all",
+        "args" => ["self", "&[u8]"],
+        "result" => "Result<(),Error>",
+        "generic" => false,
+        "generics" => [],
+        "receiver" => %{"kind" => "borrow_mut"},
+        "restricted" => false,
+        "conditions" => [],
+        "loss_reasons" => [],
+        "doc" => "Write bytes"
+      },
+      %{
+        "owner" => true,
+        "owner_name" => "GzEncoder",
+        "owner_generics" => ["W"],
+        "parameterized_owner" => true,
+        "name" => "finish",
+        "declared_in" => ["flate2", "write", "GzEncoder"],
+        "declared_name" => "finish",
+        "args" => ["self"],
+        "result" => "Result<W,Error>",
+        "generic" => false,
+        "generics" => [],
+        "receiver" => %{"kind" => "consume"},
+        "restricted" => false,
+        "conditions" => [],
+        "loss_reasons" => [],
+        "doc" => "Finish stream"
+      },
+      %{
+        "owner" => true,
+        "owner_name" => "Regex",
+        "owner_generics" => [],
+        "parameterized_owner" => false,
+        "name" => "find",
+        "declared_in" => ["regex", "Regex"],
+        "declared_name" => "find",
+        "args" => ["self", "&str"],
+        "result" => "Option<Match>",
+        "generic" => false,
+        "generics" => [],
+        "receiver" => %{"kind" => "borrow"},
+        "restricted" => false,
+        "conditions" => [],
+        "loss_reasons" => [
+          %{"reason" => "borrowed_return_lifetime", "detail" => "borrows haystack"}
+        ],
+        "doc" => "Borrowed return excluded"
+      }
+    ]
+
+    mod = %{
+      "namespace" => "flate2",
+      "source_sha256" => digest,
+      "items" => items,
+      "resolution" => %{"crate" => "flate2"},
+      "sources" => %{},
+      "module_conditions" => %{}
+    }
+
+    policy = %{
+      resources: %{
+        "GzEncoder" => %{
+          "kind" => "gz_encoder",
+          "rust_type" => "flate2::write::GzEncoder<Vec<u8>>"
+        },
+        "Regex" => %{"kind" => "regex", "rust_type" => "regex::Regex"}
+      }
+    }
+
+    spec = LinkedFrontend.library(:rust, "GeneralRust", [mod], policy)
+    {:ok, plan} = Surface.plan([spec], :preferred)
+    review = Surface.review(plan)
+    entries = hd(review.libraries).entries
+
+    find_entry = Enum.find(entries, &(&1.route == "flate2::Regex::find"))
+    assert find_entry.status == "unsupported"
+    assert find_entry.reason == "borrowed_return_lifetime"
+
+    {:ok, [%{guest: [exports_file, main_rs]}]} = Surface.emit(plan)
+    exports = JSON.decode!(exports_file.source)
+
+    assert Enum.map(exports, & &1["name"]) == [
+             "gz_encoder_finish",
+             "gz_encoder_new",
+             "gz_encoder_write_all"
+           ]
+
+    assert main_rs.source =~ "enum ResourceSlot"
+    assert main_rs.source =~ "GzEncoder(flate2::write::GzEncoder<Vec<u8>>)"
+    assert main_rs.source =~ "ctx.borrow_mut"
+    assert main_rs.source =~ "std::io::Write::write_all"
+    assert main_rs.source =~ "ctx.take"
+    assert main_rs.source =~ "ctx.retain(ResourceSlot::GzEncoder"
+  end
 end

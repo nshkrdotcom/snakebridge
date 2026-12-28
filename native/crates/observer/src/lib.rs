@@ -726,6 +726,7 @@ fn collect_namespace_items(
                 root_alias,
                 &public_name,
                 None,
+                None,
                 false,
                 &[],
                 &entry.canonical_path,
@@ -791,6 +792,7 @@ fn emit_inherent_methods(
 
     let owner_type_params = extract_type_param_names(inner_obj.and_then(|v| v.get("generics")));
     let parameterized_owner = !owner_type_params.is_empty();
+    let mut emitted_write_all = false;
 
     for impl_id in impl_ids {
         let impl_id_str = json_id_to_string(impl_id);
@@ -800,8 +802,58 @@ fn emit_inherent_methods(
         let Some(impl_inner) = impl_json.pointer("/inner/impl") else {
             continue;
         };
-        // Inherent impls only (trait == null)
-        if !impl_inner.get("trait").map(Value::is_null).unwrap_or(false) {
+        if let Some(trait_path) = impl_inner.pointer("/trait/path").and_then(Value::as_str) {
+            // Support standard `std::io::Write` trait methods (`write_all`) on any implementing type.
+            if !emitted_write_all
+                && (trait_path == "Write"
+                    || trait_path.ends_with("::Write")
+                    || trait_path.ends_with("::io::Write"))
+            {
+                let mut m_canon = owner_canon.to_vec();
+                m_canon.push("write_all".to_owned());
+                let synthetic = json!({
+                    "name": "write_all",
+                    "docs": "Write an entire byte buffer via std::io::Write::write_all.",
+                    "deprecation": Value::Null,
+                    "inner": {
+                        "function": {
+                            "header": {"is_unsafe": false, "is_async": false, "abi": "Rust"},
+                            "generics": {"params": [], "where_predicates": []},
+                            "sig": {
+                                "is_c_variadic": false,
+                                "inputs": [
+                                    ["self", {"borrowed_ref": {"is_mutable": true, "type": {"generic": "Self"}}}],
+                                    ["buf", {"borrowed_ref": {"is_mutable": false, "type": {"slice": {"primitive": "u8"}}}}]
+                                ],
+                                "output": {
+                                    "resolved_path": {
+                                        "path": "Result",
+                                        "args": {"angle_bracketed": {"args": [
+                                            {"type": {"tuple": []}},
+                                            {"type": {"resolved_path": {"path": "Error"}}}
+                                        ]}}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+                items.push(build_function_item(
+                    loaded,
+                    tc,
+                    root_alias,
+                    "write_all",
+                    Some(owner_public_name),
+                    Some("std::io::Write"),
+                    parameterized_owner,
+                    &owner_type_params,
+                    &m_canon,
+                    &[],
+                    false,
+                    &synthetic,
+                ));
+                emitted_write_all = true;
+            }
             continue;
         }
         let impl_type_params = extract_type_param_names(impl_inner.get("generics"));
@@ -846,6 +898,7 @@ fn emit_inherent_methods(
                 root_alias,
                 m_name,
                 Some(owner_public_name),
+                None,
                 parameterized_owner,
                 &effective_owner_params,
                 &m_canon,
@@ -1062,6 +1115,7 @@ fn collect_external_reexports(
                             root_alias,
                             &use_name,
                             None,
+                            None,
                             false,
                             &[],
                             &target_canon,
@@ -1107,6 +1161,7 @@ fn build_function_item(
     root_alias: &str,
     public_name: &str,
     owner_name: Option<&str>,
+    impl_trait: Option<&str>,
     parameterized_owner: bool,
     owner_type_params: &[String],
     canonical_path: &[String],
@@ -1137,7 +1192,12 @@ fn build_function_item(
         .unwrap_or(false);
 
     let method_type_params = extract_type_param_names(Some(generics));
-    let generic = !method_type_params.is_empty();
+    let auto_monomorph = detect_auto_monomorph(generics);
+    let all_auto_monomorph = !method_type_params.is_empty()
+        && method_type_params
+            .iter()
+            .all(|p| auto_monomorph.contains_key(p));
+    let generic = !method_type_params.is_empty() && !all_auto_monomorph;
 
     let inputs = sig
         .get("inputs")
@@ -1171,11 +1231,15 @@ fn build_function_item(
             if contains_raw_ptr(param_ty) {
                 has_raw_ptr = true;
             }
-            args.push(render_arg_type(
-                param_ty,
-                owner_type_params,
-                &method_type_params,
-            ));
+            if let Some(mono) = resolve_auto_monomorph_arg(param_ty, &auto_monomorph) {
+                args.push(Value::String(mono));
+            } else {
+                args.push(render_arg_type(
+                    param_ty,
+                    owner_type_params,
+                    &method_type_params,
+                ));
+            }
         }
     }
 
@@ -1185,7 +1249,7 @@ fn build_function_item(
         if contains_raw_ptr(output_val) {
             has_raw_ptr = true;
         }
-        render_type_string(output_val)
+        render_output_type(loaded, output_val)
     };
 
     let borrowed_return = !output_val.is_null() && contains_borrowed_lifetime(output_val);
@@ -1283,7 +1347,7 @@ fn build_function_item(
             "canonical_path": canonical_path,
             "kind": if owner_name.is_some() { "method" } else { "function" },
             "impl_owner": owner_name,
-            "impl_trait": Value::Null,
+            "impl_trait": impl_trait,
         },
         "build_config": {
             "target_triple": tc.host,
@@ -1298,6 +1362,8 @@ fn build_function_item(
     json!({
         "owner": owner_name.map(|_| true),
         "owner_name": owner_name,
+        "owner_generics": owner_type_params,
+        "impl_trait": impl_trait,
         "parameterized_owner": parameterized_owner,
         "name": public_name,
         "declared_in": declared_in,
@@ -1306,6 +1372,7 @@ fn build_function_item(
         "result": result_str,
         "generic": generic,
         "generics": method_type_params,
+        "auto_monomorph": auto_monomorph,
         "generic_conversion": generic_conversion,
         "receiver": receiver,
         "restricted": restricted,
@@ -1366,11 +1433,13 @@ fn render_type_string(ty: &Value) -> String {
             .get("is_mutable")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let is_static = br.get("lifetime").and_then(Value::as_str) == Some("'static");
         let inner = br.get("type").map(render_type_string).unwrap_or_default();
-        return if is_mut {
-            format!("&mut {inner}")
-        } else {
-            format!("&{inner}")
+        return match (is_mut, is_static) {
+            (true, true) => format!("&'static mut {inner}"),
+            (true, false) => format!("&mut {inner}"),
+            (false, true) => format!("&'static {inner}"),
+            (false, false) => format!("&{inner}"),
         };
     }
     if let Some(slice_inner) = ty.get("slice") {
@@ -1575,9 +1644,135 @@ fn push_trait_bound_names(bs: &[Value], out: &mut Vec<String>) {
     }
 }
 
+fn render_output_type(loaded: &LoadedCrate, ty: &Value) -> String {
+    if let Some(rp) = ty.get("resolved_path") {
+        if let Some(id_val) = rp.get("id") {
+            let id_str = json_id_to_string(id_val);
+            if let Some(alias_ty) = loaded
+                .raw
+                .pointer(&format!("/index/{id_str}/inner/type_alias/type"))
+            {
+                if let Some(alias_rp) = alias_ty.get("resolved_path") {
+                    let alias_path = alias_rp.get("path").and_then(Value::as_str).unwrap_or("");
+                    if alias_path.rsplit("::").next() == Some("Result") {
+                        let ok_arg = rp
+                            .pointer("/args/angle_bracketed/args/0/type")
+                            .map(render_type_string)
+                            .unwrap_or_else(|| "()".to_owned());
+                        let err_arg = alias_rp
+                            .pointer("/args/angle_bracketed/args/1/type")
+                            .map(render_type_string)
+                            .unwrap_or_else(|| "Error".to_owned());
+                        return format!("Result<{ok_arg},{err_arg}>");
+                    }
+                }
+            }
+        }
+    }
+    render_type_string(ty)
+}
+
+/// Crubit-style automatic bounded trait monomorphization:
+/// `T: AsRef<[u8]> => &[u8]`, `T: AsRef<str> => &str`, `T: Into<U> => U`.
+fn detect_auto_monomorph(generics: &Value) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut all_bounds: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
+    if let Some(params) = generics.get("params").and_then(Value::as_array) {
+        for p in params {
+            if let Some(name) = p.get("name").and_then(Value::as_str) {
+                if let Some(bs) = p.pointer("/kind/type/bounds").and_then(Value::as_array) {
+                    all_bounds
+                        .entry(name.to_owned())
+                        .or_default()
+                        .extend(bs.iter());
+                }
+            }
+        }
+    }
+    if let Some(preds) = generics.get("where_predicates").and_then(Value::as_array) {
+        for pred in preds {
+            if let Some(bp) = pred.get("bound_predicate") {
+                if let Some(name) = bp.pointer("/type/generic").and_then(Value::as_str) {
+                    if let Some(bs) = bp.get("bounds").and_then(Value::as_array) {
+                        all_bounds
+                            .entry(name.to_owned())
+                            .or_default()
+                            .extend(bs.iter());
+                    }
+                }
+            }
+        }
+    }
+    for (param, bs) in all_bounds {
+        if let Some(concrete) = resolve_bounds_to_concrete(&bs) {
+            out.insert(param, concrete);
+        }
+    }
+    out
+}
+
+fn resolve_bounds_to_concrete(bounds: &[&Value]) -> Option<String> {
+    for b in bounds {
+        let Some(tr) = b.pointer("/trait_bound/trait") else {
+            continue;
+        };
+        let short = tr
+            .get("path")
+            .and_then(Value::as_str)
+            .and_then(|p| p.rsplit("::").next())
+            .unwrap_or("");
+        let first_arg = tr
+            .pointer("/args/angle_bracketed/args/0/type")
+            .map(render_type_string);
+        match (short, first_arg.as_deref()) {
+            ("AsRef", Some("[u8]")) => return Some("&[u8]".to_owned()),
+            ("AsRef", Some("str")) => return Some("&str".to_owned()),
+            ("Into", Some(target))
+                if matches!(
+                    target,
+                    "String"
+                        | "Vec<u8>"
+                        | "bool"
+                        | "i8"
+                        | "i16"
+                        | "i32"
+                        | "i64"
+                        | "u8"
+                        | "u16"
+                        | "u32"
+                        | "u64"
+                        | "f32"
+                        | "f64"
+                ) =>
+            {
+                return Some(target.to_owned())
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn resolve_auto_monomorph_arg(ty: &Value, auto: &BTreeMap<String, String>) -> Option<String> {
+    if let Some(g) = ty.get("generic").and_then(Value::as_str) {
+        return auto.get(g).cloned();
+    }
+    if let Some(bs) = ty.get("impl_trait").and_then(Value::as_array) {
+        let refs: Vec<&Value> = bs.iter().collect();
+        return resolve_bounds_to_concrete(&refs);
+    }
+    None
+}
+
 fn contains_borrowed_lifetime(ty: &Value) -> bool {
-    if ty.get("borrowed_ref").is_some() {
-        return true;
+    if let Some(br) = ty.get("borrowed_ref") {
+        if br.get("lifetime").and_then(Value::as_str) != Some("'static") {
+            return true;
+        }
+        return br
+            .get("type")
+            .map(contains_borrowed_lifetime)
+            .unwrap_or(false);
     }
     if let Some(rp) = ty.get("resolved_path") {
         if let Some(args) = rp
@@ -1791,6 +1986,19 @@ pub use glob_mod::*;
 pub use dep_alias::ext_helper as reexported_ext;
 gen_fn!(macro_fn);
 pub fn borrowed_ret<'a>(s: &'a str) -> &'a str { s }
+pub fn static_label() -> &'static str { "ok" }
+pub fn take_as_ref_bytes<B: AsRef<[u8]>>(b: B) -> usize { b.as_ref().len() }
+pub fn take_impl_str(s: impl AsRef<str>) -> String { s.as_ref().to_owned() }
+pub fn take_into_string<S: Into<String>>(s: S) -> String { s.into() }
+pub struct Sink(Vec<u8>);
+impl Sink {
+    pub fn new() -> Self { Self(Vec::new()) }
+    pub fn finish(self) -> Vec<u8> { self.0 }
+}
+impl std::io::Write for Sink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> { self.0.extend_from_slice(buf); Ok(buf.len()) }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
 "#,
         )
         .unwrap();
@@ -1848,7 +2056,8 @@ pub fn borrowed_ret<'a>(s: &'a str) -> &'a str { s }
             json!("1.2.3")
         );
 
-        // 5. Borrowed return classified as unsupported with CaptureLossReason
+        // 5. Borrowed return classified as unsupported with CaptureLossReason,
+        //    while &'static str is direct (not borrowing an input lifetime)
         let br = by_name("borrowed_ret").expect("borrowed_ret discovered");
         assert_eq!(br["eligibility"], json!("unsupported"));
         assert!(br["loss_reasons"]
@@ -1856,6 +2065,33 @@ pub fn borrowed_ret<'a>(s: &'a str) -> &'a str { s }
             .unwrap()
             .iter()
             .any(|l| l["reason"] == "borrowed_return_lifetime"));
+        let sl = by_name("static_label").expect("static_label discovered");
+        assert_eq!(sl["eligibility"], json!("direct"));
+
+        // 6. Crubit-style automatic bounded trait monomorphization
+        let arb = by_name("take_as_ref_bytes").expect("take_as_ref_bytes");
+        assert_eq!(arb["generic"], json!(false));
+        assert_eq!(arb["args"], json!(["&[u8]"]));
+        assert_eq!(arb["eligibility"], json!("direct"));
+        let ais = by_name("take_impl_str").expect("take_impl_str");
+        assert_eq!(ais["args"], json!(["&str"]));
+        assert_eq!(ais["eligibility"], json!("direct"));
+        let into_s = by_name("take_into_string").expect("take_into_string");
+        assert_eq!(into_s["args"], json!(["String"]));
+        assert_eq!(into_s["eligibility"], json!("direct"));
+
+        // 7. Standard std::io::Write trait impl emits write_all alongside inherent methods
+        let write_all = items
+            .iter()
+            .find(|i| i["owner_name"] == "Sink" && i["name"] == "write_all")
+            .expect("Sink::write_all discovered via std::io::Write impl");
+        assert_eq!(write_all["impl_trait"], json!("std::io::Write"));
+        assert_eq!(write_all["receiver"]["kind"], json!("borrow_mut"));
+        let finish = items
+            .iter()
+            .find(|i| i["owner_name"] == "Sink" && i["name"] == "finish")
+            .expect("Sink::finish");
+        assert_eq!(finish["receiver"]["kind"], json!("consume"));
 
         let _ = fs::remove_dir_all(&root);
     }

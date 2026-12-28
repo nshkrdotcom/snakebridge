@@ -5,25 +5,102 @@
     "module": "PythonExamples",
     "profile": "linked",
     "runtime_observation": true,
-    "modules": ["markdown", "orjson", "gzip", "PIL.Image"],
-    "rename": {"markdown.markdown": "render", "PIL.Image.open": "dimensions", "gzip.open": "decompress"},
-    "alternatives": {"orjson": [["bytes", "bytes"], ["Any", "json"]]},
-    "receivers": {"PIL.Image": ["Image"]},
+    "modules": ["markdown", "orjson", "gzip", "io", "PIL.Image", "httpx"],
+    "receivers": {
+      "io": ["BytesIO"],
+      "PIL.Image": ["Image"],
+      "httpx": ["Client", "Request", "Response"]
+    },
+    "resources": {
+      "io.BytesIO": {"kind": "bytes_io", "finalizer": "close"},
+      "PIL.Image.Image": {"kind": "pil_image", "finalizer": "close"},
+      "httpx.Client": {"kind": "httpx_client", "finalizer": "close"},
+      "httpx.Request": {"kind": "httpx_request"},
+      "httpx.Response": {"kind": "httpx_response"}
+    },
+    "consume": [
+      "io.BytesIO.close",
+      "PIL.Image.Image.close",
+      "httpx.Client.close"
+    ],
+    "rename": {
+      "markdown.markdown": "render",
+      "PIL.Image.open": "open_image"
+    },
+    "alternatives": {
+      "orjson": [["bytes", "bytes"], ["Any", "json"]]
+    },
     "keywords": {
       "gzip.compress": {"compresslevel": [0, 9], "mtime": [0, 4294967295, null]},
-      "orjson.dumps": {"option": "OPT_INDENT_2"}
-    },
-    "types": {"gzip.compress": ["bytes", "bytes"]},
-    "conversions": {
-      "orjson.loads": "deserialize_json",
-      "gzip.compress": "copy_bytes",
-      "gzip.open": "binary_reader",
-      "PIL.Image.open": {
-        "receiver": "Image", "formats": "formats", "size": "size", "mode": "mode",
-        "decode": "load", "crop": "crop", "encode": "save", "close": "close",
-        "metadata": "info", "encoding": "format"
+      "orjson.dumps": {"option": "OPT_INDENT_2"},
+      "io.BytesIO": {"initial_bytes": {"type": "bytes"}},
+      "PIL.Image.Image.crop": {"box": {"type": {"tuple": ["i64", "i64", "i64", "i64"]}, "nullable": true}},
+      "httpx.Client": {"base_url": {"type": "string"}, "timeout": {"type": "f64", "nullable": true}},
+      "httpx.Client.build_request": {
+        "content": {"type": "bytes", "nullable": true},
+        "params": {"type": {"map": "string"}, "nullable": true},
+        "headers": {"type": {"map": "string"}, "nullable": true},
+        "timeout": {"type": "f64", "nullable": true}
+      },
+      "httpx.Response": {
+        "content": {"type": "bytes", "nullable": true},
+        "text": {"type": "string", "nullable": true}
       }
-    }
+    },
+    "types": {
+      "orjson.loads": ["bytes", "json"],
+      "gzip.compress": ["bytes", "bytes"],
+      "gzip.decompress": ["bytes", "bytes"],
+      "io.BytesIO": [{"handle": "bytes_io"}],
+      "io.BytesIO.close": ["unit"],
+      "PIL.Image.open": [{"handle": "bytes_io"}, {"handle": "pil_image"}],
+      "PIL.Image.Image.size": [{"tuple": ["i64", "i64"]}],
+      "PIL.Image.Image.mode": ["string"],
+      "PIL.Image.Image.crop": [{"handle": "pil_image"}],
+      "PIL.Image.Image.tobytes": ["bytes"],
+      "PIL.Image.Image.close": ["unit"],
+      "httpx.Client": [{"handle": "httpx_client"}],
+      "httpx.Client.build_request": ["string", "string", {"handle": "httpx_request"}],
+      "httpx.Client.is_closed": ["boolean"],
+      "httpx.Client.close": ["unit"],
+      "httpx.Request.read": ["bytes"],
+      "httpx.Request.content": ["bytes"],
+      "httpx.Response": ["i64", {"handle": "httpx_response"}],
+      "httpx.Response.text": ["string"],
+      "httpx.Response.is_success": ["boolean"],
+      "httpx.Response.json": ["json"]
+    },
+    "preferred": [
+      "markdown.markdown",
+      "orjson.dumps",
+      "orjson.loads",
+      "gzip.compress",
+      "gzip.decompress",
+      "io.BytesIO",
+      "io.BytesIO.close",
+      "PIL.Image.open",
+      "PIL.Image.Image.size",
+      "PIL.Image.Image.mode",
+      "PIL.Image.Image.crop",
+      "PIL.Image.Image.tobytes",
+      "PIL.Image.Image.close",
+      "PIL.Image.getmodebands",
+      "PIL.Image.getmodebase",
+      "PIL.Image.getmodetype",
+      "PIL.Image.o32be",
+      "PIL.Image.o32le",
+      "PIL.Image.i32le",
+      "httpx.Client",
+      "httpx.Client.build_request",
+      "httpx.Client.is_closed",
+      "httpx.Client.close",
+      "httpx.Request.read",
+      "httpx.Request.content",
+      "httpx.Response",
+      "httpx.Response.text",
+      "httpx.Response.is_success",
+      "httpx.Response.json"
+    ]
   },
   {
     "language": "rust",
@@ -31,30 +108,75 @@
     "module": "RustExamples",
     "profile": "linked",
     "manifest": "rust/Cargo.toml",
-    "modules": ["example_api", "serde_json", "flate2::read", "image"],
-    "conversions": {
-      "serde_json::from_slice": "json",
-      "serde_json::from_str": "json",
-      "serde_json::to_string": "json",
-      "serde_json::to_string_pretty": "json",
-      "serde_json::to_vec": "json",
-      "serde_json::to_vec_pretty": "json",
-      "flate2::read::GzDecoder::new": "reader",
-      "flate2::read::DeflateDecoder::new": "reader",
-      "flate2::read::ZlibDecoder::new": "reader",
-      "flate2::read::MultiGzDecoder::new": "reader",
-      "flate2::read::GzEncoder::new": {"reader_default": "flate2::Compression"},
-      "flate2::read::DeflateEncoder::new": {"reader_default": "flate2::Compression"},
-      "flate2::read::ZlibEncoder::new": {"reader_default": "flate2::Compression"},
-      "image::guess_format": {"format": "ImageFormat", "mime": "to_mime_type"},
-      "image::ImageReader::into_dimensions": {
-        "features": ["bmp", "png"], "reader": "ImageReader", "create": "with_format", "format": "ImageFormat",
-        "bmp": "Bmp", "png": "Png", "limits": "Limits", "apply": "limits",
-        "axis_x": "max_image_width", "axis_y": "max_image_height", "allocation": "max_alloc",
-        "decode": "decode", "surface": "DynamicImage", "width": "width", "height": "height",
-        "color": "color", "mode": "ColorType", "rgb": "Rgb8", "rgba": "Rgba8",
-        "crop": "crop_imm", "encode": "write_to"
+    "modules": ["example_api", "serde_json", "flate2", "flate2::write", "image", "regex"],
+    "resources": {
+      "Compression": {"kind": "compression", "rust_type": "flate2::Compression"},
+      "GzEncoder": {"kind": "gz_encoder", "rust_type": "flate2::write::GzEncoder<Vec<u8>>"},
+      "GzDecoder": {"kind": "gz_decoder", "rust_type": "flate2::write::GzDecoder<Vec<u8>>"},
+      "ZlibEncoder": {"kind": "zlib_encoder", "rust_type": "flate2::write::ZlibEncoder<Vec<u8>>"},
+      "ZlibDecoder": {"kind": "zlib_decoder", "rust_type": "flate2::write::ZlibDecoder<Vec<u8>>"},
+      "DeflateEncoder": {"kind": "deflate_encoder", "rust_type": "flate2::write::DeflateEncoder<Vec<u8>>"},
+      "DeflateDecoder": {"kind": "deflate_decoder", "rust_type": "flate2::write::DeflateDecoder<Vec<u8>>"},
+      "ImageFormat": {"kind": "image_format", "rust_type": "image::ImageFormat"},
+      "DynamicImage": {"kind": "dynamic_image", "rust_type": "image::DynamicImage"},
+      "Regex": {"kind": "regex", "rust_type": "regex::Regex"}
+    },
+    "monomorphize": {
+      "serde_json::from_str": {
+        "type_args": ["serde_json::Value"],
+        "arg_types": ["&str"],
+        "result_type": "Result<serde_json::Value, Error>"
+      },
+      "serde_json::from_slice": {
+        "type_args": ["serde_json::Value"],
+        "arg_types": ["&[u8]"],
+        "result_type": "Result<serde_json::Value, Error>"
+      },
+      "serde_json::to_string": {
+        "type_args": ["serde_json::Value"],
+        "arg_types": ["&serde_json::Value"],
+        "result_type": "Result<String, Error>"
+      },
+      "serde_json::to_vec": {
+        "type_args": ["serde_json::Value"],
+        "arg_types": ["&serde_json::Value"],
+        "result_type": "Result<Vec<u8>, Error>"
       }
-    }
+    },
+    "preferred": [
+      "example_api::render",
+      "serde_json::from_str",
+      "serde_json::from_slice",
+      "serde_json::to_string",
+      "serde_json::to_vec",
+      "flate2::Compression::new",
+      "flate2::write::GzEncoder::new",
+      "flate2::write::GzEncoder::write_all",
+      "flate2::write::GzEncoder::finish",
+      "flate2::write::GzDecoder::new",
+      "flate2::write::GzDecoder::write_all",
+      "flate2::write::GzDecoder::finish",
+      "flate2::write::ZlibEncoder::new",
+      "flate2::write::ZlibEncoder::write_all",
+      "flate2::write::ZlibEncoder::finish",
+      "flate2::write::ZlibDecoder::new",
+      "flate2::write::ZlibDecoder::write_all",
+      "flate2::write::ZlibDecoder::finish",
+      "flate2::write::DeflateEncoder::new",
+      "flate2::write::DeflateEncoder::write_all",
+      "flate2::write::DeflateEncoder::finish",
+      "flate2::write::DeflateDecoder::new",
+      "flate2::write::DeflateDecoder::write_all",
+      "flate2::write::DeflateDecoder::finish",
+      "image::guess_format",
+      "image::ImageFormat::to_mime_type",
+      "image::load_from_memory",
+      "image::DynamicImage::width",
+      "image::DynamicImage::height",
+      "image::DynamicImage::crop_imm",
+      "image::DynamicImage::into_bytes",
+      "regex::Regex::new",
+      "regex::Regex::is_match"
+    ]
   }
 ]

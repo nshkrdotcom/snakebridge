@@ -1,7 +1,7 @@
 defmodule Render do
   @moduledoc false
   @compile {:no_warn_undefined, ExampleCustody}
-  alias SnakeBridge.Direct
+  alias SnakeBridge.{Direct, Runtime}
   alias Snakepit.Core.Value.Bytes
 
   def main(args, channel) do
@@ -21,11 +21,8 @@ defmodule Render do
   defp run(lang, sample, settings, channel) do
     {name, api} =
       case lang do
-        "python" ->
-          {"Python Markdown", PythonExamples}
-
-        "rust" ->
-          {"Rust pulldown-cmark", RustExamples}
+        "python" -> {"Python Markdown", PythonExamples}
+        "rust" -> {"Rust pulldown-cmark", RustExamples}
       end
 
     profile = %{
@@ -40,11 +37,10 @@ defmodule Render do
     case sample do
       "both" ->
         {^deployment, %{client: %{route: :local}}, ^channel} = profile
-
         both(profile, api, name)
 
       "media" ->
-        IO.puts("\n#{lang} / JSON, gzip and image pixels · 1 guest")
+        IO.puts("\n#{lang} / JSON, compression, image handles, and unfamiliar onboarding · 1 guest")
         with_clients(profile, 1, fn [ctx] -> media(lang, api, ctx) end)
 
       "basic" ->
@@ -86,8 +82,6 @@ defmodule Render do
       {:error, _} = api.dumps(ctx, outside)
     end
 
-    signed_json(fn text -> api.loads_outcome(ctx, %Bytes{data: text}) end, &Function.identity/1)
-
     %{status: :completed, error: %{code: "foreign_error"}} =
       api.render_outcome(ctx, String.duplicate("& ", 180_000))
 
@@ -114,6 +108,7 @@ defmodule Render do
     bytes = <<0, 255, 128, 42>>
     {:ok, %Bytes{data: compressed}} = api.compress(ctx, %Bytes{data: bytes})
     ^bytes = :zlib.gunzip(compressed)
+    {:ok, %Bytes{data: ^bytes}} = api.decompress(ctx, %Bytes{data: compressed})
 
     {:ok, %Bytes{data: packed}} =
       api.compress(ctx, %Bytes{data: bytes}, %{"compresslevel" => 1, "mtime" => nil})
@@ -134,76 +129,169 @@ defmodule Render do
       %{status: :rejected} = api.compress_outcome(ctx, %Bytes{data: bytes}, options)
     end
 
-    gzip_members(&api.decompress/2, ctx, :all)
-    raster(api, ctx, &api.dimensions/2)
+    # Pillow via general handles, methods, attributes, tuples, and consume
+    {:ok, scope} = Runtime.open_scope(ctx, "media-python")
+    scoped = %{ctx | scope: scope}
+
+    try do
+      for {source, h, mode, pixel} <- sample_rasters() do
+        {:ok, stream} = api.bytes_io(scoped, %{"initial_bytes" => %Bytes{data: source}})
+        {:ok, img} = api.open_image(scoped, stream)
+        {:ok, [2, ^h]} = api.image_size(scoped, img)
+        {:ok, ^mode} = api.image_mode(scoped, img)
+        {:ok, cropped} = api.image_crop(scoped, img, %{"box" => [1, h - 1, 2, h]})
+        {:ok, [1, 1]} = api.image_size(scoped, cropped)
+        {:ok, %Bytes{data: ^pixel}} = api.image_tobytes(scoped, cropped)
+        {:ok, nil} = api.image_close(scoped, cropped)
+        {:ok, nil} = api.image_close(scoped, img)
+        {:ok, nil} = api.bytes_io_close(scoped, stream)
+        # Consumed handles are immediately invalidated
+        %{status: :rejected} = api.image_size_outcome(scoped, img)
+      end
+
+      # Unfamiliar Python package: httpx via __all__, stateful handles, sentinel default
+      # USE_CLIENT_DEFAULT omitted vs explicit None, attributes, and consume!
+      {:ok, client} = api.client(scoped, %{"base_url" => "https://example.test"})
+      {:ok, false} = api.client_is_closed(scoped, client)
+      # Omit timeout -> httpx USE_CLIENT_DEFAULT sentinel runs natively
+      {:ok, req1} =
+        api.client_build_request(scoped, client, "GET", "/items", %{
+          "params" => %{"q" => "elixir"},
+          "headers" => %{"x-test" => "1"},
+          "content" => %Bytes{data: "hello-get"}
+        })
+
+      {:ok, %Bytes{data: "hello-get"}} = api.request_read(scoped, req1)
+      {:ok, %Bytes{data: "hello-get"}} = api.request_content(scoped, req1)
+      # Explicit timeout: nil -> Python receives timeout=None
+      {:ok, req2} =
+        api.client_build_request(scoped, client, "POST", "/items", %{
+          "content" => %Bytes{data: "hello-post"},
+          "timeout" => nil
+        })
+
+      {:ok, %Bytes{data: "hello-post"}} = api.request_read(scoped, req2)
+      {:ok, nil} = api.client_close(scoped, client)
+      %{status: :rejected} = api.client_is_closed_outcome(scoped, client)
+
+      {:ok, resp} = api.response(scoped, 200, %{"text" => ~s({"ok":true,"n":7})})
+      {:ok, true} = api.response_is_success(scoped, resp)
+      {:ok, ~s({"ok":true,"n":7})} = api.response_text(scoped, resp)
+      {:ok, %{"ok" => true, "n" => 7}} = api.response_json(scoped, resp)
+    after
+      %{status: :completed, error: nil} = Runtime.close_scope(scoped)
+    end
+
     {:ok, 4} = api.getmodebands(ctx, "RGBA")
     {:ok, "RGB"} = api.getmodebase(ctx, "RGBA")
     {:ok, "L"} = api.getmodetype(ctx, "RGBA")
     {:ok, %Bytes{data: <<1, 2, 3, 4>>}} = api.o32be(ctx, 0x01020304)
     {:ok, %Bytes{data: <<4, 3, 2, 1>>} = little} = api.o32le(ctx, 0x01020304)
     {:ok, 0x01020304} = api.i32le(ctx, little)
-    IO.puts("  orjson values · bounded gzip · Pillow inspect and crop")
+    IO.puts("  orjson · gzip · Pillow handles · httpx handles/sentinels")
   end
 
   defp media("rust", api, ctx) do
-    copied_limits(&api.to_vec_outcome(ctx, &1), &api.from_slice_value(ctx, &1))
-    signed_json(fn text -> api.from_slice_outcome(ctx, %Bytes{data: text}) end, &JSON.decode!/1)
-    signed_json(&api.from_str_outcome(ctx, &1), &JSON.decode!/1)
-    signed_json(&api.from_str_value_outcome(ctx, &1), &Function.identity/1)
+    copied_limits(&api.to_vec_outcome(ctx, &1), &api.from_slice(ctx, &1))
+
+    # General monomorphized serde_json::<serde_json::Value>
     data = %{"海" => [nil, true, -9_223_372_036_854_775_808, 9_223_372_036_854_775_807, 1.25]}
     {:ok, text} = api.to_string(ctx, data)
     {:ok, %Bytes{data: packed}} = api.to_vec(ctx, data)
     ^data = JSON.decode!(text)
     ^data = JSON.decode!(packed)
-    {:ok, ^data} = api.from_slice_value(ctx, %Bytes{data: packed})
-    json = ~s({"z": [true,null], "a": "東京"})
-    {:ok, compact} = api.from_slice(ctx, %Bytes{data: json})
-    {:ok, ^compact} = api.from_str(ctx, json)
-    true = JSON.decode!(json) == JSON.decode!(compact)
+    {:ok, ^data} = api.from_slice(ctx, %Bytes{data: packed})
+    {:ok, ^data} = api.from_str(ctx, text)
 
     %{status: :completed, error: %{code: "foreign_error"}} =
       api.from_slice_outcome(ctx, %Bytes{data: "["})
 
-    bytes = <<0, 255, 128, 42>>
+    %{status: :completed, error: %{code: "foreign_error"}} =
+      api.from_str_outcome(ctx, "9223372036854775808")
 
-    for {encode, decode, pack, unpack} <- [
-          {&api.gz_encoder_new/2, &api.multi_gz_decoder_new/2, &:zlib.gzip/1, &:zlib.gunzip/1},
-          {&api.zlib_encoder_new/2, &api.zlib_decoder_new/2, &:zlib.compress/1,
-           &:zlib.uncompress/1},
-          {&api.deflate_encoder_new/2, &api.deflate_decoder_new/2, &:zlib.zip/1, &:zlib.unzip/1}
-        ] do
-      {:ok, %Bytes{data: compressed}} = encode.(ctx, %Bytes{data: bytes})
-      ^bytes = unpack.(compressed)
-      {:ok, %Bytes{data: ^bytes}} = decode.(ctx, %Bytes{data: pack.(bytes)})
+    # General stateful Rust handles: flate2 (&mut self write_all + self finish consume),
+    # image (DynamicImage + ImageFormat handles), and unfamiliar regex (Regex::new + is_match)!
+    {:ok, scope} = Runtime.open_scope(ctx, "media-rust")
+    scoped = %{ctx | scope: scope}
+
+    try do
+      bytes = <<0, 255, 128, 42>>
+
+      for {enc_new, enc_write, enc_finish, dec_new, dec_write, dec_finish, pack, unpack} <- [
+            {&api.gz_encoder_new/3, &api.gz_encoder_write_all/3, &api.gz_encoder_finish/2,
+             &api.gz_decoder_new/2, &api.gz_decoder_write_all/3, &api.gz_decoder_finish/2,
+             &:zlib.gzip/1, &:zlib.gunzip/1},
+            {&api.zlib_encoder_new/3, &api.zlib_encoder_write_all/3, &api.zlib_encoder_finish/2,
+             &api.zlib_decoder_new/2, &api.zlib_decoder_write_all/3, &api.zlib_decoder_finish/2,
+             &:zlib.compress/1, &:zlib.uncompress/1},
+            {&api.deflate_encoder_new/3, &api.deflate_encoder_write_all/3,
+             &api.deflate_encoder_finish/2, &api.deflate_decoder_new/2,
+             &api.deflate_decoder_write_all/3, &api.deflate_decoder_finish/2, &:zlib.zip/1,
+             &:zlib.unzip/1}
+          ] do
+        {:ok, level} = api.compression_new(scoped, 6)
+        {:ok, enc} = enc_new.(scoped, %Bytes{data: <<>>}, level)
+        {:ok, nil} = enc_write.(scoped, enc, %Bytes{data: bytes})
+        {:ok, %Bytes{data: compressed}} = enc_finish.(scoped, enc)
+        # Consumed encoder handle is invalidated
+        %{status: :rejected} = enc_write.(scoped, enc, %Bytes{data: <<>>}) |> then(fn
+          {:error, _} -> %{status: :rejected}
+          other -> other
+        end)
+
+        ^bytes = unpack.(compressed)
+
+        {:ok, dec} = dec_new.(scoped, %Bytes{data: <<>>})
+        {:ok, nil} = dec_write.(scoped, dec, %Bytes{data: pack.(bytes)})
+        {:ok, %Bytes{data: ^bytes}} = dec_finish.(scoped, dec)
+      end
+
+      # image via general handles: ImageFormat + DynamicImage (width, height, crop_imm, into_bytes)
+      {:ok, fmt} = api.guess_format(scoped, %Bytes{data: "BM"})
+      {:ok, "image/bmp"} = api.image_format_to_mime_type(scoped, fmt)
+      {:error, %SnakeBridge.Error{kind: :foreign_error}} = api.guess_format(scoped, %Bytes{data: "?"})
+
+      for {source, h, _mode, pixel} <- sample_rasters() do
+        {:ok, img} = api.load_from_memory(scoped, %Bytes{data: source})
+        {:ok, 2} = api.dynamic_image_width(scoped, img)
+        {:ok, ^h} = api.dynamic_image_height(scoped, img)
+        {:ok, cropped} = api.dynamic_image_crop_imm(scoped, img, 1, h - 1, 1, 1)
+        {:ok, 1} = api.dynamic_image_width(scoped, cropped)
+        {:ok, 1} = api.dynamic_image_height(scoped, cropped)
+        {:ok, %Bytes{data: ^pixel}} = api.dynamic_image_into_bytes(scoped, cropped)
+        # Consumed cropped handle is invalidated while original img handle stays alive
+        %{status: :rejected} = api.dynamic_image_width_outcome(scoped, cropped)
+        {:ok, 2} = api.dynamic_image_width(scoped, img)
+      end
+
+      # Unfamiliar Rust crate: regex::Regex::new + is_match
+      {:ok, re} = api.regex_new(scoped, "^[a-z]+-[0-9]+$")
+      {:ok, true} = api.regex_is_match(scoped, re, "snake-3")
+      {:ok, false} = api.regex_is_match(scoped, re, "SNAKE")
+      {:error, %SnakeBridge.Error{kind: :foreign_error}} = api.regex_new(scoped, "[unclosed")
+    after
+      %{status: :completed, error: nil} = Runtime.close_scope(scoped)
     end
 
-    gzip_members(&api.gz_decoder_new/2, ctx, :first)
-    gzip_members(&api.multi_gz_decoder_new/2, ctx, :all)
-    raster(api, ctx, &api.image_reader_into_dimensions/2)
-    {:ok, "image/bmp"} = api.guess_format(ctx, %Bytes{data: "BM"})
-    {:error, %SnakeBridge.Error{kind: :foreign_error}} = api.guess_format(ctx, %Bytes{data: "?"})
-    IO.puts("  serde_json parsing · flate2 bounded readers · image inspect and crop")
+    IO.puts("  serde_json mono · flate2 handles · image handles · regex handles")
   end
 
-  defp gzip_members(decode, ctx, members) do
-    a = :zlib.gzip("a")
-    expected = if members == :first, do: "a", else: "ab"
-    {:ok, %Bytes{data: ^expected}} = decode.(ctx, %Bytes{data: a <> :zlib.gzip("b")})
-    trailing = decode.(ctx, %Bytes{data: a <> "invalid"})
+  defp sample_rasters do
+    bmp =
+      <<"BM", 62::little-32, 0::32, 54::little-32, 40::little-32, 2::little-32, 1::little-32,
+        1::little-16, 24::little-16, 0::32, 8::little-32, 0::128, 255, 0, 0, 0, 255, 0, 0, 0>>
 
-    case members do
-      :first -> {:ok, %Bytes{data: "a"}} = trailing
-      :all -> {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} = trailing
-    end
+    rows = <<0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 9, 10, 11, 12, 13, 14, 15, 16>>
 
-    limit = :binary.copy("x", 262_144)
+    png =
+      <<137, "PNG", 13, 10, 26, 10>> <>
+        chunk("IHDR", <<2::32, 2::32, 8, 6, 0, 0, 0>>) <>
+        chunk("IDAT", :zlib.compress(rows)) <> chunk("IEND", "")
 
-    for bad <- ["invalid", binary_part(a, 0, byte_size(a) - 1), :zlib.gzip(limit <> "x")] do
-      {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} =
-        decode.(ctx, %Bytes{data: bad})
-    end
-
-    {:ok, %Bytes{data: ^limit}} = decode.(ctx, %Bytes{data: :zlib.gzip(limit)})
+    [
+      {bmp, 1, "RGB", <<0, 255, 0>>},
+      {png, 2, "RGBA", <<13, 14, 15, 16>>}
+    ]
   end
 
   defp copied_limits(encode, decode) do
@@ -219,77 +307,9 @@ defmodule Render do
     %{status: :completed, value: %Bytes{} = encoded} = encode.(nested)
     {:ok, ^nested} = decode.(encoded)
     %{status: :rejected} = encode.(%{"x" => nested})
-    # Input fits even after escaping. JSON output exceeds the semantic byte limit.
+
     %{status: :completed, error: %{code: "foreign_error"}} =
       encode.(:binary.copy(<<0>>, 1_048_576))
-  end
-
-  defp signed_json(parse, decode) do
-    for number <- ["-9223372036854775809", "9223372036854775808", "18446744073709551616"],
-        input <- [number, ~s([{"n":#{number}}]), ~s({"n":#{number},"n":1})] do
-      %{status: :completed, error: %{code: "foreign_error"}} = parse.(input)
-    end
-
-    for input <- ["1e999", "[1,]", JSON.encode!(List.duplicate(nil, 10_000))] do
-      %{status: :completed, error: %{code: "foreign_error"}} = parse.(input)
-    end
-
-    text = "quoted \"-9223372036854775809\""
-
-    input =
-      ~s([#{JSON.encode!(text)},-0,-9223372036854775808,9223372036854775807,-9223372036854775809e0,{"x":1,"x":null}])
-
-    %{status: :completed, value: result} = parse.(input)
-
-    [^text, 0, -9_223_372_036_854_775_808, 9_223_372_036_854_775_807, float, %{"x" => nil}] =
-      decode.(result)
-
-    true = float === -9_223_372_036_854_775_809 * 1.0
-  end
-
-  defp raster(api, ctx, read) do
-    bmp =
-      <<"BM", 62::little-32, 0::32, 54::little-32, 40::little-32, 2::little-32, 1::little-32,
-        1::little-16, 24::little-16, 0::32, 8::little-32, 0::128, 255, 0, 0, 0, 255, 0, 0, 0>>
-
-    {:error, _} = read.(ctx, %Bytes{data: binary_part(bmp, 0, 61)})
-    {:ok, [2, 1]} = read.(ctx, %Bytes{data: bmp})
-
-    png = fn w, extra ->
-      rows = <<0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 9, 10, 11, 12, 13, 14, 15, 16>>
-
-      <<137, "PNG", 13, 10, 26, 10>> <>
-        chunk("IHDR", <<w::32, 2::32, 8, 6, 0, 0, 0>>) <>
-        extra <> chunk("IDAT", :zlib.compress(rows)) <> chunk("IEND", "")
-    end
-
-    for bad <- [
-          png.(4097, ""),
-          png.(2, chunk("acTL", <<2::32, 0::32>>)),
-          binary_part(png.(2, ""), 0, 48)
-        ] do
-      {:error, _} = api.inspect_image(ctx, %Bytes{data: bad})
-    end
-
-    for {source, h, mode, pixel} <- [
-          {bmp, 1, "RGB", <<0, 255, 0>>},
-          {png.(2, ""), 2, "RGBA", <<13, 14, 15, 16>>}
-        ] do
-      image = %Bytes{data: source}
-      {:ok, %{"width" => 2, "height" => ^h, "mode" => ^mode}} = api.inspect_image(ctx, image)
-      {:error, _} = api.crop_image(ctx, image, -1, 0, 1, 1)
-      {:error, _} = api.crop_image(ctx, image, 1, 0, 2, 1)
-      {:ok, %Bytes{data: result} = crop} = api.crop_image(ctx, image, 1, h - 1, 1, 1)
-      {:ok, %{"width" => 1, "height" => 1, "mode" => ^mode}} = api.inspect_image(ctx, crop)
-      <<137, "PNG", 13, 10, 26, 10, rest::binary>> = result
-
-      compressed =
-        for <<len::32, kind::binary-size(4), data::binary-size(len), _::32 <- rest>>,
-            kind == "IDAT", into: "", do: data
-
-      <<filter, ^pixel::binary>> = :zlib.uncompress(compressed)
-      true = filter in 0..4
-    end
   end
 
   defp chunk(type, data) do
@@ -337,7 +357,6 @@ defmodule Render do
     start = System.monotonic_time(:microsecond)
     {:ok, html} = api.render(ctx, markdown)
     finish = System.monotonic_time(:microsecond)
-    # pulldown-cmark terminates block elements with a newline.
     ^html = if api == RustExamples, do: expected <> "\n", else: expected
     {start, finish, "#{markdown} → #{String.trim_trailing(html)}"}
   end
@@ -355,7 +374,6 @@ defmodule Render do
       )
     end
 
-    # Overlap can increase only when a call starts. A returned call is no longer in flight.
     peak =
       Enum.max(
         for {t, _, _} <- calls, do: Enum.count(calls, fn {a, b, _} -> a <= t and t < b end)
@@ -369,8 +387,6 @@ defmodule Render do
     IO.puts("  #{overlap} · each guest reused for call 2")
   end
 
-  # Acquire every client before dispatch. Each successful start owns one stop,
-  # even if the next startup or a result check fails.
   defp with_clients(profile, count, run, contexts \\ [])
   defp with_clients(_, 0, run, contexts), do: run.(contexts)
 

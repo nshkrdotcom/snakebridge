@@ -85,15 +85,17 @@ class Guest:
                 raise GuestError("invalid_export_table")
             routes = {}
             for e in entries:
-                if (type(e) is not dict or e.get("receiver") is not False
+                if (type(e) is not dict or type(e.get("receiver")) is not bool
                         or not all(identifier(e.get(k)) for k in ("operation_id", "interface_id", "binding_id", "kind"))
-                        or not identifier(e.get("module"), 1024) or type(e.get("path")) is not list
+                        or (not e["receiver"] and not identifier(e.get("module"), 1024))
+                        or (e["receiver"] and e.get("module") is not None and not identifier(e.get("module"), 1024))
+                        or type(e.get("path")) is not list
                         or not 1 <= len(e["path"]) <= 32 or not all(identifier(p, 1024) for p in e["path"])):
                     raise GuestError("invalid_export_table")
                 pair = (e["operation_id"], e["interface_id"])
                 if pair in routes:
                     raise GuestError("ambiguous_export")
-                routes[pair] = (e["kind"], e["module"], tuple(e["path"]))
+                routes[pair] = (e["kind"], None if e["receiver"] else e["module"], tuple(e["path"]))
             self._exports = frozenset(pair + route for pair, route in routes.items())
         self.cleanup_failed = False
         # Advertised namespaces describe support only.
@@ -470,8 +472,6 @@ class Guest:
                 raise GuestError("unexpected_arguments")
             if name == "set_attr" and (len(args) != 1 or pairs):
                 raise GuestError("unexpected_arguments")
-        if contract is not None and name in ("method", "attr", "set_attr"):
-            raise GuestError("contract_receiver_profile_deferred")
         if name == "materialize" and payload["receiver"].kind == "iterator":
             raise GuestError("managed_cursor_requires_cursor_operation")
         self._preflight(scope, payload, managed_cursor=name in ("next", "close_cursor"))

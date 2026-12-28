@@ -98,7 +98,10 @@ defmodule SnakeBridge.CompilerTest do
       %{module: "Example.Methods", name: "method", identity: b.identity}
     ]
 
-    assert {:error, :contract_receiver_profile_deferred} = Compiler.plan([a, b], selections)
+    assert {:ok, plan_both} = Compiler.plan([a, b], selections)
+    assert {:ok, [artifact_both]} = Compiler.emit(plan_both)
+    assert {"static", 3} in artifact_both.exports
+    assert {"method", 4} in artifact_both.exports
     assert {:ok, plan} = Compiler.plan([a], [hd(selections)])
     assert {:ok, [artifact]} = Compiler.emit(plan)
     assert artifact.exports == [{"static", 3}, {"static_outcome", 3}]

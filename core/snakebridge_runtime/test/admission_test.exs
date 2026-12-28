@@ -119,10 +119,10 @@ defmodule SnakeBridge.AdmissionTest do
 
     nested = %Value.Extension{namespace: "sample", name: "nested", value: [%{"key" => handle}]}
 
-    assert %{status: :rejected, error: %{code: :invalid_value}} =
+    assert %{status: :rejected, error: %{code: :scope_required}} =
              Runtime.call(ctx, reference, %{"value" => nested}, :copy)
 
-    assert %{status: :rejected, error: %{code: :invalid_value}} =
+    assert %{status: :rejected, error: %{code: :stale_handle}} =
              Runtime.call(%{ctx | scope: scope()}, reference, %{"value" => nested}, :copy)
 
     assert %{status: :rejected} =
@@ -211,5 +211,73 @@ defmodule SnakeBridge.AdmissionTest do
              SnakeBridge.Linked.lower(bytes, %{"value" => %Value.Bytes{data: bad}}, false)
 
     assert :error = SnakeBridge.Linked.validate_result(definition, %Value.Bytes{data: bad})
+  end
+
+  test "linked profile validates multi-handle, consumes, and closed structured types" do
+    h1 = %Snakepit.Core.Handle{
+      authority_id: "a",
+      authority_epoch: "11111111111111111111111111111111",
+      domain_id: "w",
+      domain_epoch: "22222222222222222222222222222222",
+      scope_id: "33333333333333333333333333333333",
+      scope_generation: 0,
+      owner_id: "o",
+      id: "44444444444444444444444444444444",
+      kind: "gz_encoder"
+    }
+
+    h2 = %{h1 | id: "55555555555555555555555555555555", kind: "compression"}
+
+    spec = %{
+      "language" => "rust",
+      "name" => "combine",
+      "call_kind" => "method",
+      "keywords" => [],
+      "parameters" => [
+        %{
+          "name" => "self",
+          "type" => %{"handle" => "gz_encoder"},
+          "required" => true,
+          "mode" => "consume"
+        },
+        %{
+          "name" => "level",
+          "type" => %{"handle" => "compression"},
+          "required" => true,
+          "mode" => "borrow"
+        },
+        %{"name" => "flags", "type" => %{"flags" => 0b1011}, "required" => true},
+        %{
+          "name" => "meta",
+          "type" => %{
+            "record" => [
+              %{
+                "name" => "tag",
+                "type" => %{"enum" => %{"repr" => "string", "values" => ["fast", "best"]}},
+                "required" => true
+              },
+              %{"name" => "note", "type" => %{"option" => "string"}, "required" => false}
+            ]
+          },
+          "required" => true
+        }
+      ],
+      "output" => %{"handle" => "gz_encoder"}
+    }
+
+    defn = %{spec: spec, ref: OperationRef.new("op", "if")}
+    assert SnakeBridge.Linked.returns_handle?(spec["output"])
+    assert SnakeBridge.Linked.consumes(spec["parameters"]) == ["self"]
+
+    valid_slots = %{"self" => h1, "level" => h2, "flags" => 0b1001, "meta" => %{"tag" => "fast"}}
+    assert {:ok, _} = SnakeBridge.Linked.lower(defn, valid_slots, true)
+    assert {:error, _} = SnakeBridge.Linked.lower(defn, valid_slots, false)
+    assert {:error, _} = SnakeBridge.Linked.lower(defn, %{valid_slots | "flags" => 0b0100}, true)
+
+    assert {:error, _} =
+             SnakeBridge.Linked.lower(defn, %{valid_slots | "meta" => %{"tag" => "bad"}}, true)
+
+    assert :ok = SnakeBridge.Linked.validate_result(defn, h1)
+    assert :error = SnakeBridge.Linked.validate_result(defn, h2)
   end
 end

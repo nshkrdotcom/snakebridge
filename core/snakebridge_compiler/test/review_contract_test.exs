@@ -285,9 +285,9 @@ defmodule SnakeBridge.ReviewContractTest do
     assert {:ok, [%{guest: [table, driver]}]} = Surface.generate([spec])
 
     assert Enum.map(JSON.decode!(table.source), &{hd(&1["parameters"])["type"], &1["output"]}) ==
-             [{"bytes", "handle"}, {"handle", "i64"}]
+             [{"bytes", %{"handle" => "buffer"}}, {%{"handle" => "buffer"}, "i64"}]
 
-    assert driver.source =~ "map_err(snakepit_guest::HandlerError::Foreign)"
+    assert driver.source =~ "snakepit_guest::HandlerError::Foreign"
 
     assert {:error, {:review_required, ["name_collision"]}} =
              Surface.generate([lib.([a, source.("beta", "copy", "Vec<u8>")], %{})])

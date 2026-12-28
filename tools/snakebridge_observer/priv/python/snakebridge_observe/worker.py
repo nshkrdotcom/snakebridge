@@ -259,10 +259,18 @@ def main():
                                  if not part.startswith("_"))
         for name in options.receiver:
             item = inspect.getattr_static(module, name, _MISSING)
-            if type(item) is not type or name not in names:
+            if not isinstance(item, type) or name not in names:
                 raise SystemExit("invalid_receiver")
-            names.extend(name + "." + part for part in sorted(vars(item))
-                         if not part.startswith("_"))
+            seen_members = set()
+            for cls in item.__mro__:
+                if cls is object:
+                    continue
+                for part in sorted(vars(cls)):
+                    if not part.startswith("_") and part not in seen_members:
+                        seen_members.add(part)
+                        qualified = name + "." + part
+                        if qualified not in names:
+                            names.append(qualified)
         if len(names) > 4096:
             raise SystemExit("selection_limit")
         for symbol in names:

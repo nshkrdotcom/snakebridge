@@ -55,7 +55,7 @@ rust =
   |> Map.put(:preferred, [
     "hex_facade::encode"
     | Enum.map(
-        ~w(square order invert retain size barrier pressure nonfinite),
+        ~w(square order invert join retain size barrier pressure nonfinite),
         &("numbers::" <> &1)
       )
   ])

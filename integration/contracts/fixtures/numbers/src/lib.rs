@@ -15,7 +15,12 @@ pub fn retain(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes.reverse();
     bytes
 }
-pub fn size(bytes: Vec<u8>) -> i64 {
+pub fn join(mut left: Vec<u8>, separator: &str, right: &[u8]) -> Result<Vec<u8>, String> {
+    left.extend_from_slice(separator.as_bytes());
+    left.extend_from_slice(right);
+    Ok(left)
+}
+pub fn size(bytes: &[u8]) -> i64 {
     bytes.len() as i64
 }
 // The diagnostic byte is observed through real custody. A nonempty marker

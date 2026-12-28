@@ -98,25 +98,25 @@ defmodule SnakeBridge.Compiler.Static do
 
   defp hash(data), do: Base.encode16(:crypto.hash(:sha256, data), case: :lower)
 
-  @rust %{
+  @owned %{
     "i64" => "i64",
     "bool" => "boolean",
     "f64" => "float",
     "String" => "string",
     "Vec<u8>" => "bytes",
-    "Vec<i64>" => "list",
-    "Result<i64,String>" => "i64",
-    "Result<Vec<u8>,String>" => "bytes"
+    "Vec<i64>" => "list"
   }
+  @inputs Map.merge(@owned, %{"&str" => "string", "&[u8]" => "bytes"})
+  @fallible Map.new(@owned, fn {ty, domain} -> {"Result<#{ty},String>", domain} end)
 
-  defp fallible?("Result<" <> _), do: true
-  defp fallible?(_), do: false
+  def fallible?(out), do: Map.has_key?(@fallible, out)
 
   @doc false
-  def owned_types(args, out) do
-    if length(args) <= 64 and Enum.all?(args, &(not fallible?(&1) and Map.has_key?(@rust, &1))) and
-         Map.has_key?(@rust, out),
-       do: {Enum.map(args, &Map.fetch!(@rust, &1)), @rust[out]}
+  def direct_types(args, out) do
+    output = @owned[out] || @fallible[out]
+
+    if not is_nil(output) and length(args) <= 64 and Enum.all?(args, &Map.has_key?(@inputs, &1)),
+      do: {Enum.map(args, &Map.fetch!(@inputs, &1)), output}
   end
 
   @doc false
@@ -194,9 +194,9 @@ defmodule SnakeBridge.Compiler.Static do
     """
     use snakebridge_guest::pixels::{checked,Format,Mode};
     use std::io::Cursor;
-    let data = Vec::<u8>::read(v,b)?;
+    let data = snakebridge_guest::linked::byte_slice(v,b)?;
     #{rect}
-    let (fmt,w,h,mode) = checked(&data,bounds)?;
+    let (fmt,w,h,mode) = checked(data,bounds)?;
     let format = match fmt {Format::Bmp=>#{lib}::#{s["format"]}::#{s["bmp"]},Format::Png=>#{lib}::#{s["format"]}::#{s["png"]}};
     let expected = match mode {Mode::Rgb=>#{lib}::#{s["mode"]}::#{s["rgb"]},Mode::Rgba=>#{lib}::#{s["mode"]}::#{s["rgba"]}};
     let mut reader = #{lib}::#{s["reader"]}::#{s["create"]}(Cursor::new(data),format);
@@ -218,8 +218,8 @@ defmodule SnakeBridge.Compiler.Static do
 
     """
     {
-      let data = Vec::<u8>::read(v,b)?;
-      let reader: #{path |> String.split("::") |> Enum.drop(-1) |> Enum.join("::")}<&[u8]> = #{path}(data.as_slice()#{level});
+      let data = snakebridge_guest::linked::byte_slice(v,b)?;
+      let reader: #{path |> String.split("::") |> Enum.drop(-1) |> Enum.join("::")}<&[u8]> = #{path}(data#{level});
       let mut out = Vec::new();
       std::io::Read::read_to_end(&mut std::io::Read::take(reader,#{limit + 1}),&mut out)#{@foreign};
       if out.len()>#{limit} {return Err(snakepit_guest::HandlerError::Foreign("reader output limit".into()));}
@@ -266,7 +266,7 @@ defmodule SnakeBridge.Compiler.Static do
 
     """
     {
-      let data = Vec::<u8>::read(v,b)?;
+      let data = snakebridge_guest::linked::byte_slice(v,b)?;
       let reader = #{crate}::#{s["reader"]}::#{s["create"]}(std::io::Cursor::new(data),#{crate}::#{s["format"]}::#{s["bmp"]});
       let (width,height) = #{path}(reader)#{@foreign};
       vec![i64::from(width),i64::from(height)].write()
@@ -278,7 +278,7 @@ defmodule SnakeBridge.Compiler.Static do
     [lib | _] = String.split(path, "::")
 
     """
-    let format: #{lib}::#{s["format"]} = #{path}(&Vec::<u8>::read(v,b)?)#{@foreign};
+    let format: #{lib}::#{s["format"]} = #{path}(snakebridge_guest::linked::byte_slice(v,b)?)#{@foreign};
     let mime: &str = format.#{s["mime"]}();
     mime.to_owned().write()
     """
@@ -286,8 +286,10 @@ defmodule SnakeBridge.Compiler.Static do
 
   defp call(path, %{"args" => inputs, "result" => out}, _) do
     arguments =
-      Enum.map_join(Enum.with_index(inputs), ",", fn {type, i} ->
-        "<#{type}>::read(args[#{i}],b)?"
+      Enum.map_join(Enum.with_index(inputs), ",", fn
+        {"&str", i} -> "snakebridge_guest::linked::text(args[#{i}])?"
+        {"&[u8]", i} -> "snakebridge_guest::linked::byte_slice(args[#{i}],b)?"
+        {type, i} -> "<#{type}>::read(args[#{i}],b)?"
       end)
 
     suffix = if fallible?(out), do: ".map_err(snakepit_guest::HandlerError::Foreign)?", else: ""
@@ -304,7 +306,19 @@ defmodule SnakeBridge.Compiler.Static do
         input = get_in(e, ["parameters", Access.at(0), "type"])
         target = lookup.(e)
         init = if target["adapter"] in [nil, :direct], do: "", else: "let v=args[0];"
-        params = if e["parameters"] == [], do: "_,_", else: "args,b"
+
+        params =
+          cond do
+            e["parameters"] == [] ->
+              "_,_"
+
+            target["adapter"] == :direct and Enum.all?(target["args"], &(&1 == "&str")) ->
+              "args,_"
+
+            true ->
+              "args,b"
+          end
+
         path = e["library"] <> "::" <> e["symbol"]
 
         """

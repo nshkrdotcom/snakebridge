@@ -560,8 +560,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp rust_shape(%{"owner" => nil, "args" => args, "result" => out, "generic" => false}, rule)
        when rule in [:owned, :retain, :borrow] do
-    case Static.owned_types(args, out) do
-      nil -> "unsupported_owned_types"
+    case Static.direct_types(args, out) do
+      nil -> "unsupported_direct_types"
       {input, output} -> {input, output, :direct}
     end
   end
@@ -590,7 +590,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         errors =
           cond do
             lang == :python -> :python_exception
-            adapter != :direct or String.starts_with?(item["result"], "Result<") -> :foreign_error
+            adapter != :direct or Static.fallible?(item["result"]) -> :foreign_error
             true -> :infallible
           end
 

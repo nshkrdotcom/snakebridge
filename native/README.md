@@ -41,10 +41,11 @@ bounded text; `InvalidResult(String)` is completed execution with invalid result
 representation. `Protocol(&'static str)` terminates the session. Input conversion
 continues to use the wire validation result and can convert via `?`.
 
-A borrowed buffer handle suppresses retransmission. Its selected function still
-accepts an owned `Vec<u8>`, so exactly one copy is made at that function boundary.
-This profile does not claim a zero-copy borrowed ABI. The descriptor must cover
-the complete unary tail. Retain validates the returned bytes before provisional
-publication. Release validates all zero to 32 distinct live fenced handles,
+A linked Rust function may take owned values, immutable text or byte slices.
+The guest borrows &str and &[u8] for the duration of the call. Vec<u8> inputs
+copy just the selected range. The frame codec checks ordering and full
+coverage across all arguments. The guest checks that a retained result
+occupies the complete output tail. Fenced buffer handles avoid retransmission.
+Release validates all zero to 32 distinct live fenced handles,
 stages one remove-many operation and changes the table only on commit. Abort
 preserves the complete pre-call inventory.

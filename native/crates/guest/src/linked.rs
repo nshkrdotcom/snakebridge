@@ -1,5 +1,6 @@
 pub use serde_json::Value as Json;
 use serde_json::{json, Value};
+pub use snakepit_wire::byte_slice;
 use snakepit_wire::{Handler, HandlerError, HandlerResult, Result};
 type Output = HandlerResult<(Value, Vec<u8>)>;
 pub trait CopyValue: Sized {
@@ -48,12 +49,16 @@ impl CopyValue for i64 {
         Ok((json!({"type":"integer","value":self.to_string()}), vec![]))
     }
 }
+pub fn text(value: &Value) -> Result<&str> {
+    if value["type"] != "string" {
+        return Err("type");
+    }
+    value["value"].as_str().ok_or("text")
+}
+
 impl CopyValue for String {
     fn read(v: &Value, _: &[u8]) -> Result<Self> {
-        if v["type"] != "string" {
-            return Err("type");
-        }
-        Ok(v["value"].as_str().ok_or("text")?.to_owned())
+        text(v).map(str::to_owned)
     }
     fn write(self) -> Output {
         if self.len() > 1_048_576 {
@@ -68,7 +73,7 @@ impl CopyValue for Vec<u8> {
     // A fenced handle avoids retransmission, but the reviewed ABI still owns
     // Vec<u8>. This is the single required copy at the foreign call boundary.
     fn read(v: &Value, b: &[u8]) -> Result<Self> {
-        Ok(snakepit_wire::unary_bytes(v, b)?.to_vec())
+        Ok(byte_slice(v, b)?.to_vec())
     }
     fn write(self) -> Output {
         if self.len() > 1_048_576 {
@@ -289,9 +294,11 @@ impl Handler for Table {
         if !e.retain {
             return Ok((value, raw));
         }
-        snakepit_wire::unary_bytes(&value, &raw).map_err(|_| {
-            HandlerError::InvalidResult("Invalid retained buffer representation".into())
-        })?;
+        if byte_slice(&value, &raw).map(<[u8]>::len) != Ok(raw.len()) {
+            return Err(HandlerError::InvalidResult(
+                "Invalid retained buffer representation".into(),
+            ));
+        }
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|_| "random")?;
         let id = format!("{:032x}", u128::from_be_bytes(bytes));
@@ -647,23 +654,23 @@ mod ownership_tests {
         }
     }
     #[test]
-    fn unary_buffer_preserves_owned_abi_and_exact_slice() {
-        let bytes = vec![1, 2, 3];
-        let value = json!({"type":"bytes","value":{"offset":0,"length":3}});
-        let mut owned = Vec::<u8>::read(&value, &bytes).unwrap();
+    fn byte_operands_are_independent_views_until_owned() {
+        let bytes = [1, 2, 3, 4];
+        let range = |offset: u64, length: u64| json!({"type":"bytes","value":{"offset":offset,"length":length}});
+        let view = super::byte_slice(&range(1, 2), &bytes).unwrap();
+        assert_eq!(view.as_ptr(), bytes[1..].as_ptr());
+        let mut owned = Vec::<u8>::read(&range(1, 2), &bytes).unwrap();
+        assert_eq!(owned, [2, 3]);
         owned[0] = 9;
-        assert_eq!(bytes, vec![1, 2, 3]);
-        assert!(Vec::<u8>::read(
-            &json!({"type":"bytes","value":{"offset":1,"length":2}}),
-            &bytes
-        )
-        .is_err());
-        assert!(Vec::<u8>::read(&value, &[1, 2, 3, 4]).is_err());
-        assert!(Vec::<u8>::read(
-            &json!({"type":"bytes","value":{"offset":0,"length":0}}),
-            &[]
-        )
-        .unwrap()
-        .is_empty());
+        assert_eq!(view, [2, 3]);
+        assert!(Vec::<u8>::read(&range(4, 0), &bytes).unwrap().is_empty());
+        for invalid in [
+            range(5, 0),
+            range(3, 2),
+            range(u64::MAX, 1),
+            range(0, u64::MAX),
+        ] {
+            assert!(Vec::<u8>::read(&invalid, &bytes).is_err());
+        }
     }
 }

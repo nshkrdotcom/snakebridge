@@ -30,6 +30,14 @@ defmodule Live do
 
   def check("rust", ctx) do
     {:ok, 81} = RustExample.square(ctx, 9)
+
+    for {left, right} <- [{<<0, 255>>, <<128, 42>>}, {"", "r"}, {"l", ""}] do
+      expected = left <> "→" <> right
+
+      {:ok, %Bytes{data: ^expected}} =
+        RustExample.join(ctx, %Bytes{data: left}, "→", %Bytes{data: right})
+    end
+
     %{value: "00ff"} = RustExample.encode_outcome(ctx, %Bytes{data: <<0, 255>>})
     %{value: [1, 2, 3]} = RustExample.order_outcome(ctx, [3, 1, 2])
 

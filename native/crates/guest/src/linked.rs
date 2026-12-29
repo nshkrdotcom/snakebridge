@@ -323,6 +323,7 @@ pub struct Context<'a, R: Resource> {
     objects: &'a mut BTreeMap<String, (Value, R)>,
     scope: Option<&'a Value>,
     staged_puts: Vec<(String, Value, R)>,
+    mutated: bool,
 }
 
 impl<'a, R: Resource> Context<'a, R> {
@@ -341,6 +342,19 @@ impl<'a, R: Resource> Context<'a, R> {
         Ok((h, id))
     }
 
+    pub fn check_args(&self, handles: &[(&Value, &str, bool)]) -> Result<()> {
+        for (i, &(v, kind, exclusive)) in handles.iter().enumerate() {
+            self.borrow(v, kind)?;
+            if handles[..i]
+                .iter()
+                .any(|(other, _, x)| (exclusive || *x) && *other == v)
+            {
+                return Err("exclusive handle alias");
+            }
+        }
+        Ok(())
+    }
+
     pub fn borrow(&self, handle_val: &Value, expected_kind: &str) -> Result<&R> {
         let (h, id) = Self::check_handle(handle_val, expected_kind)?;
         let (expected, value) = self.objects.get(id).ok_or("stale")?;
@@ -356,6 +370,7 @@ impl<'a, R: Resource> Context<'a, R> {
         if expected != h {
             return Err("fence");
         }
+        self.mutated = true;
         Ok(value)
     }
 
@@ -572,6 +587,7 @@ impl<R: Resource> Handler for Table<R> {
             objects: &mut self.objects,
             scope: active_scope,
             staged_puts: Vec::new(),
+            mutated: false,
         };
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             (e.call)(&mut ctx, &ordered[..e.slots.len()], b)
@@ -592,7 +608,11 @@ impl<R: Resource> Handler for Table<R> {
                 } else {
                     "panic in foreign Rust call".to_owned()
                 };
-                Err(HandlerError::Foreign(msg))
+                if ctx.mutated {
+                    Err(HandlerError::InvalidResult(msg))
+                } else {
+                    Err(HandlerError::Foreign(msg))
+                }
             }
         }
     }

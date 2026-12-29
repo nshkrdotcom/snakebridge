@@ -524,6 +524,7 @@ def resolve_attr_chain(root, dotted):
 
 class Handler:
     def __init__(self, path, deployment):
+        self.cleanup_failed = False
         self.deployment = deployment
         with open(path, "rb") as stream:
             data = stream.read(MAX_BYTES + 1)
@@ -556,6 +557,9 @@ class Handler:
                 expected_cls = resolve_attr_chain(module, row["receiver_type"])
                 if not isinstance(expected_cls, type):
                     raise ValueError("receiver_type is not a class")
+            if (row.get("finalizer") and call_kind == "construct" and expected_cls
+                    and not callable(getattr(expected_cls, row["finalizer"], None))):
+                raise ValueError("missing finalizer")
             if call_kind in ("method", "attr", "set_attr"):
                 target = row["symbol"].split(".")[-1]
             else:
@@ -577,11 +581,19 @@ class Handler:
             raise ValueError("handle kind mismatch")
         return entry[2]
 
-    def _finalize(self, obj, finalizer):
-        if finalizer is not None:
-            fn = getattr(obj, finalizer, None)
-            if callable(fn):
-                fn()
+    def _finalize(self, entries):
+        for _, _, obj, name in entries:
+            if name is not None:
+                try:
+                    getattr(obj, name)()
+                except Exception:
+                    self.cleanup_failed = True
+
+    def _release(self, keys):
+        self._finalize(self.objects.pop(k) for k in keys)
+        if self.cleanup_failed:
+            return failure("cleanup_unresolved", "resource finalization failed")
+        return dict(type="null"), None, None
 
     def prepare(self, op, scope):
         if op["namespace"] == "snakepit.resource":
@@ -594,7 +606,15 @@ class Handler:
             raise ValueError("expected named arguments")
         values = unique_pairs(roots["value"])
 
+        seen, exclusive = set(), set()
+
         def lookup(h, expected_kind):
+            key = h["id"]
+            if key in exclusive or (rule.get("mode") in ("borrow_mut", "consume") and key in seen):
+                raise ValueError("exclusive handle alias")
+            seen.add(key)
+            if rule.get("mode") in ("borrow_mut", "consume"):
+                exclusive.add(key)
             if scope is None or scope != self.scope:
                 raise ValueError("invalid scoped handle")
             return self.resolve_handle(h, expected_kind)
@@ -603,7 +623,7 @@ class Handler:
         for rule in row["parameters"]:
             name, kind = rule["name"], rule["type"]
             if name not in values:
-                if rule["required"]:
+                if rule["required"] or rule.get("mode") in ("consume", "borrow_mut"):
                     raise ValueError("missing required argument")
                 continue
             item = values.pop(name)
@@ -630,6 +650,8 @@ class Handler:
         return (row, target, expected_cls), (args, options, consumed_ids), scope
 
     def invoke(self, prepared, budget_ms):
+        if self.cleanup_failed:
+            return failure("cleanup_unresolved", "resource finalization failed")
         binding, arg, scope = prepared
         if binding is None:
             if arg["name"] == "open_scope" and self.scope is None:
@@ -652,9 +674,12 @@ class Handler:
                     if key in keys:
                         raise ValueError("duplicate release handle")
                     keys.append(key)
-                return dict(type="null"), None, ("release", keys)
+                return self._release(keys)
             if arg["name"] == "close_scope":
-                return dict(type="null"), None, ("close", None)
+                receipt = self._release(list(self.objects))
+                if not self.cleanup_failed:
+                    self.scope = None
+                return receipt
             raise ValueError("unknown control")
         row, target, expected_cls = binding
         args, options, consumed_ids = arg
@@ -738,31 +763,14 @@ class Handler:
         elif action == "consume":
             for cid in arg:
                 self.objects.pop(cid, None)
-        elif action == "release":
-            for key in arg:
-                entry = self.objects.pop(key)
-                self._finalize(entry[2], entry[3])
-        elif action == "close":
-            self.close_all()
 
     def abort(self, staged):
         if staged[2] is not None and staged[2][0] == "put":
-            entry, _ = staged[2][1]
-            try:
-                self._finalize(entry[2], entry[3])
-            except Exception:
-                pass
-        del staged
+            self._finalize([staged[2][1][0]])
 
     def close_all(self):
-        entries = list(self.objects.values())
-        self.objects.clear()
+        self._release(list(self.objects))
         self.scope = None
-        for entry in entries:
-            try:
-                self._finalize(entry[2], entry[3])
-            except Exception:
-                pass
 
 
 if __name__ == "__main__":

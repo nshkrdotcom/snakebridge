@@ -527,6 +527,27 @@ defmodule SnakeBridge.Compiler.Static do
       end)
       |> Enum.unzip()
 
+    indexed = Enum.with_index(params)
+
+    checks =
+      for {%{"type" => %{"handle" => kind}} = p, i} <- indexed do
+        "(args[#{i}], #{inspect(kind)}, #{p["mode"] in ["consume", "borrow_mut"]})"
+      end
+
+    preflight = if checks == [], do: [], else: ["ctx.check_args(&[#{Enum.join(checks, ", ")}])?;"]
+
+    decls =
+      preflight ++
+        (Enum.zip(indexed, decls)
+         |> Enum.sort_by(fn {{p, _}, _} ->
+           cond do
+             not is_map(p["type"]) or not Map.has_key?(p["type"], "handle") -> 0
+             p["mode"] == "consume" -> 1
+             true -> 2
+           end
+         end)
+         |> Enum.map(&elem(&1, 1)))
+
     invoke_expr =
       cond do
         ir.kind == :method and is_binary(impl_trait) ->

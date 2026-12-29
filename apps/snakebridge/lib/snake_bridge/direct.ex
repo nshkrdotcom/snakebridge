@@ -33,7 +33,8 @@ defmodule SnakeBridge.Direct do
             adapter: SnakeBridge.Linked,
             result:
               if(SnakeBridge.Linked.returns_handle?(entry["output"]), do: :handle, else: :copy),
-            consumes: SnakeBridge.Linked.consumes(entry["parameters"]),
+            consumes: SnakeBridge.Linked.handle_slots(entry["parameters"], "consume"),
+            mutates: SnakeBridge.Linked.handle_slots(entry["parameters"], "borrow_mut"),
             spec: entry
           }
         end)

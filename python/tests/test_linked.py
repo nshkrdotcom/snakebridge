@@ -41,6 +41,30 @@ def _scope_wire():
 
 
 class Phase3PythonGuestTest(unittest.TestCase):
+    def test_failed_cleanup_attempts_remaining_objects_and_latches(self):
+        closed = []
+        class Item:
+            def close(self):
+                closed.append(self)
+                if self is bad:
+                    raise RuntimeError("failed")
+        bad, good = Item(), Item()
+        h = object.__new__(Handler)
+        h.scope = {"id": "test"}
+        h.cleanup_failed = False
+        entry = ({}, "item", bad, "close")
+        h.objects = {"a": entry, "b": ({}, "item", good, "close")}
+        request = (None, {"name": "close_scope"}, h.scope)
+        for _ in range(2):
+            self.assertEqual(h.invoke(request, 10)[1]["code"], "cleanup_unresolved")
+        self.assertEqual(closed, [bad, good])
+        h.cleanup_failed = False
+        h.abort((None, None, ("put", (entry, []))))
+        self.assertTrue(h.cleanup_failed)
+        h.objects = {"a": entry, "b": ({}, "item", good, "close")}
+        h.close_all()
+        self.assertEqual(closed, [bad, good, bad, bad, good])
+
     def test_closed_structured_codecs(self):
         rec_spec = {
             "record": [

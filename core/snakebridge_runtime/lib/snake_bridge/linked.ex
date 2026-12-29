@@ -47,11 +47,9 @@ defmodule SnakeBridge.Linked do
   def returns_handle?(_), do: false
 
   @doc "Return slot names whose handle operands are consumed by the operation."
-  def consumes(parameters) when is_list(parameters) do
-    for %{"name" => name, "mode" => "consume"} <- parameters, do: name
+  def handle_slots(parameters, mode) do
+    for %{"name" => name, "mode" => ^mode} <- parameters, do: name
   end
-
-  def consumes(_), do: []
 
   @doc "Return true when a type descriptor contains any handle (direct or nested)."
   def contains_handle?(%{"handle" => _}), do: true

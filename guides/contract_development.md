@@ -14,6 +14,7 @@ scripts/prepare-linked.sh
 scripts/check_python.sh
 scripts/check_runtime.sh
 cd integration/contracts
+mix test --include slow --include local --warnings-as-errors
 ./run-prod.sh full.exs
 ./run-prod.sh measure.exs >_build/results.jsonl
 ```
@@ -42,14 +43,17 @@ Remove-Item Env:UV_PROJECT_ENVIRONMENT
 uv pip check --python .venv/Scripts/python.exe
 .venv/Scripts/python.exe -I -m unittest discover -s ../snakepit/python/tests -v
 .venv/Scripts/python.exe -I -m unittest discover -s core/snakebridge_runtime/test/python -v
-.venv/Scripts/python.exe -I -m unittest discover -s tools/snakebridge_observer/test/python -v
+.venv/Scripts/python.exe -I -m unittest discover -s python/tests -v
+uv sync --project tools/snakebridge_observer --locked --python 3.13
+tools/snakebridge_observer/.venv/Scripts/python.exe -I -m unittest discover -s tools/snakebridge_observer/test/python -v
 cargo build --locked --manifest-path native/Cargo.toml -p snakebridge-rust-observer
 Set-Location integration/contracts
 mix.bat deps.get --check-locked
+mix.bat run --no-start authoring.exs
 mix.bat run generate.exs
 cargo build --locked --release --manifest-path guest/Cargo.toml
 mix.bat run --no-start prepare.exs
-mix.bat test --seed 41 --warnings-as-errors
+mix.bat test --include slow --include local --seed 41 --warnings-as-errors
 $env:MIX_ENV = "prod"
 mix.bat compile --warnings-as-errors
 # Match run-prod.sh. Stale build directories may contain duplicate modules.

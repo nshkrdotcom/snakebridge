@@ -164,7 +164,7 @@ defmodule Render do
         {:ok, nil} = api.image_close(scoped, img)
         {:ok, nil} = api.bytes_io_close(scoped, stream)
         # Consumed handles are immediately invalidated
-        %{status: :rejected} = api.image_size_outcome(scoped, img)
+        %{status: :rejected, error: %{code: :stale_handle}} = api.image_size_outcome(scoped, img)
       end
 
       # Unfamiliar Python package: httpx via __all__, stateful handles, sentinel default
@@ -199,7 +199,9 @@ defmodule Render do
       end
 
       {:ok, nil} = api.client_close(scoped, client)
-      %{status: :rejected} = api.client_is_closed_outcome(scoped, client)
+
+      %{status: :rejected, error: %{code: :stale_handle}} =
+        api.client_is_closed_outcome(scoped, client)
 
       {:ok, resp} = api.response(scoped, 200, %{"text" => ~s({"ok":true,"n":7})})
       {:ok, true} = api.response_is_success(scoped, resp)
@@ -269,7 +271,9 @@ defmodule Render do
         {:ok, nil} = enc_write.(scoped, enc, %Bytes{data: bytes})
         {:ok, %Bytes{data: compressed}} = enc_finish.(scoped, enc)
         # Consumed encoder handle is invalidated
-        %{status: :rejected} = stale_outcome.(scoped, enc, %Bytes{data: <<>>})
+        %{status: :rejected, error: %{code: :stale_handle}} =
+          stale_outcome.(scoped, enc, %Bytes{data: <<>>})
+
         ^bytes = unpack.(compressed)
         {:ok, %Bytes{data: ^bytes}} = dec_new.(scoped, %Bytes{data: pack.(bytes)})
       end
@@ -316,7 +320,9 @@ defmodule Render do
         verify_png(png, pixel)
         {:ok, %Bytes{data: ^pixel}} = api.dynamic_image_into_bytes(scoped, cropped)
         # Consumed cropped handle is invalidated while original img handle stays alive
-        %{status: :rejected} = api.dynamic_image_width_outcome(scoped, cropped)
+        %{status: :rejected, error: %{code: :stale_handle}} =
+          api.dynamic_image_width_outcome(scoped, cropped)
+
         {:ok, 2} = api.dynamic_image_width(scoped, img)
       end
 

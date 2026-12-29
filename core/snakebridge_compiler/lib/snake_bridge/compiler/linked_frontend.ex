@@ -1115,7 +1115,11 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
              resources,
              mono
            ) do
-      case Static.direct_types(rust_args, rust_res, resources) do
+      # The reader is a native intermediate. Preserve its discovered type in
+      # lowering evidence and select the copied bytes of the bounded read.
+      projected_result = if match?(%{"read_limit" => _}, mono), do: "Vec<u8>", else: rust_res
+
+      case Static.direct_types(rust_args, projected_result, resources) do
         {:ok, inputs, output, out_info} ->
           plan =
             apply_rust_buffer_policy(
@@ -1131,7 +1135,13 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               used_resources
             )
 
-          project_rust(plan, mono)
+          borrows = for {_, mode} <- inputs, mode in [:borrow, :borrow_mut], do: mode
+
+          if :borrow_mut in borrows and length(borrows) > 1 do
+            "unsupported_simultaneous_rust_borrows"
+          else
+            project_rust(plan, mono)
+          end
 
         nil ->
           "unsupported_direct_types"
@@ -1266,9 +1276,18 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           end)
 
         resolved_args =
-          if mono && is_list(mono["arg_types"]),
-            do: mono["arg_types"],
-            else: resolved_args
+          case {mono, resolved_args} do
+            {%{"writer" => %{"enum" => path}}, [receiver, _, format]} when is_binary(path) ->
+              if List.last(String.split(path, "::")) == format,
+                do: [receiver],
+                else: resolved_args
+
+            {%{"arg_types" => types}, _} when is_list(types) ->
+              types
+
+            _ ->
+              resolved_args
+          end
 
         resolved_res =
           cond do

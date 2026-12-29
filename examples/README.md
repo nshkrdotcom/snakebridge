@@ -35,8 +35,8 @@ Each command prepares its own dependencies. No shell activation, environment var
 | `elixir examples/run.exs python concurrent` | Three Python guests each render two documents |
 | `elixir examples/run.exs rust basic` | Rust pulldown-cmark 0.13.6 renders one heading |
 | `elixir examples/run.exs rust concurrent` | Three Rust guests each render two documents |
-| `elixir examples/run.exs python media` | orjson, gzip and Pillow |
-| `elixir examples/run.exs rust media` | serde_json, flate2 and image |
+| `elixir examples/run.exs python media` | orjson, gzip, Pillow and httpx |
+| `elixir examples/run.exs rust media` | serde_json, flate2, image and regex |
 
 ## Use a prepared client
 
@@ -67,10 +67,12 @@ Use the combined plan’s `id` for `REVIEWED_ID`. The destination must be new. I
 |---|---|
 | orjson | `loads` and `dumps` exchange bytes and nested JSON values. The installed stub supplies type alternatives. The manifest narrows `Any` to JSON with string keys, finite numbers and signed 64-bit integers. |
 | gzip | The compression policy projects an observed compressor and opens an in-memory reader for `decompress`. A read beyond 256 KiB completes with a foreign error. Raw one-shot decompression has no approved projection. |
-| Pillow | `dimensions` projects lazy image opening to [width, height]. The runner also checks mode metadata and integer byte order. |
-| serde_json | `from_slice` and `from_str` return normalized JSON text. The `_value` variants return structured Elixir data. `to_string`, `to_vec` and their pretty variants serialize structured data. |
-| flate2 | `gz_encoder_new`, `gz_decoder_new` and `multi_gz_decoder_new` read the constructed reader into at most 256 KiB. Overflow is a foreign error. The same policy discovers the Deflate and zlib constructors in `flate2::read`. Each format is checked against Erlang’s zlib module. |
-| image | `image_reader_into_dimensions` reads dimensions from BMP bytes. `guess_format` returns MIME text. |
+| Pillow and io | Open a BytesIO stream, inspect size and mode, crop, save to another stream, check channel bytes and close the objects. |
+| httpx | Build identical offline requests and read Request.extensions. Omission inherits 4.5 seconds and explicit nil disables all four timeouts. Verify close and stale use. |
+| serde_json | from_slice and from_str return structured data. Both reject signed integer overflow even under duplicate keys. to_string and to_vec serialize it. |
+| flate2 | Write and finish gzip, zlib and deflate encoders. Verify stale handles through actual outcome calls. Bound each decoder to 256 KiB and cross-check with Erlang zlib. |
+| image | Guess format, inspect dimensions, decode under limits, crop and encode PNG through an enum-selected writer. |
+| regex | Construct a regex, match and reject inputs, and observe a construction error. |
 
 ```elixir
 alias Snakepit.Core.Value.Bytes
@@ -81,9 +83,11 @@ alias Snakepit.Core.Value.Bytes
 
 The manifest’s `keywords` entries narrow optional parameters on discovered functions. A two-integer range permits values within those bounds. Appending null also permits explicit nil. A named constant selects its exact observed integer. For example, `dumps(ctx, data, %{"option" => 1})` uses the locked version’s `OPT_INDENT_2`.
 
-Call `compress(ctx, bytes)` or `compress(ctx, bytes, %{"compresslevel" => 1, "mtime" => nil})`. The guest passes data positionally, sends only supplied keywords and preserves explicit Python None. Both dimension calls accept complete uncompressed 24-bit bottom-up BMPs with a 54-byte header, padded rows, at most 4096 on each axis and the normal 1 MiB value budget. They inspect dimensions without decoding pixels. Reader limits bound returned data. CPU and total library allocations still depend on the trusted implementation.
+Call `compress(ctx, bytes)` or `compress(ctx, bytes, %{"compresslevel" => 1, "mtime" => nil})`. The guest passes data positionally, sends only supplied keywords and preserves explicit Python None. The example uses the reviewed bounded reader for gzip.
 
-Both clients generate `inspect_image(ctx, bytes)` and `crop_image(ctx, bytes, x, y, width, height)`. Inspection decodes the image and reports width, height and RGB or RGBA mode. Crop uses a top-left origin and returns PNG bytes. The runner verifies the decoded channel bytes including alpha. The accepted subset is the BMP layout above or noninterlaced 8-bit RGB/RGBA PNG with only IHDR, IDAT and IEND. Each encoded value is limited to 1 MiB and each surface to 4,194,304 pixels (16 MiB RGBA). Source and crop can coexist. These bounds exclude library scratch space. Pillow observation needs the Image receiver. Enable the pixels feature on snakebridge-guest for bounded format and CRC checks. The example selects the bmp and png features of image. Both manifests name the public members used to decode, inspect, crop and encode. These selections are part of the reviewed binding.
+The application checks its input envelope before opening streams. The example accepts uncompressed bottom-up 24-bit BMP with a 54-byte header and padded rows, or noninterlaced 8-bit RGB/RGBA PNG with IHDR, IDAT and IEND only. Encoded inputs are limited to 1 MiB, each axis to 4096 and each surface to 4,194,304 pixels. The crop must fit the source. The Rust decoder additionally receives a limits record with an allocation setting capped at 16 MiB. These checks do not bound library scratch space or execution time. Callers composing raw generated methods must enforce their own image policy.
+
+The runner independently inflates the encoded 1×1 PNG and checks the pixel including alpha. It exercises bad envelopes, invalid crop rectangles, a rejected output format, and guest errors followed by reuse. See [the actual sequence](render.ex).
 
 Use the generated `*_outcome` function for the original receipt. See the [compiler scope](../core/snakebridge_compiler/README.md#linked-discovery) for limits.
 

@@ -130,12 +130,12 @@
       "Regex": {"kind": "regex", "rust_type": "regex::Regex"}
     },
     "monomorphize": {
-      "flate2::read::GzDecoder::new": {"arg_types": ["&[u8]"], "result_type": "Vec<u8>", "read_limit": 262144},
-      "flate2::read::MultiGzDecoder::new": {"arg_types": ["&[u8]"], "result_type": "Vec<u8>", "read_limit": 262144},
-      "flate2::read::ZlibDecoder::new": {"arg_types": ["&[u8]"], "result_type": "Vec<u8>", "read_limit": 262144},
-      "flate2::read::DeflateDecoder::new": {"arg_types": ["&[u8]"], "result_type": "Vec<u8>", "read_limit": 262144},
+      "flate2::read::GzDecoder::new": {"arg_types": ["&[u8]"], "read_limit": 262144},
+      "flate2::read::MultiGzDecoder::new": {"arg_types": ["&[u8]"], "read_limit": 262144},
+      "flate2::read::ZlibDecoder::new": {"arg_types": ["&[u8]"], "read_limit": 262144},
+      "flate2::read::DeflateDecoder::new": {"arg_types": ["&[u8]"], "read_limit": 262144},
       "image::ImageReader::decode": {"configure": {"method": "limits", "record": "image::Limits", "fields": {"max_image_width": ["u32", 4096], "max_image_height": ["u32", 4096], "max_alloc": ["u64", 16777216]}}},
-      "image::DynamicImage::write_to": {"arg_types": ["&DynamicImage"], "writer": {"enum": "image::ImageFormat", "variants": ["Png"]}},
+      "image::DynamicImage::write_to": {"writer": {"enum": "image::ImageFormat", "variants": ["Png"]}},
       "serde_json::from_str": {
         "type_args": ["serde_json::Value"],
         "arg_types": ["&str"],

@@ -232,42 +232,6 @@ pub fn write_option<T: CopyValue>(item: Option<T>) -> Output {
     }
 }
 
-pub fn read_map<T: CopyValue>(v: &Value, b: &[u8]) -> Result<BTreeMap<String, T>> {
-    if v["type"] != "map" {
-        return Err("map");
-    }
-    let mut out = BTreeMap::new();
-    for pair in v["value"].as_array().ok_or("map")? {
-        let key = pair[0].as_str().ok_or("key")?;
-        if out.insert(key.to_owned(), T::read(&pair[1], b)?).is_some() {
-            return Err("duplicate key");
-        }
-    }
-    Ok(out)
-}
-
-pub fn write_map<T: CopyValue>(items: BTreeMap<String, T>) -> Output {
-    if items.len() > 4_999 {
-        return Err(HandlerError::InvalidResult(
-            "Map result exceeds the value limit".into(),
-        ));
-    }
-    let mut pairs = Vec::with_capacity(items.len());
-    let mut raw = Vec::new();
-    for (k, v) in items {
-        let (mut val, bytes) = v.write()?;
-        shift_byte_offsets(&mut val, raw.len());
-        raw.extend_from_slice(&bytes);
-        if raw.len() > 1_048_576 {
-            return Err(HandlerError::InvalidResult(
-                "Map bytes exceed the value limit".into(),
-            ));
-        }
-        pairs.push(json!([k, val]));
-    }
-    Ok((json!({"type":"map","value":pairs}), raw))
-}
-
 pub fn write_tuple(parts: Vec<Output>) -> Output {
     let mut encoded = Vec::with_capacity(parts.len());
     let mut raw = Vec::new();
@@ -283,24 +247,6 @@ pub fn write_tuple(parts: Vec<Output>) -> Output {
         encoded.push(val);
     }
     Ok((json!({"type":"list","value":encoded}), raw))
-}
-
-pub fn write_record(mut fields: Vec<(&'static str, Output)>) -> Output {
-    fields.sort_by_key(|(k, _)| *k);
-    let mut pairs = Vec::with_capacity(fields.len());
-    let mut raw = Vec::new();
-    for (k, part) in fields {
-        let (mut val, bytes) = part?;
-        shift_byte_offsets(&mut val, raw.len());
-        raw.extend_from_slice(&bytes);
-        if raw.len() > 1_048_576 {
-            return Err(HandlerError::InvalidResult(
-                "Record bytes exceed the value limit".into(),
-            ));
-        }
-        pairs.push(json!([k, val]));
-    }
-    Ok((json!({"type":"map","value":pairs}), raw))
 }
 
 pub fn bounded_read(reader: impl std::io::Read, limit: usize) -> Output {
@@ -1001,6 +947,22 @@ mod tests {
             )
             .unwrap();
         t.commit();
+        {
+            let ctx = Context {
+                objects: &mut t.objects,
+                scope: None,
+                staged_puts: vec![],
+                mutated: false,
+            };
+            let shared = (&hc, "counter", false);
+            let exclusive = (&hc, "counter", true);
+            assert!(ctx.check_args(&[shared, shared]).is_ok());
+            assert!(ctx.check_args(&[shared, exclusive]).is_err());
+            assert!(ctx.check_args(&[exclusive, exclusive]).is_err());
+            assert!(ctx
+                .check_args(&[exclusive, (&json!({}), "counter", false)])
+                .is_err());
+        }
         let (val, _) = t
             .invoke(
                 &call_req(
@@ -1076,11 +1038,10 @@ mod tests {
             u64::MAX
         );
         assert!(f64::INFINITY.write().is_err());
-        let (rec, raw) =
-            write_record(vec![("b", vec![1u8, 2].write()), ("a", vec![9u8].write())]).unwrap();
+        let (tuple, raw) = write_tuple(vec![vec![9u8].write(), vec![1u8, 2].write()]).unwrap();
         assert_eq!(raw, vec![9, 1, 2]);
-        let map = read_record_map(&rec).unwrap();
-        assert_eq!(byte_slice(map["a"], &raw).unwrap(), &[9]);
-        assert_eq!(byte_slice(map["b"], &raw).unwrap(), &[1, 2]);
+        assert_eq!(byte_slice(&tuple["value"][1], &raw).unwrap(), &[1, 2]);
+        let duplicate = json!({"type":"map","value":[["x",1],["x",2]]});
+        assert!(read_record_map(&duplicate).is_err());
     }
 }

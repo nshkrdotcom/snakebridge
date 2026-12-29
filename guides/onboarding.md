@@ -69,45 +69,19 @@ The observer finds erf, erfc and both inverses without a function list. Preparat
 - A missing executable calls for checking the environment directory or observer build. An invalid custody error calls for checking that the selected host includes the adapter. A plan with omissions calls for reviewing the available type evidence and supported conversions.
 - The local workflow assumes a controlled project, interpreter, toolchain, dependency cache and target directory. A plan pin does not authenticate all build inputs. Keep production approval and installation policy separate.
 
-## Type evidence
+## Type evidence and selection
 
-The observer checks selected modules in installed `name-stubs` directories, then adjacent stub files. It records source hashes and the partial marker. Live availability remains authoritative. A stub can supply a supported missing type, including a quoted simple name. It cannot add an absent callable. Positional order, keyword names, omissibility and parameter kinds must agree. The compiler rejects ambiguous overloads and unsupported declarations. It does not evaluate defaults or implement a Python type checker. For the underlying conventions see [Python typing distribution](https://typing.python.org/en/latest/spec/distributing.html) and [historical positional-only names](https://typing.python.org/en/latest/spec/historical.html).
+Prepare the locked observer environment separately from the application. The examples runner does this with uv. For Python, static Griffe evidence and typeshed or adjacent stubs inform selection. The checker probes eligible declared calls and stubtest compares applicable stubs with the installed runtime. Runtime observation requires explicit approval because imports execute package code. Read eligibility and loss reasons before accepting a route. A missing checker or failed analysis stops authoring. A result of Any leaves the type unverified. A conflicting concrete type or unresolved set of overloads blocks selection.
 
-## Which calls can be generated
-
-The linked compiler builds a single ordered list of up to 64 named parameters. Call the Elixir function with a context followed by each required value. A zero-input function takes only the context. Supply reviewed optional arguments as a final binary-key map or list of pairs. Omission preserves the native default. Explicit nil requires a nullable rule. The Python guest uses the installed keyword placement, including required keyword-only arguments.
-
-For Python the manifest's `types` entry lists required input domains in declaration order and the result last. For example, `"math.isclose": ["float", "float", "boolean"]` exposes `isclose(ctx, a, b)` with native default tolerances. For a true zero-input function supply just the result type. A hint cannot override contrary evidence. Input domains can select among disjoint stub overloads with the same calling convention. A return hint alone cannot resolve ambiguity. Open-ended positional and keyword tails are never forwarded.
-
-A function that takes only optional keywords can expose a context-only call and an options call. For a function named sample.choose with a nullable integer limit, set "keywords" to {"sample.choose":{"limit":[0,100,null]}}. Omitting limit leaves the library default intact. Explicit nil passes None. Both the installed signature and any applicable stub must permit the reviewed values. Stubs can use the union operator or directly imported typing.Union and typing.Optional, including aliases. The observer retains unsupported branches and never evaluates a quoted annotation.
-
-For Rust the source inventory preserves conditional declarations for explicit review and lists unresolved imports by public name where possible. An unconditional re-export may traverse private modules whose visibility varies when all declarations refer to the same source file. Review module conditions alongside the locked unit features. Only the actual target build checks availability and concrete call types. A unique declaration guarded by cfg requires an explicit conversion on its public route. Use owned for ordinary owned calls. A disabled call then fails the build without publishing that module. Conditional attributes that could change the declaration and conflicting variants remain blocked. It follows direct crate-local grouped re-exports and renamed free functions. It relates a reader argument to its implementation type parameter independent of the parameter's name. Direct functions may have zero or multiple parameters. Supported owned types are bool, i64, f64, String, Vec<u8> and Vec<i64>. Each may also be returned as Result<T, String>. The guest borrows &str and &[u8] arguments within the call. Multiple byte arguments use their own ranges in the same message. Mutable references, borrowed results and other error types remain outside direct generation. Unknown target conditions, glob imports, arbitrary alias chains, macros and unsupported specializations do not confer call authority. Review unresolved imports and compile selected calls together. Nightly and rustdoc JSON are unnecessary for the build.
-
-Regenerate the wrapper, export table and guest as one reviewed unit when changing the compiler. Earlier tables with a distinguished first input are rejected.
-
-## What an approved plan covers
-
-The Python evidence includes the worker, observation runner, static reader, package initializer and term encoder, along with the actual interpreter hash. Changing them requires a fresh review, even when the generated names stay identical.
-
-Rust preparation targets the rustc host in release mode. Use a normal dependency, including its Cargo alias where applicable. The compiler checks the selected binary and resolved library artifacts from Cargo, including cached units. A feature union from development dependencies can disagree with the actual release. Resolve that conflict in the author package or isolate the guest package. The command refuses to approve a mismatch. It rechecks source resolution after the build. Cargo configuration, build scripts and the local toolchain remain trusted.
+For Rust, build the observer against the locked Cargo package. It consumes rustdoc JSON with the selected features and target. Stable authoring uses RUSTC_BOOTSTRAP in the documentation subprocess for the unstable JSON output. Only the selected locked build verifies a concrete call. Review explicit type arguments, resource ownership and public routes even when aliases point to one definition.
 
 ### Reviewing conversions
 
-Use full public call names under the manifest’s conversions key. A new member of a module receives no conversion permission from its neighbors. An unknown route or a rejected conversion blocks the plan.
+Start with the [working manifest](../examples/libraries.json). Every policy is attached to its public route.
 
-- Python copy_bytes explicitly approves a bytes-to-bytes call whose resource behavior you have reviewed. A type hint alone cannot establish bounds. Use binary_reader for a callable accepting a binary stream and returning a context-managed binary reader. The guest reads at most 262145 bytes and rejects a result over 262144. Select deserialize_json for a byte parser requiring signed integer token checks.
-- Rust reader requires a constructor that accepts the input slice and returns a reader over that slice. Use a reader_default object with a qualified type name only when a second default argument is intended. The emitted call checks the type, Default and Read against the selected build. The json conversion specializes each selected parser or serializer against the guest JSON value type.
+- Python types lists required inputs in order and the result last. Declare classes in receivers and resources, specify a finalizer where needed, and mark consuming methods in consume. Omitted keywords run library defaults. Explicit nil passes None only where nullable.
+- Select json_documents for a text or byte parser that must preserve signed integer admission before parsing. Unmarked bytes remain opaque.
+- Python bounded_read requires a binary context manager opened with fileobj and mode. Rust read_limit requires an implementation of std::io::Read. Both read one byte past the declared ceiling to distinguish overflow from exact completion.
+- Rust monomorphize selects concrete arguments. A configure projection builds a default record, sets reviewed optional unsigned fields within bounds and applies a receiver method before consuming it. A writer projection captures output through a byte cursor and permits only the declared enum variants.
 
-The [example manifest](../examples/libraries.json) shows the selections and option bounds. Verify resource behavior independently before approving a new dependency.
-
-### Image members
-
-A pixel conversion is a closed set of roles on the selected decoder. See the Python stream opener and Rust dimensions method in the manifest. The selected methods must exist in the observed receiver inventory. The compiler emits inspection and crop operations with fixed input and output bounds. Configuration contains public identifiers and required features only. It cannot supply source, callbacks, or a different execution order.
-
-For Python the opener must return an instance of the declared receiver. A crop returns a separately closeable receiver with a writable metadata dictionary. The guest checks instance state during execution and closes each receiver in a finally block. For Rust enable the optional pixels feature on snakebridge-guest. The locked build checks the field types, format constants, and callable methods. A successful build still needs the pixel oracle to verify the selected formats and channel meanings.
-
-### What discovery proves
-
-A Python stub describes the calls it accepts. The compiler checks the positional prefix and named arguments the guest will actually send. An unused live default can be absent from a stub. Every reachable overload must agree on the result and cover the reviewed options, including omission. A conflicting, opaque or variadic alternative can block a call. Check the review row before narrowing an input.
-
-For Rust, explicit crate, self and super paths can chain through private modules. A public alias keeps its source location and defining name. A macro invocation appears as unresolved evidence because a source walk cannot see what it expands to. Glob imports and ambiguous dependencies can also leave gaps. Build the selected typed adapter against the locked consumer before relying on it.
+Review [the supported matrix](../core/snakebridge_compiler/README.md#linked-discovery) before exposing a new projection. Regenerate, build and seal the client and guest together. Qualify malformed data, resource release and the next call on the same guest.

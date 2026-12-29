@@ -287,9 +287,11 @@ defmodule SnakeBridge.Compiler.Static do
   @doc false
   def direct_types(args, out, resources \\ %{}) do
     with {:ok, output, out_info} <- rust_output_type(out, resources),
+         true <- emitted_output?(output),
          true <- length(args) <= 64,
          parsed = Enum.map(args, &rust_input_type(&1, resources)),
-         true <- Enum.all?(parsed, &(&1 != :error)) do
+         true <- Enum.all?(parsed, &(&1 != :error)),
+         true <- Enum.all?(args, &emitted_arg?/1) do
       inputs =
         Enum.map(parsed, fn
           {:ok, wire} -> {wire, nil}
@@ -301,6 +303,19 @@ defmodule SnakeBridge.Compiler.Static do
       _ -> nil
     end
   end
+
+  # Rust container codecs require a concrete CopyValue implementation.
+  defp emitted_arg?("Option<" <> _ = arg),
+    do: Map.has_key?(@rust_owned, slice_generic(arg, "Option<"))
+
+  defp emitted_arg?("Vec<" <> _ = arg), do: Map.has_key?(@rust_owned, slice_generic(arg, "Vec<"))
+  defp emitted_arg?(_), do: true
+  defp emitted_output?(%{"option" => %{"handle" => _}}), do: true
+  defp emitted_output?(%{"option" => t}), do: copy_value?(t)
+  defp emitted_output?(%{"list" => t}), do: copy_value?(t)
+  defp emitted_output?(%{"tuple" => ts}), do: Enum.all?(ts, &copy_value?/1)
+  defp emitted_output?(_), do: true
+  defp copy_value?(t), do: t in Map.values(@rust_owned)
 
   defp emit(module, language, plan) do
     entries =

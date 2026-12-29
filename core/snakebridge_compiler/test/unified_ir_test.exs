@@ -324,6 +324,16 @@ defmodule SnakeBridge.UnifiedIRTest do
     assert main_rs.source =~ "ctx.borrow_mut"
     assert main_rs.source =~ "std::io::Write::write_all"
     assert main_rs.source =~ "ctx.take"
+    assert main_rs.source =~ "ctx.check_args"
+    # Fail before emitting two simultaneous borrows of a mutable resource table.
+    mixed = %{Enum.at(items, 1) | "args" => ["self", "&GzEncoder"]}
+    bad = LinkedFrontend.library(:rust, "BadBorrows", [%{mod | "items" => [mixed]}], policy)
+
+    assert {:ok, [%{projection: nil, reason: "unsupported_simultaneous_rust_borrows"}]} =
+             LinkedFrontend.inventory(bad.observation, %{})
+
+    assert nil == SnakeBridge.Compiler.Static.direct_types(["Vec<Option<i64>>"], "i64")
+    assert nil == SnakeBridge.Compiler.Static.direct_types([], "Option<Vec<bool>>")
     assert main_rs.source =~ "ctx.retain(ResourceSlot::GzEncoder"
   end
 end

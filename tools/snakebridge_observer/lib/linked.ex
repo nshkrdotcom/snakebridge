@@ -76,6 +76,7 @@ defmodule SnakeBridge.Observer.Linked do
     end
 
     policy = %{
+      documents: Enum.map(entry["json_documents"] || [], route),
       keywords: Map.new(entry["keywords"] || %{}, fn {k, rules} -> {route.(k), rules} end),
       conversions: Map.new(entry["conversions"] || %{}, fn {k, v} -> {route.(k), v} end),
       rename: Map.new(entry["rename"] || %{}, fn {k, v} -> {route.(k), v} end),
@@ -134,6 +135,7 @@ defmodule SnakeBridge.Observer.Linked do
         {route, spec} when is_map(spec) -> {route, spec}
         {route, _} -> raise ArgumentError, "unsupported Rust conversion for #{route}"
       end)
+      |> Map.put(:documents, entry["json_documents"] || [])
       |> Map.put(:resources, entry["resources"] || %{})
       |> Map.put(:monomorphize, entry["monomorphize"] || %{})
       |> Map.put(:rename, entry["rename"] || %{})
@@ -167,7 +169,28 @@ defmodule SnakeBridge.Observer.Linked do
     {:ok, root} = SnakeBridge.Observer.python_path()
     obs_py = observer_python()
 
+    unless obs_py && File.regular?(obs_py),
+      do: observation_error(:static_analysis, hd(modules), exe, :missing_observer_environment)
+
+    {paths, 0} =
+      command(exe, ["-I", "-B", "-c", "import json,sys;print(json.dumps(sys.path))"], hd(modules))
+
+    paths = JSON.decode!(paths)
+
     for module <- Enum.sort(modules) do
+      static =
+        run_static_analysis(obs_py, root, exe, module, paths, receivers[module] || [], policy)
+
+      if static["mypy_oracle"]["ok"] != true or
+           (static["griffe"]["stub_sha256"] != nil and static["stubtest"]["checked"] != true),
+         do:
+           observation_error(
+             :static_analysis,
+             module,
+             obs_py,
+             static["mypy_oracle"]["error"] || static["stubtest"]["error"]
+           )
+
       args =
         SnakeBridge.Env.bundled_args(
           [{root, "snakebridge_observe"}],
@@ -196,28 +219,11 @@ defmodule SnakeBridge.Observer.Linked do
             observation_error(:observe, module, exe, {:exit_or_limit, status})
         end
 
-      if obs_py do
-        static =
-          run_static_analysis(
-            obs_py,
-            root,
-            exe,
-            module,
-            Map.get(observed, "search_paths", []),
-            receivers[module] || [],
-            policy
-          )
+      observed = Map.put(observed, "static_analysis", static)
 
-        observed = Map.put(observed, "static_analysis", static)
-
-        if get_in(static, ["griffe", "stub_sha256"]) do
-          put_in(observed, ["environment", "stubs"], "observed")
-        else
-          observed
-        end
-      else
-        observed
-      end
+      if static["griffe"]["stub_sha256"],
+        do: put_in(observed, ["environment", "stubs"], "observed"),
+        else: observed
     end
   end
 
@@ -228,6 +234,7 @@ defmodule SnakeBridge.Observer.Linked do
       [
         "-m",
         "snakebridge_observe.static_analysis",
+        "--check-stubtest",
         "--module",
         module,
         "--target-python",

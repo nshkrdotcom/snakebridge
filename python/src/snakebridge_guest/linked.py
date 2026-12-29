@@ -94,6 +94,8 @@ def valid_type_spec(spec, depth=32):
     if type(spec) is not dict or len(spec) != 1:
         return False
     key, val = next(iter(spec.items()))
+    if key == "json_document":
+        return val in ("bytes", "string")
     if key == "handle":
         return type(val) is str and _IDENT.fullmatch(val) is not None
     if key in ("list", "map", "option"):
@@ -227,6 +229,33 @@ def export_row(row):
             or any(type(v) is not str or not _DIGEST.fullmatch(v) for v in ref.values())):
         raise ValueError("invalid export identity")
     return row
+
+
+def check_integer_tokens(data):
+    """Guard integer lexemes before the parser rounds or drops duplicate keys."""
+    i = 0
+    while i < len(data):
+        byte = data[i]
+        i += 1
+        if byte == 34:
+            while i < len(data):
+                char = data[i]
+                i += 1
+                if char == 34:
+                    break
+                if char == 92:
+                    i += 1
+        elif byte == 45 or 48 <= byte <= 57:
+            negative = byte == 45
+            start = i if negative else i - 1
+            floating = False
+            while i < len(data) and data[i] in b"0123456789.eE+-":
+                floating |= data[i] in b".eE"
+                i += 1
+            if not floating:
+                bound = b"9223372036854775808" if negative else b"9223372036854775807"
+                if i - start > 19 or (i - start == 19 and data[start:i] > bound):
+                    raise ConversionLimit("integer range")
 
 
 def json_value(value, *, encode, depth=0, budget=None):
@@ -630,7 +659,8 @@ class Handler:
             if rule.get("nullable") and item == {"type": "null"}:
                 value = None
             else:
-                value = load_value(item, kind, lookup)
+                wire = kind.get("json_document",kind) if isinstance(kind,dict) else kind
+                value = load_value(item, wire, lookup)
                 if "min" in rule and not rule["min"] <= value <= rule["max"]:
                     raise ValueError("argument range")
                 if rule.get("mode") == "consume":
@@ -685,6 +715,9 @@ class Handler:
         args, options, consumed_ids = arg
         call_kind = row.get("call_kind", "call")
         try:
+            if row.get("parameters") and isinstance(row["parameters"][0]["type"], dict) and "json_document" in row["parameters"][0]["type"]:
+                value = args[0]
+                check_integer_tokens(value.encode() if isinstance(value, str) else value)
             if call_kind == "method":
                 receiver, rest = args[0], args[1:]
                 if expected_cls is not None and not isinstance(receiver, expected_cls):

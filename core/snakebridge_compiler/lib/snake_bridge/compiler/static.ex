@@ -73,6 +73,7 @@ defmodule SnakeBridge.Compiler.Static do
 
   @doc "Format an Elixir typespec string for any closed wire type."
   def typespec(t) when is_binary(t), do: Map.fetch!(@primitives, t)
+  def typespec(%{"json_document" => repr}), do: typespec(repr)
   def typespec(%{"handle" => _}), do: "Snakepit.Core.Handle.t()"
   def typespec(%{"list" => elem}), do: "[#{typespec(elem)}]"
   def typespec(%{"map" => val}), do: "%{optional(String.t()) => #{typespec(val)}}"
@@ -572,6 +573,19 @@ defmodule SnakeBridge.Compiler.Static do
     encode_stmt = encode_rust_result(entry["output"], out_info)
 
     Enum.join(decls ++ [call_stmt, encode_stmt], "\n")
+  end
+
+  defp decode_rust_arg(%{"type" => %{"json_document" => repr}}, rust_ty, idx) do
+    {decl, arg} = decode_rust_arg(%{"type" => repr}, rust_ty, idx)
+    bytes = if repr == "string", do: "#{arg}.as_bytes()", else: arg
+
+    checked =
+      if repr == "string",
+        do: "std::str::from_utf8(&doc#{idx}).map_err(|_| \"utf8\")?",
+        else: "&doc#{idx}"
+
+    {"#{decl} let mut doc#{idx} = #{bytes}.to_vec(); snakebridge_guest::linked::signed_json(&mut doc#{idx})?;",
+     checked}
   end
 
   defp decode_rust_arg(%{"type" => %{"handle" => kind}} = param, rust_ty, idx) do

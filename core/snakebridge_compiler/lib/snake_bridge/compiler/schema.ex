@@ -149,7 +149,7 @@ defmodule SnakeBridge.Compiler.Schema do
          types: types,
          eligibility: :declared,
          semantic: sig,
-         lowering: :unselected
+         lowering: %SnakeBridge.Compiler.LoweringPlan{abi: "declared"}
        )}
     else
       {:error, :unsupported_schema}

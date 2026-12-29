@@ -65,6 +65,7 @@ defmodule Render do
   end
 
   defp media("python", api, ctx) do
+    signed_json(fn text -> api.loads_outcome(ctx, %Bytes{data: text}) end, &Function.identity/1)
     copied_limits(&api.dumps_outcome(ctx, &1), &api.loads(ctx, &1))
 
     for n <- [9_998, 9_999] do
@@ -192,6 +193,8 @@ defmodule Render do
   end
 
   defp media("rust", api, ctx) do
+    signed_json(&api.from_str_outcome(ctx, &1), &Function.identity/1)
+    signed_json(fn text -> api.from_slice_outcome(ctx, %Bytes{data: text}) end, &Function.identity/1)
     copied_limits(&api.to_vec_outcome(ctx, &1), &api.from_slice(ctx, &1))
 
     # General monomorphized serde_json::<serde_json::Value>
@@ -292,6 +295,29 @@ defmodule Render do
       {bmp, 1, "RGB", <<0, 255, 0>>},
       {png, 2, "RGBA", <<13, 14, 15, 16>>}
     ]
+  end
+
+  defp signed_json(parse, decode) do
+    for number <- ["-9223372036854775809", "9223372036854775808", "18446744073709551616"],
+        input <- [number, ~s([{"n":#{number}}]), ~s({"n":#{number},"n":1})] do
+      %{status: :completed, error: %{code: "foreign_error"}} = parse.(input)
+    end
+
+    for input <- ["1e999", "[1,]", JSON.encode!(List.duplicate(nil, 10_000))] do
+      %{status: :completed, error: %{code: "foreign_error"}} = parse.(input)
+    end
+
+    text = "quoted \"-9223372036854775809\""
+
+    input =
+      ~s([#{JSON.encode!(text)},-0,-9223372036854775808,9223372036854775807,-9223372036854775809e0,{"x":1,"x":null}])
+
+    %{status: :completed, value: result} = parse.(input)
+
+    [^text, 0, -9_223_372_036_854_775_808, 9_223_372_036_854_775_807, float, %{"x" => nil}] =
+      decode.(result)
+
+    true = float === -9_223_372_036_854_775_809 * 1.0
   end
 
   defp copied_limits(encode, decode) do

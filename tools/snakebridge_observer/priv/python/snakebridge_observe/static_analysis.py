@@ -274,7 +274,8 @@ def extract_module_griffe(
     fp = getattr(loaded, "filepath", None)
     fps = fp if isinstance(fp, list) else ([fp] if isinstance(fp, Path) else [])
     for p in fps:
-        if isinstance(p, Path) and p.suffix == ".pyi" and p.is_file():
+        if isinstance(p, Path) and p.with_suffix(".pyi").is_file():
+            p = p.with_suffix(".pyi")
             stub_sha = hashlib.sha256(p.read_bytes()).hexdigest()
             break
 
@@ -507,10 +508,10 @@ def run_mypy_oracle(
             diag = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if Path(diag.get("file", "")).name != "_verify.py":
-            continue
         line_no = diag.get("line")
-        if line_no not in probe_meta:
+        if Path(diag.get("file", "")).name != "_verify.py" or line_no not in probe_meta:
+            if diag.get("severity") == "error":
+                return {"ok": False, "error": diag.get("message"), "results": {}}
             continue
         pid, _vtag = probe_meta[line_no]
         entry = by_proj[pid]
@@ -534,7 +535,9 @@ def run_mypy_oracle(
         uniq_norm = list(dict.fromkeys(entry["revealed_normalized"]))
         entry["revealed_raw"] = uniq_raw
         entry["revealed_normalized"] = uniq_norm
-        if len(uniq_raw) > 1 or any("|" in r for r in uniq_raw):
+        if not uniq_raw or any(re.search(r"\bAny\b", r) for r in uniq_raw):
+            entry["overload_policy"] = "unverified"
+        elif len(uniq_raw) > 1 or any("|" in r for r in uniq_raw):
             entry["overload_policy"] = "union_fallback"
         # Catch-all guardrail: if a Literal discriminant (e.g. mode="rb") yielded a union
         # return type (meaning mypy fell through to a wide `mode: str` catch-all overload), flag it!
@@ -554,7 +557,7 @@ def run_stubtest_drift(
 ) -> dict[str, Any]:
     """Run `mypy.stubtest` to detect `.py` vs `.pyi` parameter/default drift that
     `griffe.merge_stubs` silently drops (`merger.py:48-57`)."""
-    del target_python
+    # Use the target interpreter with author-only checker modules.
     env = dict(os.environ)
     if search_paths:
         py_parts = [p for p in search_paths if p and os.path.isdir(p)]
@@ -573,7 +576,8 @@ def run_stubtest_drift(
         module_name,
     ]
     try:
-        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=30)
+        with tempfile.TemporaryDirectory(prefix="sb-stubs-") as work:
+            proc = subprocess.run(cmd, env=env, cwd=work, capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:
         return {"checked": False, "drifts": [], "error": "stubtest_timeout"}
 
@@ -622,8 +626,8 @@ def main() -> None:
 
     stubtest_data = (
         run_stubtest_drift(opts.target_python, opts.module, opts.search_path)
-        if opts.check_stubtest
-        else {"checked": False, "drifts": []}
+        if opts.check_stubtest and griffe_data.get("stub_sha256")
+        else {"checked": False, "applicable": False, "drifts": []}
     )
 
     out = {

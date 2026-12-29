@@ -100,7 +100,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       Map.keys(Map.get(policy, :keywords, %{})) ++
         Map.keys(Map.get(policy, :types, %{})) ++
         Map.keys(Map.get(policy, :rename, %{})) ++
-        Map.get(policy, :consume, [])
+        Map.get(policy, :consume, []) ++ Map.get(policy, :documents, [])
 
     conversions = Map.get(policy, :conversions, %{})
     scopes = Map.keys(Map.get(policy, :alternatives, %{}))
@@ -108,11 +108,11 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   defp policy_validation_sets(:rust, policy) do
-    reserved = [:resources, :monomorphize, :rename]
+    reserved = [:documents, :resources, :monomorphize, :rename]
     route_rules = Map.drop(policy, reserved)
     monos = Map.get(policy, :monomorphize, %{})
     renames = Map.keys(Map.get(policy, :rename, %{}))
-    {Map.keys(monos) ++ renames, route_rules, []}
+    {Map.keys(monos) ++ renames ++ Map.get(policy, :documents, []), route_rules, []}
   end
 
   @impl true
@@ -189,12 +189,14 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           item
         end
 
+      discovered = DiscoveryIR.from_python_item(route, item)
+
       plan =
         plan_python_item(
           lib,
           rel_parts,
           route,
-          item,
+          discovered,
           griffe_item,
           mypy_res,
           stubtest_drifts,
@@ -205,6 +207,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           constants
         )
 
+      plan = document(plan, route, policy)
       origin = List.first(item["origin"] || [lib])
 
       sources =
@@ -219,7 +222,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               (origin != lib and not Map.has_key?(sources, origin))),
          do: raise(ArgumentError, "unverified source for #{lib}.#{symbol_path}")
 
-      build_python_row(lib, symbol_path, route, name, digest, item, plan, %{"sources" => sources})
+      build_python_row(lib, symbol_path, route, name, digest, discovered, plan, %{
+        "sources" => sources
+      })
     end
   end
 
@@ -245,8 +250,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       default_name = Enum.map_join(parts, "_", &Macro.underscore/1)
       name = Map.get(renames, route, default_name)
 
-      plan = plan_rust_item(lib, prefix, symbol, route, item, policy, resources, monomorphs)
-      build_rust_row(lib, symbol, route, name, digest, item, plan)
+      discovered = DiscoveryIR.from_rust_item(route, item)
+      plan = plan_rust_item(lib, prefix, symbol, route, discovered, policy, resources, monomorphs)
+      build_rust_row(lib, symbol, route, name, digest, discovered, document(plan, route, policy))
     end)
   end
 
@@ -254,11 +260,26 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   # Python item planner
   # ---------------------------------------------------------------------------
 
+  defp document(plan, route, policy) do
+    if route in Map.get(policy, :documents, []) do
+      case plan do
+        %{parameters: [%{type: t, required: true} = p], output: "json"}
+        when t in ["bytes", "string"] ->
+          %{plan | parameters: [%{p | type: %{"json_document" => t}}]}
+
+        _ ->
+          "invalid_document_projection"
+      end
+    else
+      plan
+    end
+  end
+
   defp plan_python_item(
          lib,
          rel_parts,
          route,
-         item,
+         %DiscoveryIR.Item{raw: item},
          griffe_item,
          mypy_res,
          stubtest_drifts,
@@ -277,6 +298,13 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
       MapSet.member?(stubtest_drifts, "#{lib}.#{symbol_path}") ->
         "stub_runtime_drift"
+
+      length(item["overloads"] || []) > 1 and
+          (is_nil(mypy_res) or mypy_res["ok"] != true or
+             mypy_res["overload_policy"] != "monomorphic" or
+             not is_list(griffe_item["overloads"]) or
+             not Enum.all?(griffe_item["overloads"], &is_map/1)) ->
+        "ambiguous_stub_overload"
 
       kind == "attr" and length(rel_parts) == 2 ->
         plan_python_attr(lib, rel_parts, route, policy, resources)
@@ -582,23 +610,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   defp apply_py_resource_conversion(:retain, ["bytes"], "bytes"),
     do: {["bytes"], %{"handle" => "buffer"}}
 
-  defp apply_py_resource_conversion(:borrow, [%{"handle" => "buffer"}], out),
-    do: {[%{"handle" => "buffer"}], out}
-
-  defp apply_py_resource_conversion(:borrow, ["handle"], out),
-    do: {[%{"handle" => "buffer"}], out}
-
-  defp apply_py_resource_conversion(:list, [t], o)
-       when t in ["list", %{"list" => "i64"}] and o in ["list", %{"list" => "i64"}],
-       do: {[%{"list" => "i64"}], %{"list" => "i64"}}
-
-  defp apply_py_resource_conversion(_, inputs, out),
-    do: {Enum.map(inputs, &normalize_legacy_type/1), normalize_legacy_type(out)}
-
-  defp normalize_legacy_type("float"), do: "f64"
-  defp normalize_legacy_type("handle"), do: %{"handle" => "buffer"}
-  defp normalize_legacy_type("list"), do: %{"list" => "i64"}
-  defp normalize_legacy_type(other), do: other
+  defp apply_py_resource_conversion(_, inputs, out), do: {inputs, out}
 
   defp resolve_python_inputs(sig, griffe_item, mypy_res, hint_in, policy, lib, rules, constants) do
     preferences = get_in(policy, [:alternatives, lib]) || []
@@ -618,7 +630,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           gp = Map.get(g_by_name, live_p["name"]) || Enum.at(g_params, i)
           h = Enum.at(hints, i)
           st = resolve_static_input(gp && gp["type_raw"], h, preferences)
-          normalize_legacy_type(reconcile_three(live, st, h))
+          reconcile_three(live, st, h)
         end)
 
       cond do
@@ -644,7 +656,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
           overload_policy =
             case mypy_res && mypy_res["overload_policy"] do
-              "disjoint_guard" -> :disjoint_guard
+              "unverified" -> :unverified
               "union_fallback" -> :union_fallback
               _ -> :monomorphic
             end
@@ -665,9 +677,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     griffe_out = resolve_static_domain(griffe_item && griffe_item["returns_raw"], preferences)
 
-    normalize_legacy_type(
-      reconcile_three(python_type(sig["returns"]), mypy_out || griffe_out, hint_out)
-    )
+    reconcile_three(python_type(sig["returns"]), mypy_out || griffe_out, hint_out)
   end
 
   defp output_finalizer(%{"handle" => kind}, resources) do
@@ -699,7 +709,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       is_map(mypy) ->
         {:ok,
          case mypy["overload_policy"] do
-           "disjoint_guard" -> :disjoint_guard
+           "unverified" -> :unverified
            "union_fallback" -> :union_fallback
            _ -> :monomorphic
          end}
@@ -741,23 +751,10 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   defp valid_wire_type?(_), do: false
 
   defp reconcile_three(live, stub, hint) do
-    # An explicit structured/handle/unit/json hint refines opaque/Any Python annotations.
-    if is_map(hint) or hint in ["unit", "json"] do
-      hint
-    else
-      case [live, stub, hint]
-           |> Enum.reject(&(&1 in [nil, :unsupported]))
-           |> Enum.map(&normalize_legacy_type/1)
-           |> Enum.uniq() do
-        [type] ->
-          type
-
-        [] ->
-          if :unsupported in [live, stub], do: :unsupported, else: nil
-
-        _ ->
-          :conflict
-      end
+    case [live, stub, hint] |> Enum.reject(&(&1 in [nil, :unsupported])) |> Enum.uniq() do
+      [type] -> type
+      [] -> if :unsupported in [live, stub], do: :unsupported, else: nil
+      _ -> :conflict
     end
   end
 
@@ -772,7 +769,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp resolve_static_input(raw, hint, preferences) when is_binary(raw) do
     arms = split_union_arms(raw)
-    norm_hint = if is_binary(hint), do: normalize_legacy_type(hint), else: hint
+    norm_hint = hint
 
     cond do
       is_binary(norm_hint) and Enum.any?(arms, &arm_accepts?(&1, norm_hint)) ->
@@ -782,9 +779,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         case Enum.uniq(
                for {arm, type} <- preferences,
                    arm in arms,
-                   Map.get(@python_scalars, arm) == normalize_legacy_type(type) or
+                   Map.get(@python_scalars, arm) == type or
                      (arm == "Any" and type == "json"),
-                   do: normalize_legacy_type(type)
+                   do: type
              ) do
           [type] -> type
           _ -> :unsupported
@@ -805,8 +802,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       trimmed in ["Any", "typing.Any", "any"] ->
         if({"Any", "json"} in preferences, do: "json", else: :unsupported)
 
-      trimmed in ~w(string bytes boolean f64 float i64 json unit) ->
-        normalize_legacy_type(trimmed)
+      trimmed in ~w(string bytes boolean f64 i64 json unit) ->
+        trimmed
 
       Map.has_key?(@python_scalars, trimmed) ->
         Map.fetch!(@python_scalars, trimmed)
@@ -932,7 +929,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   defp build_py_option_rule(key, %{"type" => type} = spec, _constants) do
-    norm = normalize_legacy_type(type)
+    norm = type
     nullable = Map.get(spec, "nullable", false)
     base = %{name: key, type: norm, required: false, nullable: nullable}
 
@@ -965,7 +962,16 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     %{name: key, type: "i64", required: false, min: low, max: high, nullable: nullable}
   end
 
-  defp build_python_row(lib, symbol_path, route, name, digest, item, plan, evidence) do
+  defp build_python_row(
+         lib,
+         symbol_path,
+         route,
+         name,
+         digest,
+         %DiscoveryIR.Item{raw: item} = discovered,
+         plan,
+         evidence
+       ) do
     base = %{
       route: route,
       selection: %{name: name},
@@ -978,7 +984,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       %{call_kind: call_kind, parameters: parameters, output: output, keywords: keywords} ->
         if Compiler.name?(name) and byte_size(lib) <= 256 and byte_size(symbol_path) <= 256 do
           true = Regex.match?(~r/\A[0-9a-f]{64}\z/, digest)
-          discovered = DiscoveryIR.from_python_item(route, item)
 
           ir =
             SemanticIR.linked(
@@ -1023,13 +1028,25 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   # Crubit auto-monomorphization, explicit author monomorphization)
   # ---------------------------------------------------------------------------
 
-  defp plan_rust_item(lib, prefix, symbol, route, item, policy, resources, monomorphs) do
+  defp plan_rust_item(
+         lib,
+         prefix,
+         symbol,
+         route,
+         %DiscoveryIR.Item{raw: item} = discovery,
+         policy,
+         resources,
+         monomorphs
+       ) do
     cond do
       item["restricted"] ->
         "restricted_declaration"
 
       borrowed_return?(item) ->
         "borrowed_return_lifetime"
+
+      discovery.eligibility == :unsupported ->
+        "unsupported_signature"
 
       item["conditions"] not in [nil, []] and not Map.has_key?(policy, route) and
           not Map.has_key?(monomorphs, route) ->
@@ -1367,7 +1384,15 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     }
   end
 
-  defp build_rust_row(lib, symbol, route, name, digest, item, plan) do
+  defp build_rust_row(
+         lib,
+         symbol,
+         route,
+         name,
+         digest,
+         %DiscoveryIR.Item{raw: item} = discovered,
+         plan
+       ) do
     base = %{
       route: route,
       selection: %{name: name},
@@ -1381,7 +1406,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         if Compiler.name?(name) and byte_size(lib) <= 256 and byte_size(symbol) <= 256 do
           true = Regex.match?(~r/\A[0-9a-f]{64}\z/, digest)
           errors = if plan.out_info[:fallible], do: :foreign_error, else: :infallible
-          discovered = DiscoveryIR.from_rust_item(route, item)
 
           ir =
             SemanticIR.linked(

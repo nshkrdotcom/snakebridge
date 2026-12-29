@@ -2,17 +2,19 @@ Code.require_file("paths.exs", __DIR__)
 
 File.mkdir_p!("generated/lib")
 
+buffer = %{"handle" => "buffer"}
+ints = %{"list" => "i64"}
 rows = [
   ~w(barrier linked_fixture barrier string i64),
   ~w(pressure linked_fixture pressure i64 i64),
-  ~w(nonfinite linked_fixture nonfinite i64 float),
+  ~w(nonfinite linked_fixture nonfinite i64 f64),
   ~w(wrong_type linked_fixture wrong_type i64 i64),
-  ~w(invalid_retained linked_fixture invalid_retained bytes handle),
-  ~w(sqrt math sqrt i64 float),
+  ["invalid_retained", "linked_fixture", "invalid_retained", "bytes", buffer],
+  ~w(sqrt math sqrt i64 f64),
   ~w(factorial math factorial i64 i64),
-  ~w(retain copy copy bytes handle),
-  ~w(size builtins len handle i64),
-  ~w(sort builtins sorted list list),
+  ["retain", "copy", "copy", "bytes", buffer],
+  ["size", "builtins", "len", buffer, "i64"],
+  ["sort", "builtins", "sorted", ints, ints],
   ~w(compress zlib compress bytes bytes)
 ]
 

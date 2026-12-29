@@ -1,6 +1,7 @@
 [
   {
     "language": "python",
+    "json_documents": ["orjson.loads"],
     "environment": ".venv",
     "module": "PythonExamples",
     "profile": "linked",
@@ -104,6 +105,7 @@
   },
   {
     "language": "rust",
+    "json_documents": ["serde_json::from_str", "serde_json::from_slice"],
     "cargo_target": "../native/target",
     "module": "RustExamples",
     "profile": "linked",

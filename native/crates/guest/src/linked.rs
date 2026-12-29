@@ -646,6 +646,54 @@ impl<R: Resource> Handler for Table<R> {
     }
 }
 
+/// Check integer tokens before conversion to f64 or duplicate-key collapse.
+/// Leave JSON syntax and string decoding to the selected foreign parser.
+pub fn signed_json(data: &mut [u8]) -> HandlerResult<()> {
+    let mut i = 0;
+    while i < data.len() {
+        let start = i;
+        i += 1;
+        match data[start] {
+            b'"' => {
+                while i < data.len() {
+                    let ch = data[i];
+                    i += 1;
+                    match ch {
+                        b'"' => break,
+                        b'\\' => i += 1,
+                        _ => {}
+                    }
+                }
+            }
+            b'-' | b'0'..=b'9' => {
+                let mut float = false;
+                while i < data.len() && b"0123456789.eE+-".contains(&data[i]) {
+                    float |= matches!(data[i], b'.' | b'e' | b'E');
+                    i += 1;
+                }
+                if !float {
+                    let negative = data[start] == b'-';
+                    let digits = &data[start + usize::from(negative)..i];
+                    let bound = if negative {
+                        b"9223372036854775808"
+                    } else {
+                        b"9223372036854775807"
+                    };
+                    if digits.len() > 19 || (digits.len() == 19 && digits > bound.as_slice()) {
+                        return Err(HandlerError::Foreign("integer range".into()));
+                    }
+                    if negative && digits == b"0" {
+                        // serde_json otherwise materializes integer -0 as a float.
+                        data[start] = b' ';
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn validate_json(value: &Value) -> HandlerResult<()> {
     fn visit(v: &Value, depth: usize, nodes: &mut usize) -> HandlerResult<usize> {
         if depth > 32 || *nodes == 0 {

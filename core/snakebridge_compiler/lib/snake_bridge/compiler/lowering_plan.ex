@@ -19,11 +19,8 @@ defmodule SnakeBridge.Compiler.LoweringPlan do
     result: nil,
     keywords: [],
     definition: nil,
-    reader_default: nil,
     members: nil,
-    steps: nil,
     monomorphization: nil,
-    overload_dispatch: nil,
     signature: nil,
     rust_identity: nil
   ]
@@ -38,11 +35,8 @@ defmodule SnakeBridge.Compiler.LoweringPlan do
           result: term(),
           keywords: [String.t()],
           definition: map() | nil,
-          reader_default: String.t() | nil,
           members: map() | nil,
-          steps: [map()] | nil,
           monomorphization: map() | nil,
-          overload_dispatch: map() | nil,
           signature: term(),
           rust_identity: map() | nil
         }
@@ -54,6 +48,4 @@ defmodule SnakeBridge.Compiler.LoweringPlan do
     |> Enum.reject(fn {_k, v} -> is_nil(v) end)
     |> Map.new()
   end
-
-  def to_canonical_map(other), do: other
 end

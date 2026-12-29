@@ -107,6 +107,11 @@ class StaticAnalysisTests(unittest.TestCase):
                 any(w["reason"] == "catchall_overload_fallback" for w in r["gzip.open.bad"]["warnings"])
             )
 
+    def test_missing_import_is_not_a_monomorphic_call(self):
+        projection = dict(id="bad", module="sb_nonexistent_734", symbol="missing",
+                          positional=[], keywords={})
+        self.assertFalse(sa.run_mypy_oracle(sys.executable, [projection])["ok"])
+
     def test_stubtest_catches_stub_runtime_drift(self):
         with tempfile.TemporaryDirectory() as td:
             pkg = Path(td) / "drift_pkg"

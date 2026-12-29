@@ -46,7 +46,7 @@ defmodule SnakeBridge.Linked do
   def returns_handle?(%{"option" => %{"handle" => _}}), do: true
   def returns_handle?(_), do: false
 
-  @doc "Return slot names whose handle operands are consumed by the operation."
+  @doc "Return the slot names for the requested handle access mode."
   def handle_slots(parameters, mode) do
     for %{"name" => name, "mode" => ^mode} <- parameters, do: name
   end

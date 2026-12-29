@@ -267,7 +267,7 @@ defmodule SnakeBridge.AdmissionTest do
 
     defn = %{spec: spec, ref: OperationRef.new("op", "if")}
     assert SnakeBridge.Linked.returns_handle?(spec["output"])
-    assert SnakeBridge.Linked.consumes(spec["parameters"]) == ["self"]
+    assert SnakeBridge.Linked.handle_slots(spec["parameters"], "consume") == ["self"]
 
     valid_slots = %{"self" => h1, "level" => h2, "flags" => 0b1001, "meta" => %{"tag" => "fast"}}
     assert {:ok, _} = SnakeBridge.Linked.lower(defn, valid_slots, true)

@@ -41,11 +41,11 @@ $env:UV_PROJECT_ENVIRONMENT = Join-Path $PWD.Path '.venv'
 uv sync --project integration/contracts --locked --python 3.13
 Remove-Item Env:UV_PROJECT_ENVIRONMENT
 uv pip check --python .venv/Scripts/python.exe
-.venv/Scripts/python.exe -I -m unittest discover -s ../snakepit/python/tests -v
-.venv/Scripts/python.exe -I -m unittest discover -s core/snakebridge_runtime/test/python -v
-.venv/Scripts/python.exe -I -m unittest discover -s python/tests -v
+.venv/Scripts/python.exe -I -B -m unittest discover -s ../snakepit/python/tests -v
+.venv/Scripts/python.exe -I -B -m unittest discover -s core/snakebridge_runtime/test/python -v
+.venv/Scripts/python.exe -I -B -m unittest discover -s python/tests -v
 uv sync --project tools/snakebridge_observer --locked --python 3.13
-tools/snakebridge_observer/.venv/Scripts/python.exe -I -m unittest discover -s tools/snakebridge_observer/test/python -v
+tools/snakebridge_observer/.venv/Scripts/python.exe -I -B -m unittest discover -s tools/snakebridge_observer/test/python -v
 cargo build --locked --manifest-path native/Cargo.toml -p snakebridge-rust-observer
 Set-Location integration/contracts
 mix.bat deps.get --check-locked

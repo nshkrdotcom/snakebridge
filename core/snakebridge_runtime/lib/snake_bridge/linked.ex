@@ -155,6 +155,10 @@ defmodule SnakeBridge.Linked do
   def type_spec?(_, depth) when depth < 0, do: false
   def type_spec?(t, _) when t in @primitives, do: true
 
+  def type_spec?(%{"positive" => t, "max" => n} = m, _)
+      when map_size(m) == 2 and t in ["u32", "u64"],
+      do: is_integer(n) and n > 0 and valid?(t, n, 0)
+
   def type_spec?(%{"json_document" => repr} = m, _)
       when map_size(m) == 1 and repr in ["string", "bytes"], do: true
 
@@ -215,6 +219,7 @@ defmodule SnakeBridge.Linked do
   defp valid?("boolean", v, _), do: is_boolean(v)
   defp valid?("f32", v, _), do: is_float(v)
   defp valid?("f64", v, _), do: is_float(v)
+  defp valid?(%{"positive" => _, "max" => n}, v, _), do: is_integer(v) and v > 0 and v <= n
   defp valid?(%{"json_document" => repr}, v, depth), do: valid?(repr, v, depth)
   defp valid?("bytes", %Bytes{data: data}, _), do: is_binary(data)
   defp valid?("string", v, _), do: is_binary(v) and String.valid?(v)

@@ -40,7 +40,10 @@ defmodule Render do
         both(profile, api, name)
 
       "media" ->
-        IO.puts("\n#{lang} / JSON, compression, image handles, and unfamiliar onboarding · 1 guest")
+        IO.puts(
+          "\n#{lang} / JSON, compression, image handles, and unfamiliar onboarding · 1 guest"
+        )
+
         with_clients(profile, 1, fn [ctx] -> media(lang, api, ctx) end)
 
       "basic" ->
@@ -130,6 +133,7 @@ defmodule Render do
       %{status: :rejected} = api.compress_outcome(ctx, %Bytes{data: bytes}, options)
     end
 
+    gzip_members(&api.decompress/2, ctx, :all)
     # Pillow via general handles, methods, attributes, tuples, and consume
     {:ok, scope} = Runtime.open_scope(ctx, "media-python")
     scoped = %{ctx | scope: scope}
@@ -143,6 +147,11 @@ defmodule Render do
         {:ok, cropped} = api.image_crop(scoped, img, %{"box" => [1, h - 1, 2, h]})
         {:ok, [1, 1]} = api.image_size(scoped, cropped)
         {:ok, %Bytes{data: ^pixel}} = api.image_tobytes(scoped, cropped)
+        {:ok, output} = api.bytes_io(scoped)
+        {:ok, nil} = api.image_save(scoped, cropped, output, %{"format" => "PNG"})
+        {:ok, %Bytes{data: png}} = api.bytes_io_getvalue(scoped, output)
+        verify_png(png, pixel)
+        {:ok, nil} = api.bytes_io_close(scoped, output)
         {:ok, nil} = api.image_close(scoped, cropped)
         {:ok, nil} = api.image_close(scoped, img)
         {:ok, nil} = api.bytes_io_close(scoped, stream)
@@ -152,26 +161,35 @@ defmodule Render do
 
       # Unfamiliar Python package: httpx via __all__, stateful handles, sentinel default
       # USE_CLIENT_DEFAULT omitted vs explicit None, attributes, and consume!
-      {:ok, client} = api.client(scoped, %{"base_url" => "https://example.test"})
+      {:ok, client} =
+        api.client(scoped, %{"base_url" => "https://example.test", "timeout" => 4.5})
+
       {:ok, false} = api.client_is_closed(scoped, client)
-      # Omit timeout -> httpx USE_CLIENT_DEFAULT sentinel runs natively
-      {:ok, req1} =
-        api.client_build_request(scoped, client, "GET", "/items", %{
-          "params" => %{"q" => "elixir"},
-          "headers" => %{"x-test" => "1"},
-          "content" => %Bytes{data: "hello-get"}
-        })
 
-      {:ok, %Bytes{data: "hello-get"}} = api.request_read(scoped, req1)
-      {:ok, %Bytes{data: "hello-get"}} = api.request_content(scoped, req1)
-      # Explicit timeout: nil -> Python receives timeout=None
-      {:ok, req2} =
-        api.client_build_request(scoped, client, "POST", "/items", %{
-          "content" => %Bytes{data: "hello-post"},
-          "timeout" => nil
-        })
+      for {options, expected} <- [{%{}, 4.5}, {%{"timeout" => nil}, nil}] do
+        {:ok, req} =
+          api.client_build_request(
+            scoped,
+            client,
+            "GET",
+            "/items",
+            Map.put(options, "content", %Bytes{data: "hello"})
+          )
 
-      {:ok, %Bytes{data: "hello-post"}} = api.request_read(scoped, req2)
+        {:ok, %Bytes{data: "hello"}} = api.request_read(scoped, req)
+        {:ok, %Bytes{data: "hello"}} = api.request_content(scoped, req)
+
+        {:ok,
+         %{
+           "timeout" => %{
+             "connect" => ^expected,
+             "read" => ^expected,
+             "write" => ^expected,
+             "pool" => ^expected
+           }
+         }} = api.request_extensions(scoped, req)
+      end
+
       {:ok, nil} = api.client_close(scoped, client)
       %{status: :rejected} = api.client_is_closed_outcome(scoped, client)
 
@@ -194,7 +212,12 @@ defmodule Render do
 
   defp media("rust", api, ctx) do
     signed_json(&api.from_str_outcome(ctx, &1), &Function.identity/1)
-    signed_json(fn text -> api.from_slice_outcome(ctx, %Bytes{data: text}) end, &Function.identity/1)
+
+    signed_json(
+      fn text -> api.from_slice_outcome(ctx, %Bytes{data: text}) end,
+      &Function.identity/1
+    )
+
     copied_limits(&api.to_vec_outcome(ctx, &1), &api.from_slice(ctx, &1))
 
     # General monomorphized serde_json::<serde_json::Value>
@@ -212,6 +235,8 @@ defmodule Render do
     %{status: :completed, error: %{code: "foreign_error"}} =
       api.from_str_outcome(ctx, "9223372036854775808")
 
+    gzip_members(&api.gz_decoder_new/2, ctx, :first)
+    gzip_members(&api.multi_gz_decoder_new/2, ctx, :all)
     # General stateful Rust handles: flate2 (&mut self write_all + self finish consume),
     # image (DynamicImage + ImageFormat handles), and unfamiliar regex (Regex::new + is_match)!
     {:ok, scope} = Runtime.open_scope(ctx, "media-rust")
@@ -220,47 +245,63 @@ defmodule Render do
     try do
       bytes = <<0, 255, 128, 42>>
 
-      for {enc_new, enc_write, enc_finish, dec_new, dec_write, dec_finish, pack, unpack} <- [
+      for {enc_new, enc_write, enc_finish, dec_new, stale_outcome, pack, unpack} <- [
             {&api.gz_encoder_new/3, &api.gz_encoder_write_all/3, &api.gz_encoder_finish/2,
-             &api.gz_decoder_new/2, &api.gz_decoder_write_all/3, &api.gz_decoder_finish/2,
-             &:zlib.gzip/1, &:zlib.gunzip/1},
+             &api.gz_decoder_new/2, &api.gz_encoder_write_all_outcome/3, &:zlib.gzip/1,
+             &:zlib.gunzip/1},
             {&api.zlib_encoder_new/3, &api.zlib_encoder_write_all/3, &api.zlib_encoder_finish/2,
-             &api.zlib_decoder_new/2, &api.zlib_decoder_write_all/3, &api.zlib_decoder_finish/2,
-             &:zlib.compress/1, &:zlib.uncompress/1},
+             &api.zlib_decoder_new/2, &api.zlib_encoder_write_all_outcome/3, &:zlib.compress/1,
+             &:zlib.uncompress/1},
             {&api.deflate_encoder_new/3, &api.deflate_encoder_write_all/3,
              &api.deflate_encoder_finish/2, &api.deflate_decoder_new/2,
-             &api.deflate_decoder_write_all/3, &api.deflate_decoder_finish/2, &:zlib.zip/1,
-             &:zlib.unzip/1}
+             &api.deflate_encoder_write_all_outcome/3, &:zlib.zip/1, &:zlib.unzip/1}
           ] do
         {:ok, level} = api.compression_new(scoped, 6)
         {:ok, enc} = enc_new.(scoped, %Bytes{data: <<>>}, level)
         {:ok, nil} = enc_write.(scoped, enc, %Bytes{data: bytes})
         {:ok, %Bytes{data: compressed}} = enc_finish.(scoped, enc)
         # Consumed encoder handle is invalidated
-        %{status: :rejected} = enc_write.(scoped, enc, %Bytes{data: <<>>}) |> then(fn
-          {:error, _} -> %{status: :rejected}
-          other -> other
-        end)
-
+        %{status: :rejected} = stale_outcome.(scoped, enc, %Bytes{data: <<>>})
         ^bytes = unpack.(compressed)
-
-        {:ok, dec} = dec_new.(scoped, %Bytes{data: <<>>})
-        {:ok, nil} = dec_write.(scoped, dec, %Bytes{data: pack.(bytes)})
-        {:ok, %Bytes{data: ^bytes}} = dec_finish.(scoped, dec)
+        {:ok, %Bytes{data: ^bytes}} = dec_new.(scoped, %Bytes{data: pack.(bytes)})
       end
 
       # image via general handles: ImageFormat + DynamicImage (width, height, crop_imm, into_bytes)
       {:ok, fmt} = api.guess_format(scoped, %Bytes{data: "BM"})
       {:ok, "image/bmp"} = api.image_format_to_mime_type(scoped, fmt)
-      {:error, %SnakeBridge.Error{kind: :foreign_error}} = api.guess_format(scoped, %Bytes{data: "?"})
+
+      {:error, %SnakeBridge.Error{kind: :foreign_error}} =
+        api.guess_format(scoped, %Bytes{data: "?"})
 
       for {source, h, _mode, pixel} <- sample_rasters() do
-        {:ok, img} = api.load_from_memory(scoped, %Bytes{data: source})
+        reader = fn ->
+          {:ok, raw} = api.image_reader_new(scoped, %Bytes{data: source})
+          {:ok, guessed} = api.image_reader_with_guessed_format(scoped, raw)
+          guessed
+        end
+
+        {:ok, [2, ^h]} = api.image_reader_into_dimensions(scoped, reader.())
+
+        limits = %{
+          "max_image_width" => 4096,
+          "max_image_height" => 4096,
+          "max_alloc" => 16_777_216
+        }
+
+        stream = reader.()
+
+        %{status: :rejected} =
+          api.image_reader_decode_outcome(scoped, stream, %{limits | "max_alloc" => 16_777_217})
+
+        {:ok, img} = api.image_reader_decode(scoped, stream, limits)
         {:ok, 2} = api.dynamic_image_width(scoped, img)
         {:ok, ^h} = api.dynamic_image_height(scoped, img)
         {:ok, cropped} = api.dynamic_image_crop_imm(scoped, img, 1, h - 1, 1, 1)
         {:ok, 1} = api.dynamic_image_width(scoped, cropped)
         {:ok, 1} = api.dynamic_image_height(scoped, cropped)
+        %{status: :rejected} = api.dynamic_image_write_to_outcome(scoped, cropped, "Jpeg")
+        {:ok, %Bytes{data: png}} = api.dynamic_image_write_to(scoped, cropped, "Png")
+        verify_png(png, pixel)
         {:ok, %Bytes{data: ^pixel}} = api.dynamic_image_into_bytes(scoped, cropped)
         # Consumed cropped handle is invalidated while original img handle stays alive
         %{status: :rejected} = api.dynamic_image_width_outcome(scoped, cropped)
@@ -295,6 +336,42 @@ defmodule Render do
       {bmp, 1, "RGB", <<0, 255, 0>>},
       {png, 2, "RGBA", <<13, 14, 15, 16>>}
     ]
+  end
+
+  defp gzip_members(decode, ctx, members) do
+    a = :zlib.gzip("a")
+    expected = if members == :first, do: "a", else: "ab"
+    {:ok, %Bytes{data: ^expected}} = decode.(ctx, %Bytes{data: a <> :zlib.gzip("b")})
+    trailing = decode.(ctx, %Bytes{data: a <> "invalid"})
+
+    case members do
+      :first -> {:ok, %Bytes{data: "a"}} = trailing
+      :all -> {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} = trailing
+    end
+
+    limit = :binary.copy("x", 262_144)
+
+    for bad <- ["invalid", binary_part(a, 0, byte_size(a) - 1), :zlib.gzip(limit <> "x")] do
+      {:error, %SnakeBridge.Error{status: :completed, kind: :foreign_error}} =
+        decode.(ctx, %Bytes{data: bad})
+    end
+
+    {:ok, %Bytes{data: ^limit}} = decode.(ctx, %Bytes{data: :zlib.gzip(limit)})
+  end
+
+  defp verify_png(
+         <<137, "PNG", 13, 10, 26, 10, 13::32, "IHDR", 1::32, 1::32, 8, color, 0, 0, 0, _::32,
+           rest::binary>>,
+         pixel
+       ) do
+    true = {color, byte_size(pixel)} in [{2, 3}, {6, 4}]
+
+    compressed =
+      for <<len::32, kind::binary-size(4), data::binary-size(len), _::32 <- rest>>,
+          kind == "IDAT", into: "", do: data
+
+    <<filter, ^pixel::binary>> = :zlib.uncompress(compressed)
+    true = filter in 0..4
   end
 
   defp signed_json(parse, decode) do

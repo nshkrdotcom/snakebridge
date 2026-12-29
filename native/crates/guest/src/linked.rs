@@ -303,6 +303,19 @@ pub fn write_record(mut fields: Vec<(&'static str, Output)>) -> Output {
     Ok((json!({"type":"map","value":pairs}), raw))
 }
 
+pub fn bounded_read(reader: impl std::io::Read, limit: usize) -> Output {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    reader
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| HandlerError::Foreign(e.to_string()))?;
+    if bytes.len() > limit {
+        return Err(HandlerError::Foreign("reader output limit".into()));
+    }
+    bytes.write()
+}
+
 pub fn read_record_map(v: &Value) -> Result<BTreeMap<&str, &Value>> {
     if v["type"] != "map" {
         return Err("record");
@@ -838,6 +851,7 @@ mod tests {
             return Err("kind".into());
         };
         *c += delta;
+        assert_ne!(delta, 99, "panic after mutation");
         (*c).write()
     }
 
@@ -1014,6 +1028,29 @@ mod tests {
                 1000
             )
             .is_err());
+
+        let (handle, _) = t
+            .invoke(
+                &call_req(
+                    "make_counter",
+                    json!([["start", {"type":"integer","value":"1"}]]),
+                ),
+                &[],
+                1000,
+            )
+            .unwrap();
+        t.commit();
+        let err = t
+            .invoke(
+                &call_req(
+                    "add_counter",
+                    json!([["delta", {"type":"integer","value":"99"}], ["self", handle]]),
+                ),
+                &[],
+                1000,
+            )
+            .unwrap_err();
+        assert!(matches!(err, HandlerError::InvalidResult(_)));
 
         // Panic is caught cleanly and converted to HandlerError::Foreign
         let err = t

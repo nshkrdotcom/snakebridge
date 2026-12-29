@@ -97,7 +97,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp policy_validation_sets(:python, policy) do
     overrides =
-      Map.keys(Map.get(policy, :keywords, %{})) ++
+      Map.keys(Map.get(policy, :readers, %{})) ++
+        Map.keys(Map.get(policy, :keywords, %{})) ++
         Map.keys(Map.get(policy, :types, %{})) ++
         Map.keys(Map.get(policy, :rename, %{})) ++
         Map.get(policy, :consume, []) ++ Map.get(policy, :documents, [])
@@ -162,7 +163,17 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     resources = Map.get(policy, :resources, %{})
     consume_set = MapSet.new(Map.get(policy, :consume, []))
 
-    for item <- symbols do
+    known = MapSet.new(symbols, & &1["identity"])
+
+    attributes =
+      for [^lib, owner, name] = path <- Map.keys(Map.get(policy, :types, %{})),
+          not is_nil(lookup_py_resource(resources, lib, owner)),
+          not MapSet.member?(known, path),
+          get_in(static_items, [owner <> "." <> name, "kind"]) == "attr" do
+        %{"identity" => path, "kind" => "attr", "origin" => [lib]}
+      end
+
+    for item <- symbols ++ attributes do
       route = item["identity"]
       rel_parts = tl(route)
       symbol_path = Enum.join(rel_parts, ".")
@@ -305,6 +316,27 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
              not is_list(griffe_item["overloads"]) or
              not Enum.all?(griffe_item["overloads"], &is_map/1)) ->
         "ambiguous_stub_overload"
+
+      limit = get_in(policy, [:readers, route]) ->
+        with true <- kind == "construct" and is_integer(limit) and limit in 1..1_048_576,
+             [%{"parameters" => params}] <- item["signatures"],
+             true <-
+               Enum.any?(
+                 params,
+                 &(&1["name"] == "fileobj" and
+                     &1["kind"] in ["positional_or_keyword", "keyword_only"])
+               ) do
+          %{
+            call_kind: :call,
+            parameters: [%{name: "fileobj", type: "bytes", required: true}],
+            output: "bytes",
+            keywords: [],
+            members: %{"read_limit" => limit},
+            overload_policy: :monomorphic
+          }
+        else
+          _ -> "invalid_reader_projection"
+        end
 
       kind == "attr" and length(rel_parts) == 2 ->
         plan_python_attr(lib, rel_parts, route, policy, resources)
@@ -1088,18 +1120,21 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
            ) do
       case Static.direct_types(rust_args, rust_res, resources) do
         {:ok, inputs, output, out_info} ->
-          apply_rust_buffer_policy(
-            rule,
-            inputs,
-            output,
-            out_info,
-            rust_args,
-            rust_res,
-            call_path,
-            item,
-            has_receiver,
-            used_resources
-          )
+          plan =
+            apply_rust_buffer_policy(
+              rule,
+              inputs,
+              output,
+              out_info,
+              rust_args,
+              rust_res,
+              call_path,
+              item,
+              has_receiver,
+              used_resources
+            )
+
+          project_rust(plan, mono)
 
         nil ->
           "unsupported_direct_types"
@@ -1108,6 +1143,71 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       {:error, reason} -> reason
     end
   end
+
+  # Adapt only reviewed argument shapes. Native calls and trait bounds are
+  # checked against the consumer crate, including the concrete receiver.
+  defp project_rust(plan, %{"read_limit" => limit})
+       when is_map(plan) and
+              limit in 1..1_048_576 and plan.output == "bytes" do
+    %{plan | out_info: Map.put(plan.out_info, :read_limit, limit)}
+  end
+
+  defp project_rust(
+         %{parameters: [recv], call_kind: :method} = plan,
+         %{"configure" => %{"method" => method, "record" => record, "fields" => fields}}
+       ) do
+    true = recv.mode == "consume" and Compiler.name?(method) and rust_path?(record)
+    true = is_map(fields) and map_size(fields) in 1..64
+
+    members =
+      for {k, [t, n]} <- Enum.sort(fields) do
+        true = Compiler.name?(k) and t in ["u32", "u64"] and is_integer(n) and n > 0
+        %{"name" => k, "type" => %{"positive" => t, "max" => n}, "required" => true}
+      end
+
+    true = length(members) == map_size(fields)
+    config = %{name: "config", type: %{"record" => members}, required: true}
+
+    %{
+      plan
+      | parameters: [recv, config],
+        rust_args: plan.rust_args ++ [record],
+        out_info: Map.put(plan.out_info, :configure, method)
+    }
+  end
+
+  defp project_rust(
+         %{parameters: [recv], call_kind: :method, output: "unit"} = plan,
+         %{"writer" => %{"enum" => path, "variants" => variants}}
+       ) do
+    true =
+      rust_path?(path) and is_list(variants) and length(variants) in 1..256 and
+        Enum.all?(variants, &Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, &1))
+
+    format = %{
+      name: "format",
+      type: %{"enum" => %{"repr" => "string", "values" => variants}},
+      required: true
+    }
+
+    %{
+      plan
+      | parameters: [recv, format],
+        rust_args: plan.rust_args ++ [path],
+        output: "bytes",
+        out_info: Map.put(plan.out_info, :writer, true)
+    }
+  end
+
+  defp project_rust(_, %{"read_limit" => _}), do: "invalid_reader_projection"
+  defp project_rust(_, %{"configure" => _}), do: "invalid_record_projection"
+  defp project_rust(_, %{"writer" => _}), do: "invalid_writer_projection"
+  defp project_rust(plan, _), do: plan
+
+  defp rust_path?(path),
+    do:
+      is_binary(path) and
+        Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*\z/, path)
 
   defp resolve_rust_signature(
          lib,

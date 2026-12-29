@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib
+import io
 import json
 import math
 import re
@@ -166,9 +167,12 @@ def output_handle_kind(spec):
 def export_row(row):
     required = {"keywords", "parameters", "name", "source_sha256", "library", "symbol",
                 "output", "language", "binding_id", "ref"}
-    optional = {"sources", "call_kind", "receiver_type", "finalizer"}
+    optional = {"read_limit", "sources", "call_kind", "receiver_type", "finalizer"}
     if type(row) is not dict or set(row) - optional != required:
         raise ValueError("invalid export")
+    if "read_limit" in row and (type(row["read_limit"]) is not int or
+            not 1 <= row["read_limit"] <= MAX_BYTES or row["output"] != "bytes"):
+        raise ValueError("invalid bounded reader")
     rules, keys = row["parameters"], row["keywords"]
     call_kind = row.get("call_kind", "call")
     if (row["language"] != "python" or not text(row["name"], 256)
@@ -718,7 +722,13 @@ class Handler:
             if row.get("parameters") and isinstance(row["parameters"][0]["type"], dict) and "json_document" in row["parameters"][0]["type"]:
                 value = args[0]
                 check_integer_tokens(value.encode() if isinstance(value, str) else value)
-            if call_kind == "method":
+            if "read_limit" in row:
+                limit = row["read_limit"]
+                with io.BytesIO(args[0]) as source, target(fileobj=source, mode="rb") as reader:
+                    result = reader.read(limit + 1)
+                    if len(result) > limit:
+                        raise ConversionLimit("reader output limit")
+            elif call_kind == "method":
                 receiver, rest = args[0], args[1:]
                 if expected_cls is not None and not isinstance(receiver, expected_cls):
                     raise ValueError("unexpected receiver instance")

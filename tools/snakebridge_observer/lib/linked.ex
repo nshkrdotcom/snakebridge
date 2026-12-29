@@ -76,6 +76,7 @@ defmodule SnakeBridge.Observer.Linked do
     end
 
     policy = %{
+      readers: Map.new(entry["bounded_read"] || %{}, fn {k, v} -> {route.(k), v} end),
       documents: Enum.map(entry["json_documents"] || [], route),
       keywords: Map.new(entry["keywords"] || %{}, fn {k, rules} -> {route.(k), rules} end),
       conversions: Map.new(entry["conversions"] || %{}, fn {k, v} -> {route.(k), v} end),

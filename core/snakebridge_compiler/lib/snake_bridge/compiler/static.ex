@@ -92,6 +92,9 @@ defmodule SnakeBridge.Compiler.Static do
     trimmed = String.trim(type_str)
 
     cond do
+      trimmed == "std::io::Cursor<Vec<u8>>" ->
+        {:ok, "bytes"}
+
       Map.has_key?(@rust_inputs, trimmed) ->
         {:ok, Map.fetch!(@rust_inputs, trimmed)}
 
@@ -329,6 +332,12 @@ defmodule SnakeBridge.Compiler.Static do
           end
 
         base =
+          case ir.lowering.members do
+            %{"read_limit" => max} -> Map.put(base, "read_limit", max)
+            _ -> base
+          end
+
+        base =
           case Map.get(ir.lowering, :members) do
             %{"finalizer" => fin} when is_binary(fin) -> Map.put(base, "finalizer", fin)
             _ -> base
@@ -524,7 +533,14 @@ defmodule SnakeBridge.Compiler.Static do
       |> Enum.with_index()
       |> Enum.map(fn {param, idx} ->
         rust_ty = Enum.at(rust_args, idx)
-        decode_rust_arg(param, rust_ty, idx)
+
+        case {param["type"], out_info[:configure]} do
+          {%{"record" => fields}, method} when is_binary(method) ->
+            decode_record(fields, rust_ty, idx)
+
+          _ ->
+            decode_rust_arg(param, rust_ty, idx)
+        end
       end)
       |> Enum.unzip()
 
@@ -549,6 +565,25 @@ defmodule SnakeBridge.Compiler.Static do
          end)
          |> Enum.map(&elem(&1, 1)))
 
+    {decls, exprs} =
+      if out_info[:writer],
+        do:
+          {decls ++ ["let mut sink = std::io::Cursor::new(Vec::<u8>::new());"],
+           List.insert_at(exprs, 1, "&mut sink")},
+        else: {decls, exprs}
+
+    {decls, exprs} =
+      case out_info[:configure] do
+        method when is_binary(method) ->
+          [recv, record] = exprs
+
+          {decls ++ ["let mut configured = #{recv}; configured.#{method}(#{record});"],
+           ["configured"]}
+
+        _ ->
+          {decls, exprs}
+      end
+
     invoke_expr =
       cond do
         ir.kind == :method and is_binary(impl_trait) ->
@@ -570,9 +605,35 @@ defmodule SnakeBridge.Compiler.Static do
         "let out = #{invoke_expr};"
       end
 
-    encode_stmt = encode_rust_result(entry["output"], out_info)
+    encode_stmt =
+      cond do
+        limit = out_info[:read_limit] -> "snakebridge_guest::linked::bounded_read(out, #{limit})"
+        out_info[:writer] -> "let () = out; sink.into_inner().write()"
+        true -> encode_rust_result(entry["output"], out_info)
+      end
 
     Enum.join(decls ++ [call_stmt, encode_stmt], "\n")
+  end
+
+  defp decode_record(fields, path, i) do
+    assigns =
+      Enum.map_join(fields, " ", fn %{"name" => k, "type" => %{"positive" => t, "max" => cap}} ->
+        "let v = #{t}::read(fields.remove(\"#{k}\").ok_or(\"missing field\")?,b)?; if v == 0 || v > #{cap} { return Err(snakepit_guest::HandlerError::Foreign(\"limit outside policy\".into())); } a#{i}.#{k} = Some(v);"
+      end)
+
+    {"let mut fields = snakebridge_guest::linked::read_record_map(args[#{i}])?; let mut a#{i} = #{path}::default(); #{assigns} if !fields.is_empty() { return Err(\"unknown field\".into()); }",
+     "a#{i}"}
+  end
+
+  defp decode_rust_arg(%{"type" => %{"enum" => %{"values" => values}}}, path, i) do
+    arms = Enum.map_join(values, " ", fn variant -> "\"#{variant}\" => #{path}::#{variant}," end)
+
+    {"let a#{i} = match snakebridge_guest::linked::text(args[#{i}])? { #{arms} _ => return Err(\"invalid enum\".into()) };",
+     "a#{i}"}
+  end
+
+  defp decode_rust_arg(%{"type" => "bytes"}, "std::io::Cursor<Vec<u8>>", i) do
+    {"let a#{i} = std::io::Cursor::new(Vec::<u8>::read(args[#{i}],b)?);", "a#{i}"}
   end
 
   defp decode_rust_arg(%{"type" => %{"json_document" => repr}}, rust_ty, idx) do

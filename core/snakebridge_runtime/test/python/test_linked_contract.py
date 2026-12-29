@@ -25,6 +25,7 @@ def scope():
 
 def handler():
     h = linked.Handler.__new__(linked.Handler)
+    h.cleanup_failed = False
     h.scope, h.objects, h.exports = scope(), {}, {}
     return h
 
@@ -32,13 +33,13 @@ def handler():
 def value_handle(h, key):
     fields = {k: h.scope[k] for k in ("authority_id", "authority_epoch", "domain_id", "domain_epoch", "owner_id")}
     fields.update(id=key, kind="buffer", scope_id=h.scope["id"], scope_generation=h.scope["generation"])
-    h.objects[key] = (fields, b"buffer")
+    h.objects[key] = (fields, "buffer", b"buffer", None)
     return dict(type="handle", value=fields)
 
 
 class LinkedFailureTests(unittest.TestCase):
     def call(self, h, function, output="i64"):
-        return h.invoke((({"parameters": [{"type":"i64"}], "output": output}, function), ([1],{}), h.scope), 1000)
+        return h.invoke((({"parameters": [{"type":"i64"}], "output": output}, function, None), ([1],{},[]), h.scope), 1000)
 
     def test_foreign_message_type_and_followup_are_preserved(self):
         h = handler()
@@ -66,42 +67,43 @@ class LinkedFailureTests(unittest.TestCase):
             self.assertIsNone(staged)
 
     def test_only_declared_copy_limits_are_recoverable_and_never_stage_resources(self):
-        for output, bad in [("i64", "bad"), ("float", float("inf")),
-                            ("float", float("nan")), ("string", "\ud800"),
-                            ("bytes", b"x" * 1_048_577), ("list", [1] * 10_000),
-                            ("handle", None), ("handle", object()),
-                            ("handle", memoryview(b"bad")), ("handle", 42)]:
+        for output, bad in [("i64", "bad"), ("f64", float("inf")),
+                            ("f64", float("nan")), ("string", "\ud800"),
+                            ("bytes", b"x" * 1_048_577), ({"list":"i64"}, [1] * 10_000),
+                            ({"handle":"buffer"}, None), ({"handle":"buffer"}, object()),
+                            ({"handle":"buffer"}, memoryview(b"bad")), ({"handle":"buffer"}, 42)]:
             with self.subTest(output=output, bad_type=type(bad).__name__):
                 h = handler()
                 value, error, staged = self.call(h, lambda _, bad=bad: bad, output)
                 self.assertEqual(value, {"type": "null"})
-                self.assertEqual(error["code"], "foreign_error" if output in ("bytes", "list") else "invalid_foreign_result")
+                self.assertEqual(error["code"], "foreign_error" if output in ("bytes", {"list":"i64"}) else "invalid_foreign_result")
                 self.assertIsNone(staged)
                 self.assertEqual(h.objects, {})
 
     def test_retained_buffer_is_committed_only_after_caller_requests_commit(self):
         for buffer in (b"bytes", bytearray(b"mutable"), b""):
             h = handler()
-            result = self.call(h, lambda _: buffer, "handle")
+            result = self.call(h, lambda _: buffer, {"handle":"buffer"})
             self.assertEqual(result[0]["type"], "handle")
             self.assertEqual(h.objects, {})
             h.abort(result)
             self.assertEqual(h.objects, {})
+            result = self.call(h, lambda _: buffer, {"handle":"buffer"})
             h.commit(result)
-            self.assertIs(h.buffer(result[0]["value"]), buffer)
+            self.assertIs(h.resolve_handle(result[0]["value"]), buffer)
 
     def test_handle_input_does_not_publish_or_consume_the_original_buffer(self):
         h = handler()
         tagged = value_handle(h, "original")
         reference = dict(operation_id="operation", interface_id="interface")
-        h.exports["size"] = ({"output": "i64", "ref": reference, "keywords":[], "parameters":[dict(name="value",type="handle",required=True)]}, len)
+        h.exports["size"] = ({"output": "i64", "ref": reference, "keywords":[], "parameters":[dict(name="value",type={"handle":"buffer"},required=True)]}, len, None)
         operation = dict(namespace="python", name="size", ref=reference, payload=dict(type="slots", value=[["value", tagged]]))
         for _ in range(2):
             prepared = h.prepare(operation, h.scope)
             result = h.invoke(prepared, 1000)
             self.assertEqual(result, ({"type": "integer", "value": "6"}, None, None))
             h.commit(result)
-            self.assertEqual(h.buffer(tagged["value"]), b"buffer")
+            self.assertEqual(h.resolve_handle(tagged["value"]), b"buffer")
             self.assertEqual(len(h.objects), 1)
 
     def test_process_control_exception_is_not_an_ordinary_foreign_error(self):
@@ -111,20 +113,20 @@ class LinkedFailureTests(unittest.TestCase):
             self.call(handler(), exiting)
 
     def test_static_rows_and_interpreter_identity_are_verified(self):
-        row = dict(keywords=[], parameters=[dict(name="value",type="handle",required=True)], name="bad", language="python", library="no_such_module", symbol="bad",
-                   output="handle", source_sha256="a" * 64,
+        row = dict(keywords=[], parameters=[dict(name="value",type={"handle":"buffer"},required=True)], name="bad", language="python", library="no_such_module", call_kind="invalid", symbol="bad",
+                   output={"handle":"buffer"}, source_sha256="a" * 64,
                    binding_id="b" * 64, ref=dict(operation_id="c" * 64, interface_id="d" * 64))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "exports.json")
             path.write_text(json.dumps([row]))
-            with self.assertRaisesRegex(ValueError, "ownership|policy|export"):
+            with self.assertRaisesRegex(ValueError, "call kind|policy|export"):
                 linked.Handler(path, "e" * 64)
 
             # Windows venv redirectors are not the running interpreter.
             base, launcher = Path(directory, "base.exe"), Path(directory, "launcher.exe")
             base.write_bytes(b"interpreter")
             launcher.write_bytes(b"redirector")
-            row.update(name="retain", library="builtins", symbol="bytearray", parameters=[dict(name="value",type="bytes",required=True)],
+            row.update(name="retain", library="builtins", call_kind="call", symbol="bytearray", parameters=[dict(name="value",type="bytes",required=True)],
                        source_sha256=linked.file_digest(base))
             path.write_text(json.dumps([row]))
             with patch.object(sys, "platform", "win32"), \
@@ -142,16 +144,16 @@ class LinkedReleaseTests(unittest.TestCase):
         operation = dict(namespace="snakepit.resource", name="release", payload=dict(type="list", value=items))
         return h.invoke((None, operation, h.scope), 1000)
 
-    def test_zero_one_many_and_capacity_release_commit_together(self):
+    def test_release_finishes_before_receipt_and_cannot_be_undone(self):
         for count in (0, 1, 2, 32):
             with self.subTest(count=count):
                 h = handler()
                 items = [value_handle(h, str(i)) for i in range(count)]
                 staged = self.release(h, items)
                 self.assertEqual(staged[:2], ({"type": "null"}, None))
-                self.assertEqual(len(h.objects), count)
+                self.assertFalse(h.objects)
                 h.abort(staged)
-                self.assertEqual(len(h.objects), count)
+                self.assertFalse(h.objects)
                 h.commit(staged)
                 self.assertEqual(h.objects, {})
 
@@ -165,7 +167,7 @@ class LinkedReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.release(h, items)
                 self.assertEqual(set(h.objects), {"first", "second"})
-                self.assertEqual(h.buffer(first["value"]), b"buffer")
+                self.assertEqual(h.resolve_handle(first["value"]), b"buffer")
 
 
 class GeneralBoundaryTests(unittest.TestCase):

@@ -139,12 +139,20 @@ defmodule Render do
     scoped = %{ctx | scope: scope}
 
     try do
+      {:ok, broken} = api.bytes_io(scoped, %{"initial_bytes" => %Bytes{data: "invalid"}})
+
+      %{status: :completed, error: %{code: "foreign_error"}} =
+        api.open_image_outcome(scoped, broken)
+
+      {:ok, nil} = api.bytes_io_close(scoped, broken)
+
       for {source, h, mode, pixel} <- sample_rasters() do
         {:ok, stream} = api.bytes_io(scoped, %{"initial_bytes" => %Bytes{data: source}})
         {:ok, img} = api.open_image(scoped, stream)
         {:ok, [2, ^h]} = api.image_size(scoped, img)
         {:ok, ^mode} = api.image_mode(scoped, img)
-        {:ok, cropped} = api.image_crop(scoped, img, %{"box" => [1, h - 1, 2, h]})
+        {:ok, [x, y, w, height]} = crop_box(2, h, 1, h - 1, 1, 1)
+        {:ok, cropped} = api.image_crop(scoped, img, %{"box" => [x, y, x + w, y + height]})
         {:ok, [1, 1]} = api.image_size(scoped, cropped)
         {:ok, %Bytes{data: ^pixel}} = api.image_tobytes(scoped, cropped)
         {:ok, output} = api.bytes_io(scoped)
@@ -288,6 +296,9 @@ defmodule Render do
           "max_alloc" => 16_777_216
         }
 
+        %{status: :completed, error: %{code: "foreign_error"}} =
+          api.image_reader_decode_outcome(scoped, reader.(), %{limits | "max_image_width" => 1})
+
         stream = reader.()
 
         %{status: :rejected} =
@@ -296,7 +307,8 @@ defmodule Render do
         {:ok, img} = api.image_reader_decode(scoped, stream, limits)
         {:ok, 2} = api.dynamic_image_width(scoped, img)
         {:ok, ^h} = api.dynamic_image_height(scoped, img)
-        {:ok, cropped} = api.dynamic_image_crop_imm(scoped, img, 1, h - 1, 1, 1)
+        {:ok, [x, y, w, height]} = crop_box(2, h, 1, h - 1, 1, 1)
+        {:ok, cropped} = api.dynamic_image_crop_imm(scoped, img, x, y, w, height)
         {:ok, 1} = api.dynamic_image_width(scoped, cropped)
         {:ok, 1} = api.dynamic_image_height(scoped, cropped)
         %{status: :rejected} = api.dynamic_image_write_to_outcome(scoped, cropped, "Jpeg")
@@ -320,6 +332,42 @@ defmodule Render do
     IO.puts("  serde_json mono · flate2 handles · image handles · regex handles")
   end
 
+  # The application accepts a narrow raster envelope. Reject before opening a
+  # guest stream. Pixel decoding and encoding belong to the selected libraries.
+  defp surface?(w, h), do: w in 1..4096 and h in 1..4096 and w * h <= 4_194_304
+
+  defp crop_box(width, height, x, y, w, h) do
+    if surface?(width, height) and surface?(w, h) and x >= 0 and y >= 0 and
+         x + w <= width and y + h <= height, do: {:ok, [x, y, w, h]}, else: :error
+  end
+
+  defp admit_raster(
+         <<"BM", size::little-32, 0::32, 54::little-32, 40::little-32, w::little-32, h::little-32,
+           1::little-16, 24::little-16, 0::32, n::little-32, _::64, 0::64, payload::binary>>
+       ) do
+    bytes = div(w * 3 + 3, 4) * 4 * h
+
+    surface?(w, h) and size == 54 + bytes and size <= 1_048_576 and
+      n in [0, bytes] and byte_size(payload) == bytes
+  end
+
+  defp admit_raster(
+         <<137, "PNG", 13, 10, 26, 10, 13::32, "IHDR", w::32, h::32, 8, c, 0, 0, 0, crc::32,
+           rest::binary>> = source
+       )
+       when c in [2, 6] and byte_size(source) <= 1_048_576 do
+    surface?(w, h) and crc == :erlang.crc32(<<"IHDR", w::32, h::32, 8, c, 0, 0, 0>>) and
+      data_chunks?(rest, 0)
+  end
+
+  defp admit_raster(_), do: false
+
+  defp data_chunks?(<<n::32, "IDAT", data::binary-size(n), crc::32, rest::binary>>, count) do
+    crc == :erlang.crc32(["IDAT", data]) and data_chunks?(rest, count + n)
+  end
+
+  defp data_chunks?(tail, count), do: count > 0 and tail == chunk("IEND", "")
+
   defp sample_rasters do
     bmp =
       <<"BM", 62::little-32, 0::32, 54::little-32, 40::little-32, 2::little-32, 1::little-32,
@@ -332,10 +380,31 @@ defmodule Render do
         chunk("IHDR", <<2::32, 2::32, 8, 6, 0, 0, 0>>) <>
         chunk("IDAT", :zlib.compress(rows)) <> chunk("IEND", "")
 
+    <<header::binary-size(8), _::binary-size(25), body::binary>> = png
+
+    for {w, h, extra} <- [
+          {4097, 2, ""},
+          {4096, 1025, ""},
+          {2, 2, chunk("acTL", <<2::32, 0::32>>)}
+        ] do
+      false =
+        admit_raster(header <> chunk("IHDR", <<w::32, h::32, 8, 6, 0, 0, 0>>) <> extra <> body)
+    end
+
+    false = admit_raster(binary_part(bmp, 0, 61))
+    false = admit_raster(binary_part(png, 0, 48))
+    false = admit_raster("GIF89a")
+    :error = crop_box(2, 1, -1, 0, 1, 1)
+    :error = crop_box(2, 1, 1, 0, 2, 1)
+
     [
       {bmp, 1, "RGB", <<0, 255, 0>>},
       {png, 2, "RGBA", <<13, 14, 15, 16>>}
     ]
+    |> Enum.map(fn {source, _, _, _} = sample ->
+      true = admit_raster(source)
+      sample
+    end)
   end
 
   defp gzip_members(decode, ctx, members) do

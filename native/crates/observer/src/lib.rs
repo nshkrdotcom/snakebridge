@@ -2057,6 +2057,39 @@ impl std::io::Write for Sink {
                 .find(|i| i["name"].as_str() == Some(name) && i["owner_name"].is_null())
         };
 
+        // Relocation may change artifacts, never the defining package.
+        let moved = root.join("elsewhere");
+        for dir in [&app_dir, &dep_dir] {
+            let dest = moved.join(dir.file_name().unwrap());
+            fs::create_dir_all(dest.join("src")).unwrap();
+            for file in ["Cargo.toml", "src/lib.rs", "Cargo.lock"] {
+                if dir.join(file).exists() {
+                    fs::copy(dir.join(file), dest.join(file)).unwrap();
+                }
+            }
+        }
+        let relocated: Value = serde_json::from_str(
+            &inspect(&moved.join("app_crate/Cargo.toml"), "app_crate", None).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            out["resolution"]["package_id"],
+            relocated["resolution"]["package_id"]
+        );
+        for original in items {
+            let copy = relocated["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| {
+                    i["name"] == original["name"] && i["owner_name"] == original["owner_name"]
+                })
+                .unwrap();
+            let origin = &original["rust_identity"]["package_origin"];
+            assert!(origin.is_object());
+            assert_eq!(origin, &copy["rust_identity"]["package_origin"]);
+        }
+
         // 1. Chained aliases resolve to the SAME defining canonical path
         let a = by_name("alias_a").expect("alias_a discovered");
         let b = by_name("alias_b").expect("alias_b discovered");

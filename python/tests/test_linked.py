@@ -65,6 +65,17 @@ class Phase3PythonGuestTest(unittest.TestCase):
         h.close_all()
         self.assertEqual(closed, [bad, good, bad, bad, good])
 
+    def test_release_never_acknowledges_missing_declared_finalizer(self):
+        h = object.__new__(Handler)
+        h.scope = {"id": "test"}
+        h.cleanup_failed = False
+        handle = {"id": "a"}
+        h.objects = {"a": (handle, "resource", object(), "close")}
+        payload = {"type": "list", "value": [{"type": "handle", "value": handle}]}
+        request = (None, {"name": "release", "payload": payload}, h.scope)
+        self.assertEqual(h.invoke(request, 10)[1]["code"], "cleanup_unresolved")
+        self.assertTrue(h.cleanup_failed)
+
     def test_closed_structured_codecs(self):
         rec_spec = {
             "record": [

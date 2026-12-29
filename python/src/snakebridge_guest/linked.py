@@ -9,6 +9,7 @@ import re
 import secrets
 import sys
 from snakepit_guest.driver import serve
+from .guest import finalize_resource
 
 MAX_BYTES = 1_048_576
 MAX_NODES = 10_000
@@ -616,11 +617,8 @@ class Handler:
 
     def _finalize(self, entries):
         for _, _, obj, name in entries:
-            if name is not None:
-                try:
-                    getattr(obj, name)()
-                except Exception:
-                    self.cleanup_failed = True
+            if name is not None and not finalize_resource(obj, name):
+                self.cleanup_failed = True
 
     def _release(self, keys):
         self._finalize(self.objects.pop(k) for k in keys)

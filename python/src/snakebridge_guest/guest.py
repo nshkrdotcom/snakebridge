@@ -20,6 +20,17 @@ from uuid import uuid4
 from .router import GuestRouter
 from .values import Bytes, Extension, Handle, GuestError, identifier, validate
 
+def finalize_resource(obj, name, *, optional=False):
+    """Attempt one cleanup. The owning table decides how to retain failed debt."""
+    try:
+        method = getattr(obj, name, None) if optional else getattr(obj, name)
+        if not optional or method is not None:
+            method()
+        return True
+    except BaseException:
+        return False
+
+
 _TRACE = ContextVar("snakebridge_trace", default=None)
 _SCOPE_FIELDS = ("authority_id", "authority_epoch", "domain_id", "domain_epoch",
                  "id", "owner_id", "generation", "pool")
@@ -376,14 +387,9 @@ class Guest:
             if object_key in self._revoked:
                 raise GuestError("cleanup_unresolved")
             self._revoked.add(object_key)
-            try:
-                if handle.kind == "iterator":
-                    finalizer = getattr(entry[1], "close", None)
-                    if finalizer is not None:
-                        finalizer()
-            except BaseException:
+            if handle.kind == "iterator" and not finalize_resource(entry[1], "close", optional=True):
                 self.cleanup_failed = True
-                raise GuestError("cleanup_unresolved") from None
+                raise GuestError("cleanup_unresolved")
             del self._objects[object_key]
             self._revoked.discard(object_key)
             return None

@@ -63,8 +63,6 @@ _STUBTEST_NOISE_SUBSTRINGS = (
     "__all__ is not present in stub",
     "cannot be subclassed at runtime, but isn't marked with @final",
     "is a disjoint base at runtime, but isn't marked with @disjoint_base",
-    "failed to find stubs",
-    "is not present at runtime",
 )
 
 
@@ -278,6 +276,11 @@ def extract_module_griffe(
             p = p.with_suffix(".pyi")
             stub_sha = hashlib.sha256(p.read_bytes()).hexdigest()
             break
+
+    if source_kind == "typeshed":
+        stub = typeshed_stdlib_dir().joinpath(*module_name.split("."))
+        path = stub / "__init__.pyi" if stub.is_dir() else stub.with_suffix(".pyi")
+        stub_sha = hashlib.sha256(path.read_bytes()).hexdigest()
 
     exports = getattr(loaded, "exports", None)
     if isinstance(exports, (list, tuple, set)):
@@ -572,8 +575,11 @@ def run_stubtest_drift(
         if mypy_parts:
             env["MYPYPATH"] = os.pathsep.join(mypy_parts)
 
+    env["PYTHONPATH"] = os.pathsep.join([str(Path(mypy.__file__).resolve().parent.parent),
+                                        *list(search_paths or [])])
     cmd = [
-        sys.executable,
+        target_python,
+        "-B",
         "-m",
         "mypy.stubtest",
         "--ignore-missing-stub",
@@ -586,6 +592,8 @@ def run_stubtest_drift(
     except subprocess.TimeoutExpired:
         return {"checked": False, "drifts": [], "error": "stubtest_timeout"}
 
+    if proc.returncode not in (0, 1) or (proc.returncode and not proc.stdout.strip()):
+        return {"checked": False, "drifts": [], "error": proc.stderr.strip() or "stubtest_failed"}
     drifts = []
     for line in proc.stdout.splitlines():
         line = line.strip()
@@ -594,7 +602,9 @@ def run_stubtest_drift(
         if any(noise in line for noise in _STUBTEST_NOISE_SUBSTRINGS):
             continue
         # Handle both `error: pkg.fn is inconsistent...` and `--concise` `pkg.fn is inconsistent...`
-        if "is inconsistent" in line or "default value" in line or "does not have parameter" in line:
+        if line.startswith(("error: not checking", "error: failed", "error: cannot")) or "failed to find stubs" in line:
+            return {"checked": False, "drifts": [], "error": line}
+        if proc.returncode:
             cleaned = line[len("error:") :].strip() if line.startswith("error:") else line
             m = re.match(r"([^\s]+)\s+(.*)", cleaned)
             symbol = m.group(1) if m else module_name

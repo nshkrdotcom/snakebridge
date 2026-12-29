@@ -384,7 +384,9 @@ defmodule SnakeBridge.Launch do
             Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, f)
       end
 
-    receiver_ok and finalizer_ok and (not Map.has_key?(row,"read_limit") or (language == "python" and row["read_limit"] in 1..1_048_576 and row["output"] == "bytes"))
+    receiver_ok and finalizer_ok and
+      (not Map.has_key?(row, "read_limit") or
+         (language == "python" and row["read_limit"] in 1..1_048_576 and row["output"] == "bytes"))
   end
 
   defp export_ref?(row) do

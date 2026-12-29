@@ -310,11 +310,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       MapSet.member?(stubtest_drifts, "#{lib}.#{symbol_path}") ->
         "stub_runtime_drift"
 
-      length(item["overloads"] || []) > 1 and
-          (is_nil(mypy_res) or mypy_res["ok"] != true or
-             mypy_res["overload_policy"] != "monomorphic" or
-             not is_list(griffe_item["overloads"]) or
-             not Enum.all?(griffe_item["overloads"], &is_map/1)) ->
+      # A single revealed result cannot rule out overlapping definitions.
+      length(item["overloads"] || []) > 1 ->
         "ambiguous_stub_overload"
 
       limit = get_in(policy, [:readers, route]) ->
@@ -840,7 +837,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       Map.has_key?(@python_scalars, trimmed) ->
         Map.fetch!(@python_scalars, trimmed)
 
-      Regex.match?(~r/\Alist\[.+\]\z/, trimmed) or trimmed == "list" ->
+      trimmed in ["list[int]", "list[builtins.int]"] ->
         %{"list" => "i64"}
 
       type_var?(trimmed) ->

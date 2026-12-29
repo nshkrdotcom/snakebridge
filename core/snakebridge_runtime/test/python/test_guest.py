@@ -19,8 +19,9 @@ class LinkedTests(unittest.TestCase):
         for tag, value in [("list", ""), ("list", {}), ("unknown", 0),
                            ("integer", str(2**63)), ("float", float("inf"))]:
             with self.assertRaises(ValueError):
-                linked.load(dict(type=tag, value=value))
+                linked.load_value(dict(type=tag, value=value), {"list": {"list":"i64"}, "integer":"i64", "float":"f64"}.get(tag,"unit"))
         handler = linked.Handler.__new__(linked.Handler)
+        handler.cleanup_failed = False
         handler.scope = None
         handler.objects = {}
         op = dict(name="open_scope", payload=dict(type="map", value=[]))
@@ -28,7 +29,7 @@ class LinkedTests(unittest.TestCase):
             handler.invoke((None, op, None), 5000)
         self.assertIsNone(handler.scope)
         for obj in (b"copy", [1, 2]):
-            handler.abort((None, None, ("put", ({"id": "a"}, obj))))
+            handler.abort((None, None, ("put", (({"id": "a"}, "buffer", obj, None), []))))
             self.assertFalse(handler.objects)
 
 

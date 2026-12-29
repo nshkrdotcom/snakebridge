@@ -57,6 +57,7 @@ struct ArtifactInfo {
 
 #[derive(Clone, Debug)]
 struct PackageContext {
+    portable_id: String,
     package_id: String,
     name: String,
     version: String,
@@ -171,7 +172,7 @@ pub fn inspect(manifest: &Path, namespace: &str, toolchain: Option<&str>) -> Res
     let module_sha = sha256_file(&root_pkg.src_path)?;
 
     let resolution = json!({
-        "package_id": root_pkg.package_id,
+        "package_id": root_pkg.portable_id,
         "package": root_pkg.name,
         "version": root_pkg.version,
         "source": root_pkg.source,
@@ -217,6 +218,7 @@ pub fn inspect_rustdoc_json(json_path: &Path, namespace: &str) -> Result<String>
         .unwrap_or("0.0.0")
         .to_owned();
     let pkg = PackageContext {
+        portable_id: format!("json+sha256:{}", sha256_bytes(&raw_bytes)),
         package_id: format!(
             "json+file://{}#{}@{}",
             json_path.display(),
@@ -229,7 +231,7 @@ pub fn inspect_rustdoc_json(json_path: &Path, namespace: &str) -> Result<String>
         crate_name: root_alias.to_owned(),
         src_path: json_path.to_path_buf(),
         features: vec![],
-        rmeta_hash: Some(sha256_bytes(&raw_bytes)),
+        rmeta_hash: None,
     };
     let tc = ToolchainInfo {
         spec: None,
@@ -349,7 +351,7 @@ fn resolve_target_package(metadata: &Metadata, alias_or_crate: &str) -> Result<P
                 .iter()
                 .any(|k| matches!(k.to_string().as_str(), "lib" | "rlib"))
     }) {
-        matches.push(build_package_ctx(root_pkg, target, root_node)?);
+        matches.push(build_package_ctx(metadata, root_pkg, target, root_node)?);
     }
 
     // Check direct normal dependencies (handling renamed deps via dep.name)
@@ -371,7 +373,7 @@ fn resolve_target_package(metadata: &Metadata, alias_or_crate: &str) -> Result<P
                         .iter()
                         .any(|k| matches!(k.to_string().as_str(), "lib" | "rlib"))
                 }) {
-                    matches.push(build_package_ctx(pkg, target, node)?);
+                    matches.push(build_package_ctx(metadata, pkg, target, node)?);
                 }
             }
         }
@@ -408,17 +410,66 @@ fn package_ctx_by_id(metadata: &Metadata, package_id: &str) -> Result<PackageCon
                 .any(|k| matches!(k.to_string().as_str(), "lib" | "rlib"))
         })
         .ok_or_else(|| anyhow!("no lib target for package {package_id}"))?;
-    build_package_ctx(pkg, target, node)
+    build_package_ctx(metadata, pkg, target, node)
+}
+
+fn effective_flags() -> String {
+    format!(
+        "{} {}",
+        std::env::var("RUSTFLAGS").unwrap_or_default(),
+        EXTRA_RUSTFLAGS
+    )
+}
+
+fn standard_trait(loaded: &LoadedCrate, tr: &Value) -> Option<&'static str> {
+    let id = json_id_to_string(tr.get("id")?);
+    let entry = loaded.raw.get("paths")?.get(id)?;
+    let origin = entry["crate_id"].as_u64()?.to_string();
+    let name = loaded.raw["external_crates"]
+        .get(origin)?
+        .get("name")?
+        .as_str()?;
+    let path = &entry["path"];
+    match name {
+        "std" if path == &json!(["std", "io", "Write"]) => Some("std::io::Write"),
+        "std" if path == &json!(["std", "io", "Read"]) => Some("std::io::Read"),
+        "core" if path == &json!(["core", "convert", "AsRef"]) => Some("AsRef"),
+        "core" if path == &json!(["core", "convert", "Into"]) => Some("Into"),
+        _ => None,
+    }
 }
 
 fn build_package_ctx(
+    metadata: &Metadata,
     pkg: &Package,
     target: &cargo_metadata::Target,
     node: &cargo_metadata::Node,
 ) -> Result<PackageContext> {
     let mut features: Vec<String> = node.features.iter().map(|f| f.to_string()).collect();
     features.sort();
+    let portable_id = if pkg.source.is_some() {
+        pkg.id.repr.clone()
+    } else {
+        let root = metadata.workspace_root.as_std_path();
+        let dir = pkg
+            .manifest_path
+            .as_std_path()
+            .parent()
+            .context("package directory")?;
+        let base = root
+            .ancestors()
+            .find(|base| dir.starts_with(base))
+            .context("local dependency outside workspace volume")?;
+        let mut parts = vec![".."; root.strip_prefix(base)?.components().count()];
+        parts.extend(
+            dir.strip_prefix(base)?
+                .iter()
+                .map(|part| part.to_str().unwrap()),
+        );
+        format!("path+{}#{}@{}", parts.join("/"), pkg.name, pkg.version)
+    };
     Ok(PackageContext {
+        portable_id,
         package_id: pkg.id.repr.clone(),
         name: pkg.name.to_string(),
         version: pkg.version.to_string(),
@@ -490,7 +541,8 @@ fn generate_rustdoc_json(
         cmd.env("RUSTUP_TOOLCHAIN", spec);
     }
     cmd.env("RUSTDOCFLAGS", EXTRA_RUSTDOCFLAGS);
-    cmd.env("RUSTFLAGS", EXTRA_RUSTFLAGS);
+    cmd.env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env("RUSTFLAGS", effective_flags());
 
     let output = cmd
         .output()
@@ -550,10 +602,6 @@ fn generate_rustdoc_json(
             candidate_plain.display()
         );
     };
-
-    if target_rmeta_hash.is_none() {
-        target_rmeta_hash = Some(sha256_file(&json_path)?);
-    }
 
     Ok((json_path, target_rmeta_hash))
 }
@@ -802,42 +850,13 @@ fn emit_inherent_methods(
         let Some(impl_inner) = impl_json.pointer("/inner/impl") else {
             continue;
         };
-        if let Some(trait_path) = impl_inner.pointer("/trait/path").and_then(Value::as_str) {
-            // Support standard `std::io::Write` trait methods (`write_all`) on any implementing type.
+        if let Some(tr) = impl_inner.get("trait").filter(|t| !t.is_null()) {
             if !emitted_write_all
-                && (trait_path == "Write"
-                    || trait_path.ends_with("::Write")
-                    || trait_path.ends_with("::io::Write"))
+                && standard_trait(loaded, tr) == Some("std::io::Write")
+                && impl_inner["is_negative"] != true
             {
-                let mut m_canon = owner_canon.to_vec();
-                m_canon.push("write_all".to_owned());
-                let synthetic = json!({
-                    "name": "write_all",
-                    "docs": "Write an entire byte buffer via std::io::Write::write_all.",
-                    "deprecation": Value::Null,
-                    "inner": {
-                        "function": {
-                            "header": {"is_unsafe": false, "is_async": false, "abi": "Rust"},
-                            "generics": {"params": [], "where_predicates": []},
-                            "sig": {
-                                "is_c_variadic": false,
-                                "inputs": [
-                                    ["self", {"borrowed_ref": {"is_mutable": true, "type": {"generic": "Self"}}}],
-                                    ["buf", {"borrowed_ref": {"is_mutable": false, "type": {"slice": {"primitive": "u8"}}}}]
-                                ],
-                                "output": {
-                                    "resolved_path": {
-                                        "path": "Result",
-                                        "args": {"angle_bracketed": {"args": [
-                                            {"type": {"tuple": []}},
-                                            {"type": {"resolved_path": {"path": "Error"}}}
-                                        ]}}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                });
+                let mut path = owner_canon.to_vec();
+                path.push("write_all".to_owned());
                 items.push(build_function_item(
                     loaded,
                     tc,
@@ -847,10 +866,10 @@ fn emit_inherent_methods(
                     Some("std::io::Write"),
                     parameterized_owner,
                     &owner_type_params,
-                    &m_canon,
+                    &path,
                     &[],
                     false,
-                    &synthetic,
+                    impl_json,
                 ));
                 emitted_write_all = true;
             }
@@ -1073,7 +1092,7 @@ fn collect_external_reexports(
             let mut ext_pkg = package_ctx_by_id(metadata, &art.package_id)?;
             let (ext_json, ext_rmeta) =
                 generate_rustdoc_json(manifest, metadata, &ext_pkg, tc, rmeta_map)?;
-            ext_pkg.rmeta_hash = ext_rmeta.or(art.rmeta_hash.clone());
+            ext_pkg.rmeta_hash = art.rmeta_hash.clone().or(ext_rmeta);
             let ext_loaded = load_crate_index(&ext_json, ext_pkg)?;
             crate_cache.insert(art.package_id.clone(), ext_loaded);
         }
@@ -1192,7 +1211,7 @@ fn build_function_item(
         .unwrap_or(false);
 
     let method_type_params = extract_type_param_names(Some(generics));
-    let auto_monomorph = detect_auto_monomorph(generics);
+    let auto_monomorph = detect_auto_monomorph(loaded, generics);
     let all_auto_monomorph = !method_type_params.is_empty()
         && method_type_params
             .iter()
@@ -1231,7 +1250,7 @@ fn build_function_item(
             if contains_raw_ptr(param_ty) {
                 has_raw_ptr = true;
             }
-            if let Some(mono) = resolve_auto_monomorph_arg(param_ty, &auto_monomorph) {
+            if let Some(mono) = resolve_auto_monomorph_arg(loaded, param_ty, &auto_monomorph) {
                 args.push(Value::String(mono));
             } else {
                 args.push(render_arg_type(
@@ -1243,7 +1262,12 @@ fn build_function_item(
         }
     }
 
-    let result_str = if output_val.is_null() {
+    // A selected standard trait projection is checked by UFCS in the generated crate.
+    let result_str = if impl_trait == Some("std::io::Write") {
+        args = vec![json!("self"), json!("&[u8]")];
+        receiver = Some(json!({"kind":"borrow_mut"}));
+        "Result<(), Error>".to_owned()
+    } else if output_val.is_null() {
         "()".to_owned()
     } else {
         if contains_raw_ptr(output_val) {
@@ -1336,7 +1360,7 @@ fn build_function_item(
 
     let rust_identity = json!({
         "package_origin": {
-            "package_id": loaded.pkg.package_id,
+            "package_id": loaded.pkg.portable_id,
             "source": loaded.pkg.source,
             "name": loaded.pkg.name,
             "version": loaded.pkg.version,
@@ -1352,7 +1376,7 @@ fn build_function_item(
         "build_config": {
             "target_triple": tc.host,
             "features": loaded.pkg.features,
-            "cfg_hash": sha256_bytes(loaded.pkg.features.join(",").as_bytes())[..16].to_owned(),
+            "rustc_flags_sha256": sha256_bytes(effective_flags().as_bytes()),
             "rustc_version": tc.rustc_version,
         },
         "public_routes": public_routes_json,
@@ -1379,7 +1403,7 @@ fn build_function_item(
         "conditions": [],
         "eligibility": eligibility,
         "loss_reasons": loss_reasons,
-        "provenance": "rustdoc_json",
+        "provenance": if impl_trait.is_some() {"trait_projection"} else {"rustdoc_json"},
         "rust_identity": rust_identity,
         "doc": doc,
     })
@@ -1674,7 +1698,7 @@ fn render_output_type(loaded: &LoadedCrate, ty: &Value) -> String {
 
 /// Crubit-style automatic bounded trait monomorphization:
 /// `T: AsRef<[u8]> => &[u8]`, `T: AsRef<str> => &str`, `T: Into<U> => U`.
-fn detect_auto_monomorph(generics: &Value) -> BTreeMap<String, String> {
+fn detect_auto_monomorph(loaded: &LoadedCrate, generics: &Value) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let mut all_bounds: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
     if let Some(params) = generics.get("params").and_then(Value::as_array) {
@@ -1704,23 +1728,21 @@ fn detect_auto_monomorph(generics: &Value) -> BTreeMap<String, String> {
         }
     }
     for (param, bs) in all_bounds {
-        if let Some(concrete) = resolve_bounds_to_concrete(&bs) {
+        if let Some(concrete) = resolve_bounds_to_concrete(loaded, &bs) {
             out.insert(param, concrete);
         }
     }
     out
 }
 
-fn resolve_bounds_to_concrete(bounds: &[&Value]) -> Option<String> {
+fn resolve_bounds_to_concrete(loaded: &LoadedCrate, bounds: &[&Value]) -> Option<String> {
     for b in bounds {
         let Some(tr) = b.pointer("/trait_bound/trait") else {
             continue;
         };
-        let short = tr
-            .get("path")
-            .and_then(Value::as_str)
-            .and_then(|p| p.rsplit("::").next())
-            .unwrap_or("");
+        let Some(short) = standard_trait(loaded, tr) else {
+            continue;
+        };
         let first_arg = tr
             .pointer("/args/angle_bracketed/args/0/type")
             .map(render_type_string);
@@ -1753,13 +1775,17 @@ fn resolve_bounds_to_concrete(bounds: &[&Value]) -> Option<String> {
     None
 }
 
-fn resolve_auto_monomorph_arg(ty: &Value, auto: &BTreeMap<String, String>) -> Option<String> {
+fn resolve_auto_monomorph_arg(
+    loaded: &LoadedCrate,
+    ty: &Value,
+    auto: &BTreeMap<String, String>,
+) -> Option<String> {
     if let Some(g) = ty.get("generic").and_then(Value::as_str) {
         return auto.get(g).cloned();
     }
     if let Some(bs) = ty.get("impl_trait").and_then(Value::as_array) {
         let refs: Vec<&Value> = bs.iter().collect();
-        return resolve_bounds_to_concrete(&refs);
+        return resolve_bounds_to_concrete(loaded, &refs);
     }
     None
 }
@@ -1987,6 +2013,16 @@ pub use dep_alias::ext_helper as reexported_ext;
 gen_fn!(macro_fn);
 pub fn borrowed_ret<'a>(s: &'a str) -> &'a str { s }
 pub fn static_label() -> &'static str { "ok" }
+pub mod lookalike {
+ pub trait Write {fn other(&self);}
+ pub struct Fake;
+ impl Write for Fake {fn other(&self){}}
+ pub trait AsRef<T> {}
+ pub trait Into<T> {}
+}
+pub use lookalike::Fake;
+pub fn fake_ref<T: lookalike::AsRef<String>>(_: T) {}
+pub fn fake_into<T: lookalike::Into<String>>(_: T) {}
 pub fn take_as_ref_bytes<B: AsRef<[u8]>>(b: B) -> usize { b.as_ref().len() }
 pub fn take_impl_str(s: impl AsRef<str>) -> String { s.as_ref().to_owned() }
 pub fn take_into_string<S: Into<String>>(s: S) -> String { s.into() }
@@ -2080,6 +2116,15 @@ impl std::io::Write for Sink {
         assert_eq!(into_s["args"], json!(["String"]));
         assert_eq!(into_s["eligibility"], json!("direct"));
 
+        assert!(!items
+            .iter()
+            .any(|i| i["owner_name"] == "Fake" && i["name"] == "write_all"));
+        for name in ["fake_ref", "fake_into"] {
+            assert_eq!(
+                items.iter().find(|i| i["name"] == name).unwrap()["generic"],
+                true
+            );
+        }
         // 7. Standard std::io::Write trait impl emits write_all alongside inherent methods
         let write_all = items
             .iter()

@@ -123,7 +123,7 @@ defmodule SnakeBridge.UnifiedIRTest do
               "build_config" => %{
                 "target_triple" => "x86_64-unknown-linux-gnu",
                 "features" => features,
-                "cfg_hash" => "default",
+                "rustc_flags_sha256" => "default",
                 "rustc_version" => "1.98.0"
               },
               "rmeta_hash" => rmeta
@@ -150,6 +150,26 @@ defmodule SnakeBridge.UnifiedIRTest do
     assert v1.interface_id == v2.interface_id
     refute v1.binding_id == v2.binding_id
     refute v1.binding_id == v1_feat.binding_id
+    same = mk_source.("1.0.0", ["default"], "machine-local", "i64")
+    assert plan_for.(same).binding_id == v1.binding_id
+
+    config =
+      update_in(
+        same,
+        ["items", Access.at(0), "rust_identity", "build_config", "rustc_flags_sha256"],
+        fn _ -> "cfg2" end
+      )
+
+    refute plan_for.(config).binding_id == v1.binding_id
+    renamed = Map.put(same, "namespace", "new_route")
+    refute plan_for.(renamed).operation_id == v1.operation_id
+
+    other =
+      put_in(same, ["items", Access.at(0), "rust_identity", "defining_item", "canonical_path"], [
+        "another"
+      ])
+
+    refute plan_for.(other).binding_id == v1.binding_id
   end
 
   test "DiscoveryIR preserves CaptureLoss diagnostics and LoweringPlan canonicalizes cleanly" do

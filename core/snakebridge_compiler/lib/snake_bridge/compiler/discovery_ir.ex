@@ -33,7 +33,7 @@ defmodule SnakeBridge.Compiler.DiscoveryIR do
     5-layer canonical Rust identity separating:
     1. Package origin (Cargo PackageId: source, name, version)
     2. Defining item (package_origin, target, canonical_def_path, kind/impl)
-    3. Build-configured item (defining_item, target_triple, features, cfg_hash, rustc_version)
+    3. Build-configured item (defining_item, target_triple, features, rustc_flags_sha256, rustc_version)
     4. Public route (exposing package/route -> defining_item)
     5. Compiled binding (build_configured_item + rmeta/lockfile link unit)
     """
@@ -94,11 +94,10 @@ defmodule SnakeBridge.Compiler.DiscoveryIR do
             %{
               target_triple: id.build_config["target_triple"],
               features: Enum.sort(List.wrap(id.build_config["features"])),
-              cfg_hash: id.build_config["cfg_hash"],
+              rustc_flags_sha256: id.build_config["rustc_flags_sha256"],
               rustc_version: id.build_config["rustc_version"]
             }
-          end,
-        rmeta_hash: id.rmeta_hash
+          end
       }
     end
   end

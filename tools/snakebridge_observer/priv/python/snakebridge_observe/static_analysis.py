@@ -464,13 +464,11 @@ def run_mypy_oracle(
         probe_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
         env = dict(os.environ)
+        env.pop("MYPYPATH", None)
         if search_paths:
-            existing = env.get("MYPYPATH", "")
             # Never pass stdlib or site-packages in MYPYPATH — mypy --python-executable
             # discovers both automatically and rejects site-packages in MYPYPATH.
             parts = [p for p in search_paths if p and os.path.isdir(p) and not _is_excluded_mypypath(p)]
-            if existing:
-                parts.append(existing)
             if parts:
                 env["MYPYPATH"] = os.pathsep.join(parts)
 
@@ -567,11 +565,10 @@ def run_stubtest_drift(
     `griffe.merge_stubs` silently drops (`merger.py:48-57`)."""
     # Use the target interpreter with author-only checker modules.
     env = dict(os.environ)
+    env.pop("MYPYPATH", None)
     if search_paths:
         py_parts = [p for p in search_paths if p and os.path.isdir(p)]
         mypy_parts = [p for p in py_parts if not _is_excluded_mypypath(p)]
-        if py_parts:
-            env["PYTHONPATH"] = os.pathsep.join(py_parts)
         if mypy_parts:
             env["MYPYPATH"] = os.pathsep.join(mypy_parts)
 
@@ -632,15 +629,17 @@ def main() -> None:
         allow_inspection=opts.allow_inspection,
     )
 
+    # Only Griffe needs the target's sys.path. Both checkers discover installed
+    # packages from the selected interpreter. MYPYPATH is for extra source roots.
     projections = json.loads(opts.projections_json) if opts.projections_json else []
     mypy_data = (
-        run_mypy_oracle(opts.target_python, projections, opts.search_path)
+        run_mypy_oracle(opts.target_python, projections)
         if projections
         else {"ok": True, "results": {}}
     )
 
     stubtest_data = (
-        run_stubtest_drift(opts.target_python, opts.module, opts.search_path)
+        run_stubtest_drift(opts.target_python, opts.module)
         if opts.check_stubtest and griffe_data.get("stub_sha256")
         else {"checked": False, "applicable": False, "drifts": []}
     )

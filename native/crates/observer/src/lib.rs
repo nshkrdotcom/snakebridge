@@ -450,12 +450,13 @@ fn build_package_ctx(
     let portable_id = if pkg.source.is_some() {
         pkg.id.repr.clone()
     } else {
-        let root = metadata.workspace_root.as_std_path();
+        let root = metadata.workspace_root.as_std_path().canonicalize()?;
         let dir = pkg
             .manifest_path
             .as_std_path()
             .parent()
-            .context("package directory")?;
+            .context("package directory")?
+            .canonicalize()?;
         let base = root
             .ancestors()
             .find(|base| dir.starts_with(base))

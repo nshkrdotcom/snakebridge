@@ -354,6 +354,57 @@ class Phase3PythonGuestTest(unittest.TestCase):
         )
         g.close_scope(scope)
 
+    def test_dynamic_value_roundtrip_and_bounds(self):
+        from collections import namedtuple
+        from snakebridge_guest.linked import (
+            ConversionLimit,
+            dump_value,
+            load_value,
+            valid_type_spec,
+        )
+
+        self.assertTrue(valid_type_spec("dynamic"))
+        Pair = namedtuple("Pair", ["label", "payload"])
+        sample = {
+            "none": None,
+            "flag": True,
+            "num": -42,
+            "flt": 2.5,
+            "txt": "héllo",
+            "raw": b"\x00\xff",
+            "ba": bytearray(b"abc"),
+            "tup": Pair("ok", [1, b"x"]),
+        }
+        wire = dump_value(sample, "dynamic")
+        restored = load_value(wire, "dynamic")
+        self.assertEqual(
+            restored,
+            {
+                "none": None,
+                "flag": True,
+                "num": -42,
+                "flt": 2.5,
+                "txt": "héllo",
+                "raw": b"\x00\xff",
+                "ba": b"abc",
+                "tup": ["ok", [1, b"x"]],
+            },
+        )
+        # Reject uncopyable objects, non-finite floats, oversized ints, and byte/depth limits
+        with self.assertRaises(ValueError):
+            dump_value(object(), "dynamic")
+        with self.assertRaises(ValueError):
+            dump_value(float("nan"), "dynamic")
+        with self.assertRaises(ConversionLimit):
+            dump_value(2**63, "dynamic")
+        with self.assertRaises(ConversionLimit):
+            dump_value(b"a" * (1_048_576 + 1), "dynamic")
+        deep = None
+        for _ in range(40):
+            deep = [deep]
+        with self.assertRaises(ConversionLimit):
+            dump_value(deep, "dynamic")
+
 
 if __name__ == "__main__":
     unittest.main()

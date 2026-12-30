@@ -106,7 +106,7 @@ macro_rules! impl_int_copy {
     };
 }
 
-impl_int_copy!(i8, i16, i32, i64, u8, u16, u32, u64);
+impl_int_copy!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 
 pub fn text(value: &Value) -> Result<&str> {
     if value["type"] != "string" {
@@ -146,14 +146,7 @@ impl CopyValue for Vec<u8> {
     }
 }
 
-impl CopyValue for Vec<i64> {
-    fn read(v: &Value, b: &[u8]) -> Result<Self> {
-        read_list(v, b)
-    }
-    fn write(self) -> Output {
-        write_list(self)
-    }
-}
+
 
 fn shift_byte_offsets(v: &mut Value, base: usize) {
     if base == 0 {
@@ -184,7 +177,10 @@ fn shift_byte_offsets(v: &mut Value, base: usize) {
     }
 }
 
-pub fn read_list<T: CopyValue>(v: &Value, b: &[u8]) -> Result<Vec<T>> {
+pub fn read_list_with<T, F>(v: &Value, b: &[u8], mut f: F) -> Result<Vec<T>>
+where
+    F: FnMut(&Value, &[u8]) -> Result<T>,
+{
     if v["type"] != "list" {
         return Err("list");
     }
@@ -192,11 +188,18 @@ pub fn read_list<T: CopyValue>(v: &Value, b: &[u8]) -> Result<Vec<T>> {
         .as_array()
         .ok_or("list")?
         .iter()
-        .map(|x| T::read(x, b))
+        .map(|x| f(x, b))
         .collect()
 }
 
-pub fn write_list<T: CopyValue>(items: Vec<T>) -> Output {
+pub fn read_list<T: CopyValue>(v: &Value, b: &[u8]) -> Result<Vec<T>> {
+    read_list_with(v, b, T::read)
+}
+
+pub fn write_list_with<T, F>(items: Vec<T>, mut f: F) -> Output
+where
+    F: FnMut(T) -> Output,
+{
     if items.len() > 9_999 {
         return Err(HandlerError::InvalidResult(
             "List result exceeds the value limit".into(),
@@ -205,7 +208,7 @@ pub fn write_list<T: CopyValue>(items: Vec<T>) -> Output {
     let mut encoded = Vec::with_capacity(items.len());
     let mut raw = Vec::new();
     for item in items {
-        let (mut val, bytes) = item.write()?;
+        let (mut val, bytes) = f(item)?;
         shift_byte_offsets(&mut val, raw.len());
         raw.extend_from_slice(&bytes);
         if raw.len() > 1_048_576 {
@@ -218,18 +221,103 @@ pub fn write_list<T: CopyValue>(items: Vec<T>) -> Output {
     Ok((json!({"type":"list","value":encoded}), raw))
 }
 
-pub fn read_option<T: CopyValue>(v: &Value, b: &[u8]) -> Result<Option<T>> {
+pub fn write_list<T: CopyValue>(items: Vec<T>) -> Output {
+    write_list_with(items, CopyValue::write)
+}
+
+pub fn read_option_with<T, F>(v: &Value, b: &[u8], f: F) -> Result<Option<T>>
+where
+    F: FnOnce(&Value, &[u8]) -> Result<T>,
+{
     if v["type"] == "null" {
         return Ok(None);
     }
-    Ok(Some(T::read(v, b)?))
+    Ok(Some(f(v, b)?))
+}
+
+pub fn read_option<T: CopyValue>(v: &Value, b: &[u8]) -> Result<Option<T>> {
+    read_option_with(v, b, T::read)
+}
+
+pub fn write_option_with<T, F>(item: Option<T>, f: F) -> Output
+where
+    F: FnOnce(T) -> Output,
+{
+    match item {
+        None => Ok((json!({"type":"null"}), vec![])),
+        Some(val) => f(val),
+    }
 }
 
 pub fn write_option<T: CopyValue>(item: Option<T>) -> Output {
-    match item {
-        None => Ok((json!({"type":"null"}), vec![])),
-        Some(val) => val.write(),
+    write_option_with(item, CopyValue::write)
+}
+
+pub fn read_map_with<V, F>(v: &Value, b: &[u8], mut f: F) -> Result<BTreeMap<String, V>>
+where
+    F: FnMut(&Value, &[u8]) -> Result<V>,
+{
+    if v["type"] != "map" {
+        return Err("map");
     }
+    let mut out = BTreeMap::new();
+    for pair in v["value"].as_array().ok_or("map")? {
+        let key = pair[0].as_str().ok_or("key")?.to_owned();
+        if out.insert(key, f(&pair[1], b)?).is_some() {
+            return Err("duplicate key");
+        }
+    }
+    Ok(out)
+}
+
+pub fn read_hash_map_with<V, F>(
+    v: &Value,
+    b: &[u8],
+    f: F,
+) -> Result<std::collections::HashMap<String, V>>
+where
+    F: FnMut(&Value, &[u8]) -> Result<V>,
+{
+    Ok(read_map_with(v, b, f)?.into_iter().collect())
+}
+
+pub fn write_map_with<V, I, F>(entries: I, mut f: F) -> Output
+where
+    I: IntoIterator<Item = (String, V)>,
+    F: FnMut(V) -> Output,
+{
+    let mut sorted: Vec<(String, V)> = entries.into_iter().collect();
+    if sorted.len() > 9_999 {
+        return Err(HandlerError::InvalidResult(
+            "Map result exceeds the value limit".into(),
+        ));
+    }
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut encoded = Vec::with_capacity(sorted.len());
+    let mut raw = Vec::new();
+    for (k, v) in sorted {
+        let (mut val, bytes) = f(v)?;
+        shift_byte_offsets(&mut val, raw.len());
+        raw.extend_from_slice(&bytes);
+        if raw.len() > 1_048_576 {
+            return Err(HandlerError::InvalidResult(
+                "Map bytes exceed the value limit".into(),
+            ));
+        }
+        encoded.push(json!([k, val]));
+    }
+    Ok((json!({"type":"map","value":encoded}), raw))
+}
+
+pub fn read_tuple_items(v: &Value, expected_len: usize) -> Result<&[Value]> {
+    if v["type"] != "list" {
+        return Err("tuple");
+    }
+    let arr = v["value"].as_array().ok_or("tuple")?;
+    if arr.len() != expected_len {
+        return Err("tuple arity");
+    }
+    Ok(arr.as_slice())
 }
 
 pub fn write_tuple(parts: Vec<Output>) -> Output {
@@ -1043,5 +1131,45 @@ mod tests {
         assert_eq!(byte_slice(&tuple["value"][1], &raw).unwrap(), &[1, 2]);
         let duplicate = json!({"type":"map","value":[["x",1],["x",2]]});
         assert!(read_record_map(&duplicate).is_err());
+    }
+
+    #[test]
+    fn compositional_recursive_codecs_roundtrip() {
+        // Vec<Option<i32>>
+        let orig: Vec<Option<i32>> = vec![Some(-7), None, Some(42)];
+        let (wire, raw) = write_list_with(orig.clone(), |opt| {
+            write_option_with(opt, CopyValue::write)
+        })
+        .unwrap();
+        let decoded = read_list_with(&wire, &raw, |v, b| {
+            read_option_with(v, b, i32::read)
+        })
+        .unwrap();
+        assert_eq!(decoded, orig);
+
+        // BTreeMap<String, Vec<Vec<u8>>> verifies recursive byte offset shifting inside maps+lists
+        let mut map = BTreeMap::new();
+        map.insert("b".to_owned(), vec![vec![1u8, 2], vec![3u8]]);
+        map.insert("a".to_owned(), vec![vec![9u8, 8, 7]]);
+        let (wire, raw) = write_map_with(map.clone(), |items| {
+            write_list_with(items, CopyValue::write)
+        })
+        .unwrap();
+        assert_eq!(raw, vec![9, 8, 7, 1, 2, 3]);
+        let decoded = read_map_with(&wire, &raw, |v, b| read_list_with(v, b, Vec::<u8>::read))
+            .unwrap();
+        assert_eq!(decoded, map);
+        let decoded_hm =
+            read_hash_map_with(&wire, &raw, |v, b| read_list_with(v, b, Vec::<u8>::read)).unwrap();
+        assert_eq!(decoded_hm.get("a"), Some(&vec![vec![9u8, 8, 7]]));
+
+        // Tuple input/output with isize and usize
+        let (tw, tr) = write_tuple(vec![(-12isize).write(), 99usize.write(), vec![5u8, 6].write()])
+            .unwrap();
+        let items = read_tuple_items(&tw, 3).unwrap();
+        assert_eq!(isize::read(&items[0], &tr).unwrap(), -12);
+        assert_eq!(usize::read(&items[1], &tr).unwrap(), 99);
+        assert_eq!(byte_slice(&items[2], &tr).unwrap(), &[5, 6]);
+        assert!(read_tuple_items(&tw, 2).is_err());
     }
 }

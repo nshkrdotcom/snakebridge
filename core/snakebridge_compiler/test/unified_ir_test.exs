@@ -332,8 +332,14 @@ defmodule SnakeBridge.UnifiedIRTest do
     assert {:ok, [%{projection: nil, reason: "unsupported_simultaneous_rust_borrows"}]} =
              LinkedFrontend.inventory(bad.observation, %{})
 
-    assert nil == SnakeBridge.Compiler.Static.direct_types(["Vec<Option<i64>>"], "i64")
-    assert nil == SnakeBridge.Compiler.Static.direct_types([], "Option<Vec<bool>>")
+    assert {:ok, [{%{"list" => %{"option" => "i64"}}, nil}], "i64",
+            %{arg_codecs: [vec: {:option, {:copy, "i64"}}]}} =
+             SnakeBridge.Compiler.Static.direct_types(["Vec<Option<i64>>"], "i64")
+
+    assert {:ok, [], %{"option" => %{"list" => "boolean"}},
+            %{result_codec: {:option, {:vec, :copy}}}} =
+             SnakeBridge.Compiler.Static.direct_types([], "Option<Vec<bool>>")
+
     assert main_rs.source =~ "ctx.retain(ResourceSlot::GzEncoder"
   end
 end

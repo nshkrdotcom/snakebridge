@@ -1226,7 +1226,14 @@ fn build_function_item(
         .unwrap_or_default();
     let output_val = sig.get("output").unwrap_or(&Value::Null);
 
+    let owner_canon: Option<Vec<String>> = if owner_name.is_some() && canonical_path.len() >= 2 {
+        Some(canonical_path[..canonical_path.len() - 1].to_vec())
+    } else {
+        None
+    };
+
     let mut args = Vec::new();
+    let mut arg_types_ast = Vec::new();
     let mut receiver: Option<Value> = None;
     let mut has_closure = false;
     let mut has_raw_ptr = false;
@@ -1242,8 +1249,10 @@ fn build_function_item(
         let param_ty = &pair[1];
 
         if param_name == "self" {
+            let recv_info = classify_receiver(param_ty);
             args.push(Value::String("self".to_owned()));
-            receiver = Some(classify_receiver(param_ty));
+            arg_types_ast.push(json!({"kind": "self", "mode": recv_info["kind"]}));
+            receiver = Some(recv_info);
         } else {
             if contains_closure_or_fn_ptr(param_ty) {
                 has_closure = true;
@@ -1252,8 +1261,17 @@ fn build_function_item(
                 has_raw_ptr = true;
             }
             if let Some(mono) = resolve_auto_monomorph_arg(loaded, param_ty, &auto_monomorph) {
+                arg_types_ast.push(auto_monomorph_ast(&mono));
                 args.push(Value::String(mono));
             } else {
+                arg_types_ast.push(build_type_ast(
+                    loaded,
+                    param_ty,
+                    owner_type_params,
+                    &method_type_params,
+                    owner_canon.as_deref(),
+                    &auto_monomorph,
+                ));
                 args.push(render_arg_type(
                     param_ty,
                     owner_type_params,
@@ -1264,17 +1282,43 @@ fn build_function_item(
     }
 
     // A selected standard trait projection is checked by UFCS in the generated crate.
-    let result_str = if impl_trait == Some("std::io::Write") {
+    let (result_str, result_ast) = if impl_trait == Some("std::io::Write") {
         args = vec![json!("self"), json!("&[u8]")];
+        arg_types_ast = vec![
+            json!({"kind": "self", "mode": "borrow_mut"}),
+            auto_monomorph_ast("&[u8]"),
+        ];
         receiver = Some(json!({"kind":"borrow_mut"}));
-        "Result<(), Error>".to_owned()
+        (
+            "Result<(), Error>".to_owned(),
+            json!({
+                "kind": "resolved_path",
+                "crate": "core",
+                "path": ["core", "result", "Result"],
+                "short": "Result",
+                "args": [
+                    {"kind": "tuple", "elems": []},
+                    {"kind": "resolved_path", "crate": "std", "path": ["std", "io", "Error"], "short": "Error", "args": []}
+                ]
+            }),
+        )
     } else if output_val.is_null() {
-        "()".to_owned()
+        ("()".to_owned(), json!({"kind": "tuple", "elems": []}))
     } else {
         if contains_raw_ptr(output_val) {
             has_raw_ptr = true;
         }
-        render_output_type(loaded, output_val)
+        (
+            render_output_type(loaded, output_val),
+            build_output_type_ast(
+                loaded,
+                output_val,
+                owner_type_params,
+                &method_type_params,
+                owner_canon.as_deref(),
+                &auto_monomorph,
+            ),
+        )
     };
 
     let borrowed_return = !output_val.is_null() && contains_borrowed_lifetime(output_val);
@@ -1387,6 +1431,7 @@ fn build_function_item(
     json!({
         "owner": owner_name.map(|_| true),
         "owner_name": owner_name,
+        "owner_canon": owner_canon,
         "owner_generics": owner_type_params,
         "impl_trait": impl_trait,
         "parameterized_owner": parameterized_owner,
@@ -1394,7 +1439,9 @@ fn build_function_item(
         "declared_in": declared_in,
         "declared_name": declared_name,
         "args": args,
+        "arg_types_ast": arg_types_ast,
         "result": result_str,
+        "result_ast": result_ast,
         "generic": generic,
         "generics": method_type_params,
         "auto_monomorph": auto_monomorph,
@@ -1444,6 +1491,254 @@ fn unwrap_generic_name(ty: &Value) -> Option<&str> {
         return inner.get("generic").and_then(Value::as_str);
     }
     None
+}
+
+fn resolve_path_info(loaded: &LoadedCrate, rp: &Value) -> (Option<String>, Vec<String>, String) {
+    let raw_path = rp.get("path").and_then(Value::as_str).unwrap_or("");
+    let raw_short = raw_path.rsplit("::").next().unwrap_or(raw_path).to_owned();
+    if let Some(id_val) = rp.get("id") {
+        let id_str = json_id_to_string(id_val);
+        if let Some(entry) = loaded.raw.pointer(&format!("/paths/{id_str}")) {
+            let path: Vec<String> = entry
+                .get("path")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let crate_id = entry.get("crate_id").and_then(Value::as_u64);
+            let crate_name = match crate_id {
+                Some(0) => Some(loaded.pkg.crate_name.clone()),
+                Some(cid) => loaded
+                    .raw
+                    .pointer(&format!("/external_crates/{cid}/name"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .or_else(|| path.first().cloned()),
+                None => path.first().cloned(),
+            };
+            if !path.is_empty() {
+                let short = path.last().cloned().unwrap_or(raw_short);
+                return (crate_name, path, short);
+            }
+        }
+    }
+    let segs: Vec<String> = raw_path
+        .split("::")
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let crate_name = if segs.len() >= 2 {
+        segs.first().cloned()
+    } else {
+        None
+    };
+    (crate_name, segs, raw_short)
+}
+
+fn auto_monomorph_ast(spec: &str) -> Value {
+    match spec {
+        "&[u8]" => json!({"kind": "borrowed_ref", "mutable": false, "lifetime": null, "inner": {"kind": "slice", "inner": {"kind": "primitive", "name": "u8"}}}),
+        "&str" => json!({"kind": "borrowed_ref", "mutable": false, "lifetime": null, "inner": {"kind": "primitive", "name": "str"}}),
+        "String" => json!({"kind": "resolved_path", "crate": "alloc", "path": ["alloc", "string", "String"], "short": "String", "args": []}),
+        "Vec<u8>" => json!({"kind": "resolved_path", "crate": "alloc", "path": ["alloc", "vec", "Vec"], "short": "Vec", "args": [{"kind": "primitive", "name": "u8"}]}),
+        prim => json!({"kind": "primitive", "name": prim}),
+    }
+}
+
+fn owner_self_ast(loaded: &LoadedCrate, owner_canon: &[String], owner_params: &[String]) -> Value {
+    let args: Vec<Value> = owner_params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| json!({"kind": "generic", "name": p, "binder": "owner", "index": i}))
+        .collect();
+    let short = owner_canon.last().cloned().unwrap_or_default();
+    let crate_name = owner_canon
+        .first()
+        .cloned()
+        .unwrap_or_else(|| loaded.pkg.crate_name.clone());
+    json!({
+        "kind": "resolved_path",
+        "crate": crate_name,
+        "path": owner_canon,
+        "short": short,
+        "args": args
+    })
+}
+
+fn build_output_type_ast(
+    loaded: &LoadedCrate,
+    ty: &Value,
+    owner_params: &[String],
+    method_params: &[String],
+    owner_canon: Option<&[String]>,
+    auto: &BTreeMap<String, String>,
+) -> Value {
+    if let Some(rp) = ty.get("resolved_path") {
+        if let Some(id_val) = rp.get("id") {
+            let id_str = json_id_to_string(id_val);
+            if let Some(alias_ty) = loaded
+                .raw
+                .pointer(&format!("/index/{id_str}/inner/type_alias/type"))
+            {
+                if let Some(alias_rp) = alias_ty.get("resolved_path") {
+                    let alias_path = alias_rp.get("path").and_then(Value::as_str).unwrap_or("");
+                    if alias_path.rsplit("::").next() == Some("Result") {
+                        let ok_ast = rp
+                            .pointer("/args/angle_bracketed/args/0/type")
+                            .map(|t| {
+                                build_type_ast(
+                                    loaded,
+                                    t,
+                                    owner_params,
+                                    method_params,
+                                    owner_canon,
+                                    auto,
+                                )
+                            })
+                            .unwrap_or_else(|| json!({"kind": "tuple", "elems": []}));
+                        let err_ast = rp
+                            .pointer("/args/angle_bracketed/args/1/type")
+                            .or_else(|| alias_rp.pointer("/args/angle_bracketed/args/1/type"))
+                            .map(|t| {
+                                build_type_ast(
+                                    loaded,
+                                    t,
+                                    owner_params,
+                                    method_params,
+                                    owner_canon,
+                                    auto,
+                                )
+                            })
+                            .unwrap_or_else(|| {
+                                json!({"kind": "resolved_path", "crate": null, "path": ["Error"], "short": "Error", "args": []})
+                            });
+                        return json!({
+                            "kind": "resolved_path",
+                            "crate": "core",
+                            "path": ["core", "result", "Result"],
+                            "short": "Result",
+                            "args": [ok_ast, err_ast]
+                        });
+                    }
+                }
+            }
+        }
+    }
+    build_type_ast(loaded, ty, owner_params, method_params, owner_canon, auto)
+}
+
+fn build_type_ast(
+    loaded: &LoadedCrate,
+    ty: &Value,
+    owner_params: &[String],
+    method_params: &[String],
+    owner_canon: Option<&[String]>,
+    auto: &BTreeMap<String, String>,
+) -> Value {
+    if let Some(p) = ty.get("primitive").and_then(Value::as_str) {
+        return json!({"kind": "primitive", "name": p});
+    }
+    if let Some(g) = ty.get("generic").and_then(Value::as_str) {
+        if g == "Self" {
+            if let Some(oc) = owner_canon {
+                return owner_self_ast(loaded, oc, owner_params);
+            }
+        }
+        if let Some(mono) = auto.get(g) {
+            return auto_monomorph_ast(mono);
+        }
+        if let Some(idx) = owner_params.iter().position(|p| p == g) {
+            return json!({"kind": "generic", "name": g, "binder": "owner", "index": idx});
+        }
+        if let Some(idx) = method_params.iter().position(|p| p == g) {
+            return json!({"kind": "generic", "name": g, "binder": "method", "index": idx});
+        }
+        return json!({"kind": "generic", "name": g, "binder": null, "index": null});
+    }
+    if let Some(br) = ty.get("borrowed_ref") {
+        let is_mut = br
+            .get("is_mutable")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let lifetime = br.get("lifetime").and_then(Value::as_str);
+        let inner = br
+            .get("type")
+            .map(|t| build_type_ast(loaded, t, owner_params, method_params, owner_canon, auto))
+            .unwrap_or_else(|| json!({"kind": "unsupported", "reason": "missing_ref_inner"}));
+        return json!({
+            "kind": "borrowed_ref",
+            "mutable": is_mut,
+            "lifetime": lifetime,
+            "inner": inner
+        });
+    }
+    if let Some(slice_inner) = ty.get("slice") {
+        return json!({
+            "kind": "slice",
+            "inner": build_type_ast(loaded, slice_inner, owner_params, method_params, owner_canon, auto)
+        });
+    }
+    if let Some(tup) = ty.get("tuple").and_then(Value::as_array) {
+        let elems: Vec<Value> = tup
+            .iter()
+            .map(|t| build_type_ast(loaded, t, owner_params, method_params, owner_canon, auto))
+            .collect();
+        return json!({"kind": "tuple", "elems": elems});
+    }
+    if let Some(rp) = ty.get("resolved_path") {
+        let (crate_name, path, short) = resolve_path_info(loaded, rp);
+        let mut args = Vec::new();
+        if let Some(list) = rp
+            .pointer("/args/angle_bracketed/args")
+            .and_then(Value::as_array)
+        {
+            for item in list {
+                if let Some(t) = item.get("type") {
+                    args.push(build_type_ast(
+                        loaded,
+                        t,
+                        owner_params,
+                        method_params,
+                        owner_canon,
+                        auto,
+                    ));
+                }
+            }
+        }
+        return json!({
+            "kind": "resolved_path",
+            "crate": crate_name,
+            "path": path,
+            "short": short,
+            "args": args
+        });
+    }
+    if let Some(bs) = ty.get("impl_trait").and_then(Value::as_array) {
+        let refs: Vec<&Value> = bs.iter().collect();
+        if let Some(mono) = resolve_bounds_to_concrete(loaded, &refs) {
+            return auto_monomorph_ast(&mono);
+        }
+        return json!({"kind": "unsupported", "reason": "impl_trait"});
+    }
+    if ty.get("raw_pointer").is_some() {
+        return json!({"kind": "unsupported", "reason": "raw_pointer"});
+    }
+    if ty.get("function_pointer").is_some() {
+        return json!({"kind": "unsupported", "reason": "fn_pointer"});
+    }
+    if ty.get("dyn_trait").is_some() {
+        return json!({"kind": "unsupported", "reason": "dyn_trait"});
+    }
+    if ty.get("qualified_path").is_some() {
+        return json!({"kind": "unsupported", "reason": "qualified_path"});
+    }
+    if ty.get("array").is_some() {
+        return json!({"kind": "unsupported", "reason": "array"});
+    }
+    json!({"kind": "unsupported", "reason": "unknown"})
 }
 
 fn render_type_string(ty: &Value) -> String {
@@ -1764,6 +2059,8 @@ fn resolve_bounds_to_concrete(loaded: &LoadedCrate, bounds: &[&Value]) -> Option
                         | "u16"
                         | "u32"
                         | "u64"
+                        | "isize"
+                        | "usize"
                         | "f32"
                         | "f64"
                 ) =>
@@ -2253,6 +2550,85 @@ pub use local_v2::shared_fn as v2_fn;
             v1["rust_identity"]["rmeta_hash"],
             v2["rust_identity"]["rmeta_hash"]
         );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn emits_canonical_type_asts_for_nested_and_disjoint_types() {
+        let root = unique_tmp("sb-rust-type-ast");
+        let app_dir = root.join("ast_demo");
+        fs::create_dir_all(app_dir.join("src")).unwrap();
+        fs::write(
+            app_dir.join("Cargo.toml"),
+            r#"[package]
+name = "ast_demo"
+version = "0.1.0"
+edition = "2021"
+"#,
+        )
+        .unwrap();
+        fs::write(
+            app_dir.join("src/lib.rs"),
+            r#"pub mod alpha {
+    pub struct Widget<T>(pub T);
+    impl<T> Widget<T> {
+        pub fn new(v: T) -> Self { Self(v) }
+        pub fn items(&self) -> Option<Vec<i32>> { None }
+    }
+}
+pub mod beta {
+    pub struct Widget<T>(pub T);
+}
+pub use alpha::Widget;
+pub struct Value(pub i32);
+pub type AliasResult<T> = std::result::Result<T, std::io::Error>;
+
+pub fn accept_beta(_w: &beta::Widget<u8>) -> i64 { 1 }
+pub fn bare_value(_v: Value) -> i64 { 2 }
+pub fn nested_ret(_xs: Vec<Option<i32>>) -> AliasResult<Option<Vec<bool>>> { Ok(None) }
+"#,
+        )
+        .unwrap();
+
+        let status = Command::new("cargo")
+            .args(["generate-lockfile", "--manifest-path"])
+            .arg(app_dir.join("Cargo.toml"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let out_str = inspect(&app_dir.join("Cargo.toml"), "ast_demo", None).unwrap();
+        let out: Value = serde_json::from_str(&out_str).unwrap();
+        let items = out["items"].as_array().unwrap();
+
+        let beta_fn = items.iter().find(|i| i["name"] == "accept_beta").expect("accept_beta");
+        let beta_arg = &beta_fn["arg_types_ast"][0];
+        assert_eq!(beta_arg["kind"], json!("borrowed_ref"));
+        assert_eq!(beta_arg["inner"]["kind"], json!("resolved_path"));
+        assert_eq!(beta_arg["inner"]["crate"], json!("ast_demo"));
+        assert_eq!(beta_arg["inner"]["path"], json!(["ast_demo", "beta", "Widget"]));
+        assert_eq!(beta_arg["inner"]["args"][0], json!({"kind": "primitive", "name": "u8"}));
+
+        let val_fn = items.iter().find(|i| i["name"] == "bare_value").expect("bare_value");
+        let val_arg = &val_fn["arg_types_ast"][0];
+        assert_eq!(val_arg["crate"], json!("ast_demo"));
+        assert_eq!(val_arg["path"], json!(["ast_demo", "Value"]));
+
+        let nested = items.iter().find(|i| i["name"] == "nested_ret").expect("nested_ret");
+        assert_eq!(nested["arg_types_ast"][0]["short"], json!("Vec"));
+        assert_eq!(nested["arg_types_ast"][0]["args"][0]["short"], json!("Option"));
+        assert_eq!(nested["result_ast"]["short"], json!("Result"));
+        assert_eq!(nested["result_ast"]["args"][0]["short"], json!("Option"));
+        assert_eq!(nested["result_ast"]["args"][0]["args"][0]["short"], json!("Vec"));
+
+        let new_fn = items
+            .iter()
+            .find(|i| i["owner_name"] == "Widget" && i["name"] == "new")
+            .expect("Widget::new");
+        assert_eq!(new_fn["owner_canon"], json!(["ast_demo", "alpha", "Widget"]));
+        assert_eq!(new_fn["result_ast"]["path"], json!(["ast_demo", "alpha", "Widget"]));
+        assert_eq!(new_fn["result_ast"]["args"][0]["binder"], json!("owner"));
 
         let _ = fs::remove_dir_all(&root);
     }

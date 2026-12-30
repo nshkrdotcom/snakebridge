@@ -11,7 +11,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   """
   @behaviour SnakeBridge.Compiler.Frontend
   alias SnakeBridge.Compiler
-  alias SnakeBridge.Compiler.{DiscoveryIR, LoweringPlan, SemanticIR, Static}
+  alias SnakeBridge.Compiler.{DiscoveryIR, LoweringPlan, RustType, SemanticIR, Static}
 
   def library(language, module, modules, policy \\ %{}) when language in [:python, :rust] do
     obs = %{
@@ -166,10 +166,12 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     known = MapSet.new(symbols, & &1["identity"])
 
     attributes =
-      for [^lib, owner, name] = path <- Map.keys(Map.get(policy, :types, %{})),
+      for {sym_path, %{"kind" => "attr"}} <- static_items,
+          [owner, attr_name] <- [String.split(sym_path, ".")],
+          not String.starts_with?(attr_name, "_"),
+          path = [lib, owner, attr_name],
           not is_nil(lookup_py_resource(resources, lib, owner)),
-          not MapSet.member?(known, path),
-          get_in(static_items, [owner <> "." <> name, "kind"]) == "attr" do
+          not MapSet.member?(known, path) do
         %{"identity" => path, "kind" => "attr", "origin" => [lib]}
       end
 
@@ -185,7 +187,10 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       name = Map.get(Map.get(policy, :rename, %{}), route, default_name)
       rules = get_in(policy, [:keywords, route]) || %{}
 
-      griffe_item = Map.get(static_items, symbol_path)
+      griffe_item =
+        Map.get(static_items, symbol_path) ||
+          if(item["kind"] == "construct", do: Map.get(static_items, symbol_path <> ".__init__"))
+
       mypy_res = Map.get(mypy_results, "#{lib}.#{symbol_path}")
 
       item =
@@ -310,10 +315,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       MapSet.member?(stubtest_drifts, "#{lib}.#{symbol_path}") ->
         "stub_runtime_drift"
 
-      # A single revealed result cannot rule out overlapping definitions.
-      length(item["overloads"] || []) > 1 ->
-        "ambiguous_stub_overload"
-
       limit = get_in(policy, [:readers, route]) ->
         with true <- kind == "construct" and is_integer(limit) and limit in 1..1_048_576,
              [%{"parameters" => params}] <- item["signatures"],
@@ -335,8 +336,12 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           _ -> "invalid_reader_projection"
         end
 
+      # A single revealed result cannot rule out overlapping definitions.
+      length(item["overloads"] || []) > 1 ->
+        "ambiguous_stub_overload"
+
       kind == "attr" and length(rel_parts) == 2 ->
-        plan_python_attr(lib, rel_parts, route, policy, resources)
+        plan_python_attr(lib, rel_parts, route, item, griffe_item, mypy_res, policy, resources)
 
       kind in ["method", "class_method", "static_method"] and length(rel_parts) == 2 ->
         plan_python_method(
@@ -395,25 +400,76 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     Map.get(resources, "#{lib}.#{cls_name}") || Map.get(resources, cls_name)
   end
 
-  defp plan_python_attr(lib, [cls_name, _attr], route, policy, resources) do
+  defp plan_python_attr(
+         lib,
+         [cls_name, _attr],
+         route,
+         item,
+         griffe_item,
+         mypy_res,
+         policy,
+         resources
+       ) do
     res = lookup_py_resource(resources, lib, cls_name)
     hint = get_in(policy, [:types, route])
 
-    case {res, hint} do
-      {%{"kind" => rkind}, {[], out}} ->
-        %{
-          call_kind: :attr,
-          parameters: [
-            %{name: "self", type: %{"handle" => rkind}, required: true, mode: "borrow"}
-          ],
-          output: out,
-          keywords: [],
-          members: %{"receiver_type" => cls_name},
-          overload_policy: :monomorphic
-        }
+    hint_out =
+      case hint do
+        {[], out} -> out
+        _ -> nil
+      end
+
+    case res do
+      %{"kind" => rkind} ->
+        preferences = get_in(policy, [:alternatives, lib]) || []
+
+        live_out =
+          python_type(item["returns"] || item["type"], preferences, resources, lib, cls_name)
+
+        mypy_out =
+          case mypy_res && mypy_res["revealed_normalized"] do
+            [single] -> resolve_static_domain(single, preferences, resources, lib, cls_name)
+            _ -> nil
+          end
+
+        griffe_out =
+          resolve_static_domain(
+            griffe_item && (griffe_item["returns_raw"] || griffe_item["type_raw"]),
+            preferences,
+            resources,
+            lib,
+            cls_name
+          )
+
+        stub_out = pick_more_specific(mypy_out, griffe_out)
+        out = reconcile_three(live_out, stub_out, hint_out)
+
+        cond do
+          out == :conflict ->
+            "conflicting_type_policy"
+
+          valid_wire_type?(out) ->
+            members =
+              %{"receiver_type" => cls_name}
+              |> maybe_put("finalizer", output_finalizer(out, resources))
+
+            %{
+              call_kind: :attr,
+              parameters: [
+                %{name: "self", type: %{"handle" => rkind}, required: true, mode: "borrow"}
+              ],
+              output: out,
+              keywords: [],
+              members: members,
+              overload_policy: :monomorphic
+            }
+
+          true ->
+            "unsupported_or_missing_type"
+        end
 
       _ ->
-        "requires_resource_and_type_declaration"
+        "requires_resource_declaration"
     end
   end
 
@@ -444,7 +500,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
              policy,
              lib,
              rules,
-             constants
+             constants,
+             resources,
+             cls_name
            ) do
         {:ok, fixed_params, opt_params, keywords, overload_policy} ->
           members =
@@ -497,29 +555,46 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                policy,
                lib,
                rules,
-               constants
+               constants,
+               resources,
+               cls_name
              ) do
           {:ok, fixed_params, opt_params, keywords, overload_policy} ->
-            out = resolve_python_output(sig, griffe_item, mypy_res, hint_out, policy, lib)
+            out =
+              resolve_python_output(
+                sig,
+                griffe_item,
+                mypy_res,
+                hint_out,
+                policy,
+                lib,
+                resources,
+                cls_name
+              )
 
-            if valid_wire_type?(out) do
-              mode = if MapSet.member?(consume_set, route), do: "consume", else: "borrow"
-              recv = %{name: "self", type: %{"handle" => rkind}, required: true, mode: mode}
+            cond do
+              out == :conflict ->
+                "conflicting_type_policy"
 
-              members =
-                %{"receiver_type" => cls_name}
-                |> maybe_put("finalizer", output_finalizer(out, resources))
+              valid_wire_type?(out) ->
+                mode = if MapSet.member?(consume_set, route), do: "consume", else: "borrow"
+                recv = %{name: "self", type: %{"handle" => rkind}, required: true, mode: mode}
 
-              %{
-                call_kind: :method,
-                parameters: [recv | fixed_params] ++ opt_params,
-                output: out,
-                keywords: keywords,
-                members: members,
-                overload_policy: overload_policy
-              }
-            else
-              "unsupported_or_missing_type"
+                members =
+                  %{"receiver_type" => cls_name}
+                  |> maybe_put("finalizer", output_finalizer(out, resources))
+
+                %{
+                  call_kind: :method,
+                  parameters: [recv | fixed_params] ++ opt_params,
+                  output: out,
+                  keywords: keywords,
+                  members: members,
+                  overload_policy: overload_policy
+                }
+
+              true ->
+                "unsupported_or_missing_type"
             end
 
           {:error, reason} ->
@@ -564,32 +639,45 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           n > 64 or length(hint_in) != n ->
             "conflicting_type_policy"
 
-          n == 0 and sig["parameters"] != [] and map_size(rules) == 0 ->
-            "requires_explicit_projection"
-
           true ->
             g_params = (griffe_item && griffe_item["parameters"]) || []
             g_by_name = Map.new(g_params, &{&1["name"], &1})
 
             inputs =
               Enum.with_index(fixed, fn live_p, i ->
-                live = python_type(live_p["type"])
+                live = python_type(live_p["type"], preferences, resources, lib, nil)
                 gp = Map.get(g_by_name, live_p["name"]) || Enum.at(g_params, i)
                 h = Enum.at(hint_in, i)
-                st = resolve_static_input(gp && gp["type_raw"], h, preferences)
+
+                st =
+                  resolve_static_input(gp && gp["type_raw"], h, preferences, resources, lib, nil)
+
                 reconcile_three(live, st, h)
               end)
 
             mypy_out =
               case mypy_res && mypy_res["revealed_normalized"] do
-                [single] -> resolve_static_domain(single, preferences)
+                [single] -> resolve_static_domain(single, preferences, resources, lib, nil)
                 _ -> nil
               end
 
             griffe_out =
-              resolve_static_domain(griffe_item && griffe_item["returns_raw"], preferences)
+              resolve_static_domain(
+                griffe_item && griffe_item["returns_raw"],
+                preferences,
+                resources,
+                lib,
+                nil
+              )
 
-            out = reconcile_three(python_type(sig["returns"]), mypy_out || griffe_out, hint_out)
+            stub_out = pick_more_specific(mypy_out, griffe_out)
+
+            out =
+              reconcile_three(
+                python_type(sig["returns"], preferences, resources, lib, nil),
+                stub_out,
+                hint_out
+              )
 
             {inputs, out} = apply_py_resource_conversion(conversion, inputs, out)
 
@@ -641,7 +729,18 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp apply_py_resource_conversion(_, inputs, out), do: {inputs, out}
 
-  defp resolve_python_inputs(sig, griffe_item, mypy_res, hint_in, policy, lib, rules, constants) do
+  defp resolve_python_inputs(
+         sig,
+         griffe_item,
+         mypy_res,
+         hint_in,
+         policy,
+         lib,
+         rules,
+         constants,
+         resources,
+         owner_cls
+       ) do
     preferences = get_in(policy, [:alternatives, lib]) || []
     fixed = required_py_params(sig["parameters"])
     n = length(fixed)
@@ -655,10 +754,13 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
       inputs =
         Enum.with_index(fixed, fn live_p, i ->
-          live = python_type(live_p["type"])
+          live = python_type(live_p["type"], preferences, resources, lib, owner_cls)
           gp = Map.get(g_by_name, live_p["name"]) || Enum.at(g_params, i)
           h = Enum.at(hints, i)
-          st = resolve_static_input(gp && gp["type_raw"], h, preferences)
+
+          st =
+            resolve_static_input(gp && gp["type_raw"], h, preferences, resources, lib, owner_cls)
+
           reconcile_three(live, st, h)
         end)
 
@@ -695,18 +797,48 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end
   end
 
-  defp resolve_python_output(sig, griffe_item, mypy_res, hint_out, policy, lib) do
+  defp resolve_python_output(
+         sig,
+         griffe_item,
+         mypy_res,
+         hint_out,
+         policy,
+         lib,
+         resources,
+         owner_cls
+       ) do
     preferences = get_in(policy, [:alternatives, lib]) || []
 
     mypy_out =
       case mypy_res && mypy_res["revealed_normalized"] do
-        [single] -> resolve_static_domain(single, preferences)
+        [single] -> resolve_static_domain(single, preferences, resources, lib, owner_cls)
         _ -> nil
       end
 
-    griffe_out = resolve_static_domain(griffe_item && griffe_item["returns_raw"], preferences)
+    griffe_out =
+      resolve_static_domain(
+        griffe_item && griffe_item["returns_raw"],
+        preferences,
+        resources,
+        lib,
+        owner_cls
+      )
 
-    reconcile_three(python_type(sig["returns"]), mypy_out || griffe_out, hint_out)
+    stub_out = pick_more_specific(mypy_out, griffe_out)
+
+    reconcile_three(
+      python_type(sig["returns"], preferences, resources, lib, owner_cls),
+      stub_out,
+      hint_out
+    )
+  end
+
+  defp pick_more_specific(a, b) do
+    cond do
+      a not in [nil, "dynamic"] -> a
+      b not in [nil, "dynamic"] -> b
+      true -> a || b
+    end
   end
 
   defp output_finalizer(%{"handle" => kind}, resources) do
@@ -774,84 +906,327 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   defp valid_wire_type?(:conflict), do: false
 
   defp valid_wire_type?(t) when is_binary(t),
-    do: t in ~w(unit boolean i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 string bytes json)
+    do: t in ~w(unit boolean i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 string bytes json dynamic)
 
   defp valid_wire_type?(t) when is_map(t), do: map_size(t) == 1
   defp valid_wire_type?(_), do: false
 
+  # Dynamic-by-default reconciliation:
+  # - Explicit non-copyable refusals (`:unsupported`, e.g. Callable/Coroutine) remain blocked.
+  # - Concrete static/live/hint evidence tightens the wire type; two distinct concrete types
+  #   produce `:conflict` (`conflicting_type_policy`).
+  # - Missing or `"dynamic"` (`Any`, untyped, broad copyable union) falls back cleanly to `"dynamic"`.
   defp reconcile_three(live, stub, hint) do
-    case [live, stub, hint] |> Enum.reject(&(&1 in [nil, :unsupported])) |> Enum.uniq() do
-      [type] -> type
-      [] -> if :unsupported in [live, stub], do: :unsupported, else: nil
-      _ -> :conflict
-    end
-  end
-
-  defp python_type(%{"kind" => "python", "identity" => [type]}),
-    do: Map.get(@python_scalars, type)
-
-  defp python_type("unknown"), do: nil
-  defp python_type(type), do: Map.get(@python_scalars, type, :unsupported)
-
-  defp resolve_static_input(nil, _hint, _prefs), do: nil
-  defp resolve_static_input("unknown", _hint, _prefs), do: nil
-
-  defp resolve_static_input(raw, hint, preferences) when is_binary(raw) do
-    arms = split_union_arms(raw)
-    norm_hint = hint
-
     cond do
-      is_binary(norm_hint) and Enum.any?(arms, &arm_accepts?(&1, norm_hint)) ->
-        norm_hint
-
-      length(arms) > 1 ->
-        case Enum.uniq(
-               for {arm, type} <- preferences,
-                   arm in arms,
-                   Map.get(@python_scalars, arm) == type or
-                     (arm == "Any" and type == "json"),
-                   do: type
-             ) do
-          [type] -> type
-          _ -> :unsupported
-        end
+      :unsupported in [live, stub] and is_nil(hint) ->
+        :unsupported
 
       true ->
-        resolve_static_domain(hd(arms), preferences)
+        concrete =
+          [live, stub, hint]
+          |> Enum.reject(&(&1 in [nil, :unsupported, "dynamic"]))
+          |> Enum.uniq()
+
+        case concrete do
+          [type] -> type
+          [] -> "dynamic"
+          _ -> :conflict
+        end
     end
   end
 
-  defp resolve_static_domain(nil, _), do: nil
-  defp resolve_static_domain("unknown", _), do: nil
+  defp python_type(nil, _, _, _, _), do: nil
+  defp python_type("unknown", _, _, _, _), do: nil
 
-  defp resolve_static_domain(raw, preferences) when is_binary(raw) do
-    trimmed = String.trim(raw)
+  defp python_type(%{"kind" => "python", "identity" => [type]}, prefs, resources, lib, owner_cls),
+    do: resolve_static_domain(type, prefs, resources, lib, owner_cls)
+
+  defp python_type(type, _, _, _, _), do: Map.get(@python_scalars, type, nil)
+
+  defp resolve_static_input(nil, _hint, _prefs, _resources, _lib, _owner_cls), do: nil
+  defp resolve_static_input("unknown", _hint, _prefs, _resources, _lib, _owner_cls), do: nil
+
+  defp resolve_static_input(raw, hint, preferences, resources, lib, owner_cls)
+       when is_binary(raw) do
+    arms = split_union_arms(raw)
 
     cond do
-      trimmed in ["Any", "typing.Any", "any"] ->
-        if({"Any", "json"} in preferences, do: "json", else: :unsupported)
+      Enum.any?(arms, &unbridgeable_py_annotation?/1) ->
+        if is_nil(hint), do: :unsupported, else: hint
 
-      trimmed in ~w(string bytes boolean f64 i64 json unit) ->
+      not is_nil(hint) and Enum.any?(arms, &arm_accepts?(&1, hint)) ->
+        hint
+
+      length(arms) > 1 ->
+        resolve_union_arms(arms, preferences, resources, lib, owner_cls)
+
+      true ->
+        resolve_static_domain(hd(arms), preferences, resources, lib, owner_cls)
+    end
+  end
+
+  defp resolve_static_domain(nil, _, _, _, _), do: nil
+  defp resolve_static_domain("unknown", _, _, _, _), do: nil
+
+  defp resolve_static_domain(raw, preferences, resources, lib, owner_cls) when is_binary(raw) do
+    trimmed = unwrap_py_quotes(String.trim(raw))
+    arms = split_union_arms(trimmed)
+
+    cond do
+      length(arms) > 1 ->
+        if Enum.any?(arms, &unbridgeable_py_annotation?/1) do
+          :unsupported
+        else
+          resolve_union_arms(arms, preferences, resources, lib, owner_cls)
+        end
+
+      unbridgeable_py_annotation?(trimmed) ->
+        :unsupported
+
+      trimmed in ["Any", "typing.Any", "any"] ->
+        if({"Any", "json"} in preferences, do: "json", else: "dynamic")
+
+      trimmed in [
+        "object",
+        "builtins.object",
+        "ReadableBuffer",
+        "WriteableBuffer",
+        "Buffer",
+        "StrOrBytesPath",
+        "SupportsIndex",
+        "SupportsFloat",
+        "_SupportsFloatOrIndex",
+        "Sized"
+      ] ->
+        "dynamic"
+
+      trimmed in ~w(string bytes boolean f64 i64 json unit dynamic i8 i16 i32 u8 u16 u32 u64 f32) ->
         trimmed
 
       Map.has_key?(@python_scalars, trimmed) ->
         Map.fetch!(@python_scalars, trimmed)
 
-      trimmed in ["list[int]", "list[builtins.int]"] ->
-        %{"list" => "i64"}
+      trimmed in [
+        "builtins.str",
+        "builtins.bytes",
+        "builtins.int",
+        "builtins.bool",
+        "builtins.float",
+        "builtins.NoneType",
+        "NoneType",
+        "bytearray"
+      ] ->
+        case trimmed do
+          "builtins.str" -> "string"
+          "builtins.bytes" -> "bytes"
+          "bytearray" -> "bytes"
+          "builtins.int" -> "i64"
+          "builtins.bool" -> "boolean"
+          "builtins.float" -> "f64"
+          _ -> "unit"
+        end
+
+      trimmed in ["Self", "typing.Self", "typing_extensions.Self"] ->
+        case owner_cls && lookup_py_resource(resources, lib, owner_cls) do
+          %{"kind" => kind} -> %{"handle" => kind}
+          _ -> "dynamic"
+        end
+
+      match?({:ok, _}, resolve_py_container(trimmed, preferences, resources, lib, owner_cls)) ->
+        {:ok, wire} = resolve_py_container(trimmed, preferences, resources, lib, owner_cls)
+        wire
+
+      match?({:ok, _}, lookup_py_resource_by_annotation(trimmed, resources, lib)) ->
+        {:ok, kind} = lookup_py_resource_by_annotation(trimmed, resources, lib)
+        %{"handle" => kind}
 
       type_var?(trimmed) ->
-        nil
+        "dynamic"
 
       true ->
-        :unsupported
+        "dynamic"
+    end
+  end
+
+  defp resolve_union_arms(arms, preferences, resources, lib, owner_cls) do
+    pref_matches =
+      Enum.uniq(
+        for {arm, type} <- preferences,
+            arm in arms,
+            Map.get(@python_scalars, arm) == type or (arm == "Any" and type == "json"),
+            do: type
+      )
+
+    non_none = Enum.reject(arms, &(&1 in ["None", "NoneType", "builtins.NoneType"]))
+
+    cond do
+      length(pref_matches) == 1 ->
+        hd(pref_matches)
+
+      length(non_none) == 1 and length(arms) > 1 ->
+        case resolve_static_domain(hd(non_none), preferences, resources, lib, owner_cls) do
+          :unsupported -> :unsupported
+          "dynamic" -> "dynamic"
+          "unit" -> "unit"
+          %{"option" => _} = opt -> opt
+          wire -> %{"option" => wire}
+        end
+
+      true ->
+        "dynamic"
+    end
+  end
+
+  defp resolve_py_container(raw, preferences, resources, lib, owner_cls) do
+    case split_py_generic(raw) do
+      {head, args} ->
+        base = head |> String.split(".") |> List.last()
+
+        cond do
+          base in ["list", "List", "Sequence", "MutableSequence", "Iterable", "Collection"] and
+              length(args) == 1 ->
+            case resolve_static_domain(hd(args), preferences, resources, lib, owner_cls) do
+              :unsupported -> {:ok, :unsupported}
+              %{"handle" => _} -> {:ok, "dynamic"}
+              wire -> {:ok, %{"list" => wire}}
+            end
+
+          base in ["dict", "Dict", "Mapping", "MutableMapping"] and length(args) == 2 ->
+            [k_raw, v_raw] = args
+            k_wire = resolve_static_domain(k_raw, preferences, resources, lib, owner_cls)
+            v_wire = resolve_static_domain(v_raw, preferences, resources, lib, owner_cls)
+
+            cond do
+              k_wire == :unsupported or v_wire == :unsupported ->
+                {:ok, :unsupported}
+
+              k_wire == "string" and not match?(%{"handle" => _}, v_wire) ->
+                {:ok, %{"map" => v_wire}}
+
+              true ->
+                {:ok, "dynamic"}
+            end
+
+          base in ["tuple", "Tuple"] and args != [] ->
+            case args do
+              [elem_raw, "..."] ->
+                case resolve_static_domain(elem_raw, preferences, resources, lib, owner_cls) do
+                  :unsupported -> {:ok, :unsupported}
+                  %{"handle" => _} -> {:ok, "dynamic"}
+                  wire -> {:ok, %{"list" => wire}}
+                end
+
+              elems ->
+                wires =
+                  Enum.map(
+                    elems,
+                    &resolve_static_domain(&1, preferences, resources, lib, owner_cls)
+                  )
+
+                cond do
+                  :unsupported in wires -> {:ok, :unsupported}
+                  Enum.any?(wires, &match?(%{"handle" => _}, &1)) -> {:ok, "dynamic"}
+                  true -> {:ok, %{"tuple" => wires}}
+                end
+            end
+
+          base in ["set", "Set", "frozenset", "FrozenSet"] ->
+            {:ok, "dynamic"}
+
+          true ->
+            :error
+        end
+
+      :error ->
+        :error
+    end
+  end
+
+  defp split_py_generic(str) do
+    case :binary.match(str, "[") do
+      {idx, 1} ->
+        if String.ends_with?(str, "]") do
+          head = String.slice(str, 0, idx) |> String.trim()
+          inner = String.slice(str, idx + 1, String.length(str) - idx - 2)
+          {head, split_top_level(inner, ?,)}
+        else
+          :error
+        end
+
+      :nomatch ->
+        :error
+    end
+  end
+
+  defp lookup_py_resource_by_annotation(raw, resources, lib) when is_map(resources) do
+    cleaned = unwrap_py_quotes(raw)
+    short = cleaned |> String.split(".") |> List.last()
+
+    cond do
+      match?(%{"kind" => _}, Map.get(resources, cleaned)) ->
+        {:ok, Map.get(resources, cleaned)["kind"]}
+
+      match?(%{"kind" => _}, Map.get(resources, "#{lib}.#{cleaned}")) ->
+        {:ok, Map.get(resources, "#{lib}.#{cleaned}")["kind"]}
+
+      match?(%{"kind" => _}, Map.get(resources, "#{lib}.#{short}")) ->
+        {:ok, Map.get(resources, "#{lib}.#{short}")["kind"]}
+
+      true ->
+        matches =
+          for {key, %{"kind" => kind}} <- resources,
+              List.last(String.split(key, ".")) == short,
+              do: kind
+
+        case Enum.uniq(matches) do
+          [kind] -> {:ok, kind}
+          _ -> :error
+        end
+    end
+  end
+
+  defp lookup_py_resource_by_annotation(_, _, _), do: :error
+
+  defp unbridgeable_py_annotation?(raw) do
+    trimmed = unwrap_py_quotes(String.trim(raw))
+
+    base =
+      case split_py_generic(trimmed) do
+        {head, _} -> head |> String.split(".") |> List.last()
+        :error -> trimmed |> String.split(".") |> List.last()
+      end
+
+    base in [
+      "Callable",
+      "Coroutine",
+      "Awaitable",
+      "AsyncIterator",
+      "AsyncGenerator",
+      "AsyncIterable",
+      "Generator",
+      "Iterator",
+      "Type",
+      "type"
+    ]
+  end
+
+  defp unwrap_py_quotes(str) do
+    cond do
+      String.starts_with?(str, "\"") and String.ends_with?(str, "\"") and String.length(str) >= 2 ->
+        String.slice(str, 1, String.length(str) - 2)
+
+      String.starts_with?(str, "'") and String.ends_with?(str, "'") and String.length(str) >= 2 ->
+        String.slice(str, 1, String.length(str) - 2)
+
+      true ->
+        str
     end
   end
 
   defp type_var?(name), do: Regex.match?(~r/\A_?[A-Z][0-9]*(_co|_contra)?\z/, name)
 
   defp split_union_arms(raw) do
-    trimmed = String.trim(raw)
+    trimmed = unwrap_py_quotes(String.trim(raw))
 
     cond do
       Regex.match?(~r/\A(?:typing\.)?Optional\[(.+)\]\z/, trimmed) ->
@@ -904,6 +1279,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       {"Sized", _} -> true
       {"Any", _} -> true
       {"None", "unit"} -> true
+      {_, %{"handle" => _}} -> true
       {a, _} -> type_var?(a)
     end
   end
@@ -1103,8 +1479,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     owner_name = item["owner_name"]
     has_receiver = is_map(item["receiver"])
 
-    # Resolve concrete Rust arg types & result type (applying monomorphization if declared)
-    with {:ok, rust_args, rust_res, call_path, used_resources} <-
+    # Resolve concrete Rust arg ASTs & result AST (applying structural substitution)
+    with {:ok, rust_arg_asts, rust_res_ast, call_path, used_resources} <-
            resolve_rust_signature(
              lib,
              prefix,
@@ -1117,9 +1493,17 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
            ) do
       # The reader is a native intermediate. Preserve its discovered type in
       # lowering evidence and select the copied bytes of the bounded read.
-      projected_result = if match?(%{"read_limit" => _}, mono), do: "Vec<u8>", else: rust_res
+      projected_result_ast =
+        if match?(%{"read_limit" => _}, mono) do
+          {:path, "alloc", ["alloc", "vec", "Vec"], [{:primitive, "u8"}]}
+        else
+          rust_res_ast
+        end
 
-      case Static.direct_types(rust_args, projected_result, resources) do
+      rust_args = Enum.map(rust_arg_asts, &RustType.format/1)
+      rust_res = RustType.format(rust_res_ast)
+
+      case Static.direct_types(rust_arg_asts, projected_result_ast, resources) do
         {:ok, inputs, output, out_info} ->
           plan =
             apply_rust_buffer_policy(
@@ -1174,12 +1558,13 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     true = length(members) == map_size(fields)
     config = %{name: "config", type: %{"record" => members}, required: true}
+    codecs = (plan.out_info[:arg_codecs] || []) ++ [:record]
 
     %{
       plan
       | parameters: [recv, config],
         rust_args: plan.rust_args ++ [record],
-        out_info: Map.put(plan.out_info, :configure, method)
+        out_info: plan.out_info |> Map.put(:configure, method) |> Map.put(:arg_codecs, codecs)
     }
   end
 
@@ -1197,12 +1582,14 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       required: true
     }
 
+    codecs = (plan.out_info[:arg_codecs] || []) ++ [:enum]
+
     %{
       plan
       | parameters: [recv, format],
         rust_args: plan.rust_args ++ [path],
         output: "bytes",
-        out_info: Map.put(plan.out_info, :writer, true)
+        out_info: plan.out_info |> Map.put(:writer, true) |> Map.put(:arg_codecs, codecs)
     }
   end
 
@@ -1226,9 +1613,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
          resources,
          mono
        ) do
-    raw_args = item["args"] || []
-    raw_res = item["result"]
-    owner_res = owner_name && Map.get(resources, owner_name)
+    owner_canon = item["owner_canon"]
+    owner_res = RustType.lookup_owner_resource(owner_name, owner_canon, resources)
 
     cond do
       item["generic"] == true and is_nil(mono) ->
@@ -1241,70 +1627,77 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         {:error, "receiver_requires_resource"}
 
       true ->
-        owner_type_args = extract_owner_type_args(owner_res)
-        method_type_args = (mono && Map.get(mono, "type_args", [])) || []
-        all_generics = (item["owner_generics"] || []) ++ (item["generics"] || [])
-        all_type_args = owner_type_args ++ method_type_args
+        owner_type_args = RustType.owner_type_args(owner_res)
+        method_type_arg_strs = (mono && Map.get(mono, "type_args", [])) || []
 
-        resolved_args =
-          Enum.map(raw_args, fn
-            "self" ->
-              case item["receiver"]["kind"] do
-                "borrow" -> "&" <> owner_name
-                "borrow_mut" -> "&mut " <> owner_name
-                "consume" -> owner_name
-              end
-
-            %{"binder" => "owner", "index" => i} ->
-              Enum.at(owner_type_args, i, "unknown")
-
-            %{"binder" => "method", "index" => i} ->
-              arg = Enum.at(method_type_args, i, "unknown")
-              if mono && Map.get(mono, "borrow_arg"), do: "&" <> arg, else: arg
-
-            other when is_binary(other) ->
-              substitute_rust_generics(
-                other,
-                all_generics,
-                all_type_args,
-                owner_name,
-                owner_res
-              )
-
-            _ ->
-              "unknown"
+        method_type_args =
+          Enum.map(method_type_arg_strs, fn s ->
+            case RustType.parse(s) do
+              {:ok, ast} -> ast
+              :error -> {:unsupported, "invalid_type_arg"}
+            end
           end)
+
+        owner_ast = build_owner_ast(owner_name, owner_canon, owner_res)
+
+        named_generics =
+          Enum.zip(item["owner_generics"] || [], owner_type_args)
+          |> Enum.map(fn {g, ast} -> {g, {:owner, ast}} end)
+          |> Kernel.++(
+            Enum.zip(item["generics"] || [], method_type_args)
+            |> Enum.map(fn {g, ast} -> {g, {:method, ast}} end)
+          )
+          |> Map.new()
+
+        subst_env = %{
+          owner_ast: owner_ast,
+          owner_type_args: owner_type_args,
+          method_type_args: method_type_args,
+          named_generics: named_generics,
+          borrow_method_arg: mono != nil and Map.get(mono, "borrow_arg") == true
+        }
+
+        raw_arg_asts = extract_arg_asts(item)
+        raw_res_ast = extract_result_ast(item)
+
+        resolved_args = Enum.map(raw_arg_asts, &RustType.substitute(&1, subst_env))
 
         resolved_args =
           case {mono, resolved_args} do
-            {%{"writer" => %{"enum" => path}}, [receiver, _, format]} when is_binary(path) ->
-              if List.last(String.split(path, "::")) == format,
-                do: [receiver],
-                else: resolved_args
+            {%{"writer" => %{"enum" => path}}, [receiver, _, format_ast]} when is_binary(path) ->
+              case RustType.parse(path) do
+                {:ok, enum_ast} ->
+                  if RustType.path_matches?(format_ast, enum_ast),
+                    do: [receiver],
+                    else: resolved_args
+
+                :error ->
+                  resolved_args
+              end
 
             {%{"arg_types" => types}, _} when is_list(types) ->
-              types
+              Enum.map(types, fn t ->
+                case RustType.parse(t) do
+                  {:ok, ast} -> ast
+                  :error -> {:unsupported, "invalid_override_arg"}
+                end
+              end)
 
             _ ->
               resolved_args
           end
 
         resolved_res =
-          cond do
-            mono && is_binary(mono["result_type"]) ->
-              mono["result_type"]
-
-            true ->
-              substitute_rust_generics(
-                raw_res,
-                all_generics,
-                all_type_args,
-                owner_name,
-                owner_res
-              )
+          if mono && is_binary(mono["result_type"]) do
+            case RustType.parse(mono["result_type"]) do
+              {:ok, ast} -> ast
+              :error -> {:unsupported, "invalid_override_result"}
+            end
+          else
+            RustType.substitute(raw_res_ast, %{subst_env | borrow_method_arg: false})
           end
 
-        call_path = build_rust_call_path(lib, symbol, owner_name, owner_res, method_type_args)
+        call_path = build_rust_call_path(lib, symbol, owner_name, owner_res, method_type_arg_strs)
 
         used_resources =
           collect_used_resources(resources, owner_res, resolved_args, resolved_res)
@@ -1313,40 +1706,78 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end
   end
 
-  defp extract_owner_type_args(%{"rust_type" => rust_ty}) do
-    case Regex.run(~r/<(.+)>\z/, rust_ty) do
-      [_, inner] -> String.split(inner, ",") |> Enum.map(&String.trim/1)
-      _ -> []
+  defp build_owner_ast(_owner_name, _owner_canon, %{"rust_type" => rust_ty})
+       when is_binary(rust_ty) do
+    case RustType.parse(rust_ty) do
+      {:ok, ast} -> ast
+      :error -> nil
     end
   end
 
-  defp extract_owner_type_args(_), do: []
+  defp build_owner_ast(_owner_name, owner_canon, _owner_res)
+       when is_list(owner_canon) and owner_canon != [] do
+    {:path, hd(owner_canon), owner_canon, []}
+  end
 
-  defp substitute_rust_generics(type_str, generics, type_args, owner_name, _owner_res)
-       when is_binary(type_str) do
-    type_str =
-      if owner_name && type_str == "Self",
-        do: owner_name,
-        else: String.replace(type_str, ~r/\bSelf\b/, owner_name || "Self")
+  defp build_owner_ast(owner_name, _owner_canon, _owner_res) when is_binary(owner_name) do
+    case RustType.parse(owner_name) do
+      {:ok, ast} -> ast
+      :error -> nil
+    end
+  end
 
-    Enum.zip(generics, type_args)
-    |> Enum.reduce(type_str, fn {param, concrete}, acc ->
-      String.replace(acc, ~r/\b#{Regex.escape(param)}\b/, concrete)
+  defp build_owner_ast(_, _, _), do: nil
+
+  defp extract_arg_asts(%{"arg_types_ast" => asts}) when is_list(asts) do
+    Enum.map(asts, &RustType.from_observer/1)
+  end
+
+  defp extract_arg_asts(item) do
+    recv_mode = get_in(item, ["receiver", "kind"])
+
+    Enum.map(item["args"] || [], fn
+      "self" ->
+        {:self, recv_mode}
+
+      %{"binder" => binder, "index" => idx} ->
+        {:generic, "T#{idx}", binder, idx}
+
+      str when is_binary(str) ->
+        case RustType.parse(str) do
+          {:ok, ast} -> ast
+          :error -> {:unsupported, "unparseable_arg"}
+        end
+
+      _ ->
+        {:unsupported, "unknown_arg"}
     end)
   end
 
-  defp substitute_rust_generics(other, _, _, _, _), do: other
+  defp extract_result_ast(%{"result_ast" => ast}) when is_map(ast) do
+    RustType.from_observer(ast)
+  end
+
+  defp extract_result_ast(%{"result" => res}) when is_binary(res) do
+    case RustType.parse(res) do
+      {:ok, ast} -> ast
+      :error -> {:unsupported, "unparseable_result"}
+    end
+  end
+
+  defp extract_result_ast(_), do: {:unsupported, "missing_result"}
 
   defp build_rust_call_path(lib, symbol, owner_name, owner_res, method_type_args) do
     base =
       case {owner_name, owner_res} do
         {name, %{"rust_type" => rust_ty}} when is_binary(name) ->
-          if String.contains?(rust_ty, "<") do
-            [ty_base, ty_args] = String.split(rust_ty, "<", parts: 2)
-            fn_name = symbol |> String.split("::") |> List.last()
-            "#{ty_base}::<#{ty_args}::#{fn_name}"
-          else
-            lib <> "::" <> symbol
+          case RustType.parse(rust_ty) do
+            {:ok, {:path, _crate, segs, args}} when args != [] ->
+              fn_name = symbol |> String.split("::") |> List.last()
+              ty_args = Enum.map_join(args, ", ", &RustType.format/1)
+              "#{Enum.join(segs, "::")}::<#{ty_args}>::#{fn_name}"
+
+            _ ->
+              lib <> "::" <> symbol
           end
 
         _ ->
@@ -1360,18 +1791,14 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end
   end
 
-  defp collect_used_resources(resources, owner_res, args, res) do
+  defp collect_used_resources(resources, owner_res, arg_asts, res_ast) do
     initial =
       case owner_res do
         %{"kind" => k, "rust_type" => rt} -> [{k, rt}]
         _ -> []
       end
 
-    from_sig =
-      for {short, %{"kind" => k, "rust_type" => rt}} <- resources,
-          Enum.any?([res | args], &String.contains?(to_string(&1), short)),
-          do: {k, rt}
-
+    from_sig = RustType.referenced_resources([res_ast | arg_asts], resources)
     Enum.uniq_by(initial ++ from_sig, &elem(&1, 0))
   end
 
@@ -1390,7 +1817,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     build_rust_plan(
       inputs,
       %{"handle" => "buffer"},
-      %{out_info | resource: {"buffer", "Vec<u8>"}},
+      %{out_info | resource: {"buffer", "Vec<u8>"}, result_codec: {:retain, "buffer"}},
       rust_args,
       rust_res,
       call_path,
@@ -1412,10 +1839,12 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
          has_receiver,
          used_resources
        ) do
+    as_slice? = List.first(rust_args) == "&[u8]"
+
     build_rust_plan(
       [{%{"handle" => "buffer"}, :borrow}],
       output,
-      out_info,
+      %{out_info | arg_codecs: [{:handle, "buffer", :borrow, as_slice?}]},
       rust_args,
       rust_res,
       call_path,

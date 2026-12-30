@@ -326,10 +326,14 @@ def extract_module_griffe(
                     mtarget, mfinal, _ = _safe_resolve_alias(mmember)
                     if mtarget is None:
                         continue
-                    if getattr(mtarget, "is_attribute", False) and "instance-attribute" in mtarget.labels:
+                    if getattr(mtarget, "is_attribute", False) and (
+                        "instance-attribute" in mtarget.labels or "property" in mtarget.labels
+                    ):
                         items[f"{name}.{mname}"] = {
-                            "kind": "attr", "final_target": mfinal,
+                            "kind": "attr",
+                            "final_target": mfinal,
                             "discovery_source": source_kind,
+                            "returns_raw": _expr_str(getattr(mtarget, "annotation", None)) or "unknown",
                         }
                     if getattr(mtarget, "is_function", False):
                         labels = set(getattr(mtarget, "labels", set()) or set())

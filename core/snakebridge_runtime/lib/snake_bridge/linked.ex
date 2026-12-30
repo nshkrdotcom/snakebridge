@@ -4,7 +4,7 @@ defmodule SnakeBridge.Linked do
   import Bitwise
   alias Snakepit.Core.{Error, Handle, Operation, Value.Bytes}
 
-  @primitives ~w(unit boolean i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 string bytes json)
+  @primitives ~w(unit boolean i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 string bytes json dynamic)
   @call_kinds ~w(call construct method class_method static_method attr set_attr)
   @modes ~w(borrow borrow_mut consume)
   @ident ~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/
@@ -224,6 +224,7 @@ defmodule SnakeBridge.Linked do
   defp valid?("bytes", %Bytes{data: data}, _), do: is_binary(data)
   defp valid?("string", v, _), do: is_binary(v) and String.valid?(v)
   defp valid?("json", v, depth), do: json?(v, depth)
+  defp valid?("dynamic", v, depth), do: dynamic?(v, depth)
 
   defp valid?(t, v, _) when is_binary(t) and is_map_key(@int_ranges, t) do
     {lo, hi} = Map.fetch!(@int_ranges, t)
@@ -280,5 +281,15 @@ defmodule SnakeBridge.Linked do
     do: Enum.all?(v, fn {k, x} -> valid?("string", k, 0) and json?(x, depth - 1) end)
 
   defp json?(v, _),
+    do: is_nil(v) or is_boolean(v) or is_float(v) or valid?("i64", v, 0) or valid?("string", v, 0)
+
+  defp dynamic?(_, depth) when depth < 0, do: false
+  defp dynamic?(%Bytes{data: data}, _), do: is_binary(data)
+  defp dynamic?(v, depth) when is_list(v), do: Enum.all?(v, &dynamic?(&1, depth - 1))
+
+  defp dynamic?(v, depth) when is_map(v) and not is_struct(v),
+    do: Enum.all?(v, fn {k, x} -> valid?("string", k, 0) and dynamic?(x, depth - 1) end)
+
+  defp dynamic?(v, _),
     do: is_nil(v) or is_boolean(v) or is_float(v) or valid?("i64", v, 0) or valid?("string", v, 0)
 end

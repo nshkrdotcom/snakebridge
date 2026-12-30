@@ -1,23 +1,53 @@
 [
   {
     "language": "python",
-    "json_documents": ["orjson.loads"],
+    "json_documents": [
+      "orjson.loads"
+    ],
     "environment": ".venv",
     "module": "PythonExamples",
     "profile": "linked",
     "runtime_observation": true,
-    "modules": ["markdown", "orjson", "gzip", "io", "PIL.Image", "httpx"],
+    "modules": [
+      "markdown",
+      "orjson",
+      "gzip",
+      "io",
+      "PIL.Image",
+      "httpx"
+    ],
     "receivers": {
-      "io": ["BytesIO"],
-      "PIL.Image": ["Image"],
-      "httpx": ["Client", "Request", "Response"]
+      "io": [
+        "BytesIO"
+      ],
+      "PIL.Image": [
+        "Image"
+      ],
+      "httpx": [
+        "Client",
+        "Request",
+        "Response"
+      ]
     },
     "resources": {
-      "io.BytesIO": {"kind": "bytes_io", "finalizer": "close"},
-      "PIL.Image.Image": {"kind": "pil_image", "finalizer": "close"},
-      "httpx.Client": {"kind": "httpx_client", "finalizer": "close"},
-      "httpx.Request": {"kind": "httpx_request"},
-      "httpx.Response": {"kind": "httpx_response"}
+      "io.BytesIO": {
+        "kind": "bytes_io",
+        "finalizer": "close"
+      },
+      "PIL.Image.Image": {
+        "kind": "pil_image",
+        "finalizer": "close"
+      },
+      "httpx.Client": {
+        "kind": "httpx_client",
+        "finalizer": "close"
+      },
+      "httpx.Request": {
+        "kind": "httpx_request"
+      },
+      "httpx.Response": {
+        "kind": "httpx_response"
+      }
     },
     "consume": [
       "io.BytesIO.close",
@@ -29,52 +59,116 @@
       "markdown.markdown": "render",
       "PIL.Image.open": "open_image"
     },
-    "bounded_read": {"gzip.GzipFile": 262144},
+    "bounded_read": {
+      "gzip.GzipFile": 262144
+    },
     "alternatives": {
-      "orjson": [["bytes", "bytes"], ["Any", "json"]]
+      "orjson": [
+        [
+          "bytes",
+          "bytes"
+        ],
+        [
+          "Any",
+          "json"
+        ]
+      ]
     },
     "keywords": {
-      "gzip.compress": {"compresslevel": [0, 9], "mtime": [0, 4294967295, null]},
-      "orjson.dumps": {"option": "OPT_INDENT_2"},
-      "io.BytesIO": {"initial_bytes": {"type": "bytes"}},
-      "PIL.Image.Image.save": {"format": {"type": "string"}},
-      "PIL.Image.Image.crop": {"box": {"type": {"tuple": ["i64", "i64", "i64", "i64"]}, "nullable": true}},
-      "httpx.Client": {"base_url": {"type": "string"}, "timeout": {"type": "f64", "nullable": true}},
+      "gzip.compress": {
+        "compresslevel": [
+          0,
+          9
+        ],
+        "mtime": [
+          0,
+          4294967295,
+          null
+        ]
+      },
+      "orjson.dumps": {
+        "option": "OPT_INDENT_2"
+      },
+      "io.BytesIO": {
+        "initial_bytes": {
+          "type": "bytes"
+        }
+      },
+      "PIL.Image.Image.save": {
+        "format": {
+          "type": "string"
+        }
+      },
+      "PIL.Image.Image.crop": {
+        "box": {
+          "type": {
+            "tuple": [
+              "i64",
+              "i64",
+              "i64",
+              "i64"
+            ]
+          },
+          "nullable": true
+        }
+      },
+      "httpx.Client": {
+        "base_url": {
+          "type": "string"
+        },
+        "timeout": {
+          "type": "f64",
+          "nullable": true
+        }
+      },
       "httpx.Client.build_request": {
-        "content": {"type": "bytes", "nullable": true},
-        "params": {"type": {"map": "string"}, "nullable": true},
-        "headers": {"type": {"map": "string"}, "nullable": true},
-        "timeout": {"type": "f64", "nullable": true}
+        "content": {
+          "type": "bytes",
+          "nullable": true
+        },
+        "params": {
+          "type": {
+            "map": "string"
+          },
+          "nullable": true
+        },
+        "headers": {
+          "type": {
+            "map": "string"
+          },
+          "nullable": true
+        },
+        "timeout": {
+          "type": "f64",
+          "nullable": true
+        }
       },
       "httpx.Response": {
-        "content": {"type": "bytes", "nullable": true},
-        "text": {"type": "string", "nullable": true}
+        "content": {
+          "type": "bytes",
+          "nullable": true
+        },
+        "text": {
+          "type": "string",
+          "nullable": true
+        }
       }
     },
     "types": {
-      "orjson.loads": ["bytes", "json"],
-      "gzip.compress": ["bytes", "bytes"],
-      "io.BytesIO": [{"handle": "bytes_io"}],
-      "PIL.Image.Image.save": [{"handle": "bytes_io"}, "unit"],
-      "io.BytesIO.getvalue": ["bytes"],
-      "io.BytesIO.close": ["unit"],
-      "PIL.Image.open": [{"handle": "bytes_io"}, {"handle": "pil_image"}],
-      "PIL.Image.Image.size": [{"tuple": ["i64", "i64"]}],
-      "PIL.Image.Image.mode": ["string"],
-      "PIL.Image.Image.crop": [{"handle": "pil_image"}],
-      "PIL.Image.Image.tobytes": ["bytes"],
-      "PIL.Image.Image.close": ["unit"],
-      "httpx.Client": [{"handle": "httpx_client"}],
-      "httpx.Client.build_request": ["string", "string", {"handle": "httpx_request"}],
-      "httpx.Client.is_closed": ["boolean"],
-      "httpx.Client.close": ["unit"],
-      "httpx.Request.extensions": ["json"],
-      "httpx.Request.read": ["bytes"],
-      "httpx.Request.content": ["bytes"],
-      "httpx.Response": ["i64", {"handle": "httpx_response"}],
-      "httpx.Response.text": ["string"],
-      "httpx.Response.is_success": ["boolean"],
-      "httpx.Response.json": ["json"]
+      "PIL.Image.Image.save": [
+        {
+          "handle": "bytes_io"
+        },
+        "unit"
+      ],
+      "PIL.Image.open": [
+        {
+          "handle": "bytes_io"
+        },
+        {
+          "handle": "pil_image"
+        }
+      ]
     },
     "preferred": [
       "markdown.markdown",
@@ -113,47 +207,144 @@
   },
   {
     "language": "rust",
-    "json_documents": ["serde_json::from_str", "serde_json::from_slice"],
+    "json_documents": [
+      "serde_json::from_str",
+      "serde_json::from_slice"
+    ],
     "cargo_target": "../native/target",
     "module": "RustExamples",
     "profile": "linked",
     "manifest": "rust/Cargo.toml",
-    "modules": ["example_api", "serde_json", "flate2", "flate2::write", "flate2::read", "image", "regex"],
+    "modules": [
+      "example_api",
+      "serde_json",
+      "flate2",
+      "flate2::write",
+      "flate2::read",
+      "image",
+      "regex"
+    ],
     "resources": {
-      "ImageReader": {"kind":"reader","rust_type":"image::ImageReader<std::io::Cursor<Vec<u8>>>"},
-      "Compression": {"kind": "compression", "rust_type": "flate2::Compression"},
-      "GzEncoder": {"kind": "gz_encoder", "rust_type": "flate2::write::GzEncoder<Vec<u8>>"},
-      "ZlibEncoder": {"kind": "zlib_encoder", "rust_type": "flate2::write::ZlibEncoder<Vec<u8>>"},
-      "DeflateEncoder": {"kind": "deflate_encoder", "rust_type": "flate2::write::DeflateEncoder<Vec<u8>>"},
-      "ImageFormat": {"kind": "image_format", "rust_type": "image::ImageFormat"},
-      "DynamicImage": {"kind": "dynamic_image", "rust_type": "image::DynamicImage"},
-      "Regex": {"kind": "regex", "rust_type": "regex::Regex"}
+      "ImageReader": {
+        "kind": "reader",
+        "rust_type": "image::ImageReader<std::io::Cursor<Vec<u8>>>"
+      },
+      "Compression": {
+        "kind": "compression",
+        "rust_type": "flate2::Compression"
+      },
+      "GzEncoder": {
+        "kind": "gz_encoder",
+        "rust_type": "flate2::write::GzEncoder<Vec<u8>>"
+      },
+      "ZlibEncoder": {
+        "kind": "zlib_encoder",
+        "rust_type": "flate2::write::ZlibEncoder<Vec<u8>>"
+      },
+      "DeflateEncoder": {
+        "kind": "deflate_encoder",
+        "rust_type": "flate2::write::DeflateEncoder<Vec<u8>>"
+      },
+      "ImageFormat": {
+        "kind": "image_format",
+        "rust_type": "image::ImageFormat"
+      },
+      "DynamicImage": {
+        "kind": "dynamic_image",
+        "rust_type": "image::DynamicImage"
+      },
+      "Regex": {
+        "kind": "regex",
+        "rust_type": "regex::Regex"
+      }
     },
     "monomorphize": {
-      "flate2::read::GzDecoder::new": {"arg_types": ["&[u8]"], "read_limit": 262144},
-      "flate2::read::MultiGzDecoder::new": {"arg_types": ["&[u8]"], "read_limit": 262144},
-      "flate2::read::ZlibDecoder::new": {"arg_types": ["&[u8]"], "read_limit": 262144},
-      "flate2::read::DeflateDecoder::new": {"arg_types": ["&[u8]"], "read_limit": 262144},
-      "image::ImageReader::decode": {"configure": {"method": "limits", "record": "image::Limits", "fields": {"max_image_width": ["u32", 4096], "max_image_height": ["u32", 4096], "max_alloc": ["u64", 16777216]}}},
-      "image::DynamicImage::write_to": {"writer": {"enum": "image::ImageFormat", "variants": ["Png"]}},
+      "flate2::read::GzDecoder::new": {
+        "arg_types": [
+          "&[u8]"
+        ],
+        "read_limit": 262144
+      },
+      "flate2::read::MultiGzDecoder::new": {
+        "arg_types": [
+          "&[u8]"
+        ],
+        "read_limit": 262144
+      },
+      "flate2::read::ZlibDecoder::new": {
+        "arg_types": [
+          "&[u8]"
+        ],
+        "read_limit": 262144
+      },
+      "flate2::read::DeflateDecoder::new": {
+        "arg_types": [
+          "&[u8]"
+        ],
+        "read_limit": 262144
+      },
+      "image::ImageReader::decode": {
+        "configure": {
+          "method": "limits",
+          "record": "image::Limits",
+          "fields": {
+            "max_image_width": [
+              "u32",
+              4096
+            ],
+            "max_image_height": [
+              "u32",
+              4096
+            ],
+            "max_alloc": [
+              "u64",
+              16777216
+            ]
+          }
+        }
+      },
+      "image::DynamicImage::write_to": {
+        "writer": {
+          "enum": "image::ImageFormat",
+          "variants": [
+            "Png"
+          ]
+        }
+      },
       "serde_json::from_str": {
-        "type_args": ["serde_json::Value"],
-        "arg_types": ["&str"],
+        "type_args": [
+          "serde_json::Value"
+        ],
+        "arg_types": [
+          "&str"
+        ],
         "result_type": "Result<serde_json::Value, Error>"
       },
       "serde_json::from_slice": {
-        "type_args": ["serde_json::Value"],
-        "arg_types": ["&[u8]"],
+        "type_args": [
+          "serde_json::Value"
+        ],
+        "arg_types": [
+          "&[u8]"
+        ],
         "result_type": "Result<serde_json::Value, Error>"
       },
       "serde_json::to_string": {
-        "type_args": ["serde_json::Value"],
-        "arg_types": ["&serde_json::Value"],
+        "type_args": [
+          "serde_json::Value"
+        ],
+        "arg_types": [
+          "&serde_json::Value"
+        ],
         "result_type": "Result<String, Error>"
       },
       "serde_json::to_vec": {
-        "type_args": ["serde_json::Value"],
-        "arg_types": ["&serde_json::Value"],
+        "type_args": [
+          "serde_json::Value"
+        ],
+        "arg_types": [
+          "&serde_json::Value"
+        ],
         "result_type": "Result<Vec<u8>, Error>"
       }
     },

@@ -20,7 +20,7 @@ _SYMBOL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\Z", r
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z", re.ASCII)
 _PRIMITIVES = frozenset((
     "unit", "boolean", "i8", "i16", "i32", "i64",
-    "u8", "u16", "u32", "u64", "f32", "f64", "string", "bytes", "json",
+    "u8", "u16", "u32", "u64", "f32", "f64", "string", "bytes", "json", "dynamic",
 ))
 _INT_RANGES = {
     "i8": (-(2**7), 2**7 - 1),
@@ -337,11 +337,98 @@ def json_value(value, *, encode, depth=0, budget=None):
     raise ValueError("JSON scalar")
 
 
+def dynamic_value(value, *, encode, depth=0, budget=None):
+    if budget is None:
+        budget = [MAX_NODES, MAX_BYTES]
+    budget[0] -= 1
+    if depth > 32 or budget[0] < 0:
+        raise ConversionLimit("dynamic structure limit")
+
+    def child(item):
+        return dynamic_value(item, encode=encode, depth=depth + 1, budget=budget)
+
+    def string(item):
+        text(item, budget[1])
+        budget[1] -= len(item.encode())
+        return item
+
+    def key(item):
+        budget[0] -= 1
+        if budget[0] < 0:
+            raise ConversionLimit("dynamic structure limit")
+        return string(item)
+
+    if encode:
+        if value is None:
+            return dict(type="null")
+        if isinstance(value, dict):
+            return dict(type="map", value=[[key(k), child(v)] for k, v in sorted(value.items())])
+        if isinstance(value, (list, tuple)):
+            return dict(type="list", value=[child(v) for v in value])
+        if type(value) is str:
+            string(value)
+            return dict(type="string", value=value)
+        if type(value) in (bytes, bytearray):
+            raw = bytes(value)
+            if len(raw) > budget[1]:
+                raise ConversionLimit("dynamic byte limit")
+            budget[1] -= len(raw)
+            return dict(type="bytes", value=raw)
+        if type(value) is bool:
+            budget[1] -= 1
+            if budget[1] < 0:
+                raise ConversionLimit("dynamic byte limit")
+            return dict(type="boolean", value=value)
+        if type(value) is float:
+            if not math.isfinite(value):
+                raise ValueError("finite float required")
+            budget[1] -= 8
+            if budget[1] < 0:
+                raise ConversionLimit("dynamic byte limit")
+            return dict(type="float", value=value)
+        if type(value) is int:
+            if not -(2**63) <= value < 2**63:
+                raise ConversionLimit("integer range")
+            budget[1] -= 8
+            if budget[1] < 0:
+                raise ConversionLimit("dynamic byte limit")
+            return dict(type="integer", value=str(value))
+        raise ValueError("dynamic value")
+    if value == {"type": "null"}:
+        return None
+    if type(value) is not dict or set(value) != {"type", "value"}:
+        raise ValueError("dynamic value")
+    tag, data = value["type"], value["value"]
+    if tag == "map" and type(data) is list:
+        return unique_pairs((key(k), child(v)) for k, v in data)
+    if tag == "list" and type(data) is list:
+        return [child(v) for v in data]
+    if tag == "string":
+        return string(data)
+    if tag == "bytes" and type(data) is bytes:
+        if len(data) > budget[1]:
+            raise ConversionLimit("dynamic byte limit")
+        budget[1] -= len(data)
+        return data
+    if tag == "boolean" and type(data) is bool:
+        return data
+    if tag == "float" and type(data) is float and math.isfinite(data):
+        return data
+    if tag == "integer" and type(data) is str and len(data) <= 20 and str(int(data)) == data:
+        iv = int(data)
+        if not -(2**63) <= iv < 2**63:
+            raise ValueError("integer range")
+        return iv
+    raise ValueError("dynamic value")
+
+
 def load_value(v, spec, resolve_handle=None, depth=32):
     if depth < 0:
         raise ValueError("depth")
     if spec == "json":
         return json_value(v, encode=False)
+    if spec == "dynamic":
+        return dynamic_value(v, encode=False)
     if spec == "unit":
         if v != {"type": "null"}:
             raise ValueError("expected unit")
@@ -444,6 +531,8 @@ def dump_value(v, spec, depth=32):
         raise ConversionLimit("depth")
     if spec == "json":
         return json_value(v, encode=True)
+    if spec == "dynamic":
+        return dynamic_value(v, encode=True)
     if spec == "unit":
         if v is not None:
             raise ValueError("expected None for unit")
@@ -460,7 +549,7 @@ def dump_value(v, spec, depth=32):
                 raise ConversionLimit("list limit")
             return dict(type="list", value=[dump_value(x, spec["list"], depth - 1) for x in v])
         if "tuple" in spec:
-            if type(v) not in (tuple, list) or len(v) != len(spec["tuple"]):
+            if not isinstance(v, (tuple, list)) or len(v) != len(spec["tuple"]):
                 raise ValueError("expected tuple")
             return dict(type="list", value=[dump_value(x, t, depth - 1) for x, t in zip(v, spec["tuple"])])
         if "map" in spec:

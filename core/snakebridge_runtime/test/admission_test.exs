@@ -280,4 +280,42 @@ defmodule SnakeBridge.AdmissionTest do
     assert :ok = SnakeBridge.Linked.validate_result(defn, h1)
     assert :error = SnakeBridge.Linked.validate_result(defn, h2)
   end
+
+  test "dynamic wire primitive validates bounded copyable values including nested bytes" do
+    alias Snakepit.Core.Value.Bytes
+
+    spec = %{
+      "language" => "python",
+      "name" => "echo_dyn",
+      "keywords" => [],
+      "parameters" => [%{"name" => "x", "type" => "dynamic", "required" => true}],
+      "output" => "dynamic"
+    }
+
+    defn = %{spec: spec, ref: OperationRef.new("op_dyn", "if_dyn")}
+
+    for ok_val <- [
+          nil,
+          true,
+          -42,
+          3.14,
+          "hello",
+          %Bytes{data: <<0, 1, 255>>},
+          [1, "a", %Bytes{data: "raw"}, %{"k" => [nil, true, %Bytes{data: <<9>>}]}]
+        ] do
+      assert {:ok, _} = SnakeBridge.Linked.lower(defn, %{"x" => ok_val}, false)
+      assert :ok = SnakeBridge.Linked.validate_result(defn, ok_val)
+    end
+
+    for bad_val <- [
+          :atom_not_allowed,
+          self(),
+          %{1 => "non_string_key"},
+          <<255, 254>>,
+          9_223_372_036_854_775_808
+        ] do
+      assert {:error, _} = SnakeBridge.Linked.lower(defn, %{"x" => bad_val}, false)
+      assert :error = SnakeBridge.Linked.validate_result(defn, bad_val)
+    end
+  end
 end

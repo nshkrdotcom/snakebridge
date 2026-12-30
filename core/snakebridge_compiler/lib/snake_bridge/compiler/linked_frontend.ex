@@ -108,7 +108,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         Map.keys(Map.get(policy, :keywords, %{})) ++
         Map.keys(Map.get(policy, :types, %{})) ++
         Map.keys(Map.get(policy, :rename, %{})) ++
-        Map.get(policy, :consume, []) ++ Map.get(policy, :documents, [])
+        Map.get(policy, :consume, []) ++
+        Map.get(policy, :documents, []) ++
+        Map.get(policy, :ignore_variadic, [])
 
     conversions = Map.get(policy, :conversions, %{})
     scopes = Map.keys(Map.get(policy, :alternatives, %{}))
@@ -496,37 +498,42 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     with %{"kind" => rkind} <- res,
          %{"signatures" => [sig], "activity" => "sync"} <- item do
-      hint = get_in(policy, [:types, route])
-      hint_in = if hint, do: List.wrap(elem(hint, 0)), else: nil
+      if variadic_disallowed?(sig["parameters"], route, policy, rules, :construct) do
+        "unsupported_variadic_parameters"
+      else
+        hint = get_in(policy, [:types, route])
+        hint_in = if hint, do: List.wrap(elem(hint, 0)), else: nil
 
-      case resolve_python_inputs(
-             sig,
-             griffe_item,
-             mypy_res,
-             hint_in,
-             policy,
-             lib,
-             rules,
-             constants,
-             resources,
-             cls_name
-           ) do
-        {:ok, fixed_params, opt_params, keywords, overload_policy} ->
-          members =
-            %{"receiver_type" => cls_name}
-            |> maybe_put("finalizer", res["finalizer"])
+        case resolve_python_inputs(
+               sig,
+               griffe_item,
+               mypy_res,
+               hint_in,
+               policy,
+               lib,
+               rules,
+               constants,
+               resources,
+               cls_name
+             ) do
+          {:ok, fixed_params, opt_pos_params, opt_params, keywords, overload_policy} ->
+            members =
+              %{"receiver_type" => cls_name}
+              |> maybe_put("finalizer", res["finalizer"])
 
-          %{
-            call_kind: :construct,
-            parameters: fixed_params ++ opt_params,
-            output: %{"handle" => rkind},
-            keywords: keywords,
-            members: members,
-            overload_policy: overload_policy
-          }
+            %{
+              call_kind: :construct,
+              parameters: fixed_params ++ opt_pos_params ++ opt_params,
+              optional_positionals: Enum.map(opt_pos_params, & &1.name),
+              output: %{"handle" => rkind},
+              keywords: keywords,
+              members: members,
+              overload_policy: overload_policy
+            }
 
-        {:error, reason} ->
-          reason
+          {:error, reason} ->
+            reason
+        end
       end
     else
       _ -> "requires_resource_declaration"
@@ -551,61 +558,66 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     case {kind, res} do
       {"method", %{"kind" => rkind}} ->
-        hint_in = if hint, do: List.wrap(elem(hint, 0)), else: nil
-        hint_out = if hint, do: elem(hint, 1), else: nil
+        if variadic_disallowed?(sig["parameters"], route, policy, rules, :method) do
+          "unsupported_variadic_parameters"
+        else
+          hint_in = if hint, do: List.wrap(elem(hint, 0)), else: nil
+          hint_out = if hint, do: elem(hint, 1), else: nil
 
-        case resolve_python_inputs(
-               sig,
-               griffe_item,
-               mypy_res,
-               hint_in,
-               policy,
-               lib,
-               rules,
-               constants,
-               resources,
-               cls_name
-             ) do
-          {:ok, fixed_params, opt_params, keywords, overload_policy} ->
-            out =
-              resolve_python_output(
-                sig,
-                griffe_item,
-                mypy_res,
-                hint_out,
-                policy,
-                lib,
-                resources,
-                cls_name
-              )
+          case resolve_python_inputs(
+                 sig,
+                 griffe_item,
+                 mypy_res,
+                 hint_in,
+                 policy,
+                 lib,
+                 rules,
+                 constants,
+                 resources,
+                 cls_name
+               ) do
+            {:ok, fixed_params, opt_pos_params, opt_params, keywords, overload_policy} ->
+              out =
+                resolve_python_output(
+                  sig,
+                  griffe_item,
+                  mypy_res,
+                  hint_out,
+                  policy,
+                  lib,
+                  resources,
+                  cls_name
+                )
 
-            cond do
-              out == :conflict ->
-                "conflicting_type_policy"
+              cond do
+                out == :conflict ->
+                  "conflicting_type_policy"
 
-              valid_wire_type?(out) ->
-                mode = if MapSet.member?(consume_set, route), do: "consume", else: "borrow"
-                recv = %{name: "self", type: %{"handle" => rkind}, required: true, mode: mode}
+                valid_wire_type?(out) ->
+                  mode = if MapSet.member?(consume_set, route), do: "consume", else: "borrow"
+                  recv = %{name: "self", type: %{"handle" => rkind}, required: true, mode: mode}
 
-                members =
-                  %{"receiver_type" => cls_name}
-                  |> maybe_put("finalizer", output_finalizer(out, resources))
+                  members =
+                    %{"receiver_type" => cls_name}
+                    |> maybe_put("finalizer", output_finalizer(out, resources))
 
-                %{
-                  call_kind: :method,
-                  parameters: [recv | fixed_params] ++ opt_params,
-                  output: out,
-                  keywords: keywords,
-                  members: members,
-                  overload_policy: overload_policy
-                }
+                  %{
+                    call_kind: :method,
+                    parameters: [recv | fixed_params] ++ opt_pos_params ++ opt_params,
+                    optional_positionals: Enum.map(opt_pos_params, & &1.name),
+                    output: out,
+                    keywords: keywords,
+                    members: members,
+                    overload_policy: overload_policy
+                  }
 
-              true ->
-                "unsupported_or_missing_type"
-            end
+                true ->
+                  "unsupported_or_missing_type"
+              end
 
-          {:error, reason} ->
-            reason
+            {:error, reason} ->
+              reason
+          end
         end
 
       _ ->
@@ -632,100 +644,127 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     conversion = get_in(policy, [:conversions, route])
     preferences = get_in(policy, [:alternatives, lib]) || []
 
-    case check_static_guardrails(griffe_item, mypy_res, sig, conversion, rules) do
-      {:error, reason} ->
-        reason
+    if variadic_disallowed?(sig["parameters"], route, policy, rules, :call) do
+      "unsupported_variadic_parameters"
+    else
+      case check_static_guardrails(griffe_item, mypy_res, sig, conversion, rules) do
+        {:error, reason} ->
+          reason
 
-      {:ok, overload_policy} ->
-        fixed = required_py_params(sig["parameters"])
-        n = length(fixed)
-        {hint_in, hint_out} = hint || {List.duplicate(nil, n), nil}
-        hint_in = List.wrap(hint_in)
+        {:ok, overload_policy} ->
+          fixed = required_py_params(sig["parameters"])
+          n = length(fixed)
+          {hint_in, hint_out} = hint || {List.duplicate(nil, n), nil}
+          hint_in = List.wrap(hint_in)
 
-        cond do
-          n > 64 or length(hint_in) != n ->
-            "conflicting_type_policy"
+          cond do
+            n > 64 or length(hint_in) != n ->
+              "conflicting_type_policy"
 
-          true ->
-            g_params = (griffe_item && griffe_item["parameters"]) || []
-            g_by_name = Map.new(g_params, &{&1["name"], &1})
+            true ->
+              g_params = (griffe_item && griffe_item["parameters"]) || []
+              g_by_name = Map.new(g_params, &{&1["name"], &1})
 
-            inputs =
-              Enum.with_index(fixed, fn live_p, i ->
-                live = python_type(live_p["type"], preferences, resources, lib, nil)
-                gp = Map.get(g_by_name, live_p["name"]) || Enum.at(g_params, i)
-                h = Enum.at(hint_in, i)
+              inputs =
+                Enum.with_index(fixed, fn live_p, i ->
+                  live = python_type(live_p["type"], preferences, resources, lib, nil)
+                  gp = Map.get(g_by_name, live_p["name"]) || Enum.at(g_params, i)
+                  h = Enum.at(hint_in, i)
 
-                st =
-                  resolve_static_input(gp && gp["type_raw"], h, preferences, resources, lib, nil)
+                  st =
+                    resolve_static_input(
+                      gp && gp["type_raw"],
+                      h,
+                      preferences,
+                      resources,
+                      lib,
+                      nil
+                    )
 
-                reconcile_three(live, st, h)
-              end)
+                  reconcile_three(live, st, h)
+                end)
 
-            mypy_out =
-              case mypy_res && mypy_res["revealed_normalized"] do
-                [single] -> resolve_static_domain(single, preferences, resources, lib, nil)
-                _ -> nil
+              mypy_out =
+                case mypy_res && mypy_res["revealed_normalized"] do
+                  [single] -> resolve_static_domain(single, preferences, resources, lib, nil)
+                  _ -> nil
+                end
+
+              griffe_out =
+                resolve_static_domain(
+                  griffe_item && griffe_item["returns_raw"],
+                  preferences,
+                  resources,
+                  lib,
+                  nil
+                )
+
+              stub_out = pick_more_specific(mypy_out, griffe_out)
+
+              out =
+                reconcile_three(
+                  python_type(sig["returns"], preferences, resources, lib, nil),
+                  stub_out,
+                  hint_out
+                )
+
+              {inputs, out} = apply_py_resource_conversion(conversion, inputs, out)
+
+              cond do
+                :conflict in [out | inputs] ->
+                  "conflicting_type_policy"
+
+                not Enum.all?([out | inputs], &valid_wire_type?/1) ->
+                  "unsupported_or_missing_type"
+
+                true ->
+                  fixed_params =
+                    Enum.zip_with(fixed, inputs, fn p, t ->
+                      base = %{name: p["name"], type: t, required: true}
+
+                      if match?(%{"handle" => _}, t),
+                        do: Map.put(base, :mode, "borrow"),
+                        else: base
+                    end)
+
+                  opt_pos_params =
+                    discovered_py_optional_positionals(
+                      sig,
+                      griffe_item,
+                      rules,
+                      preferences,
+                      resources,
+                      lib,
+                      nil
+                    )
+
+                  opt_params = reviewed_py_options(item, griffe_item, rules, constants)
+                  parameters = fixed_params ++ opt_pos_params ++ opt_params
+
+                  native_kw =
+                    for %{"kind" => "keyword_only", "name" => key} <- sig["parameters"], do: key
+
+                  keywords =
+                    for p <- parameters, not p.required or p.name in native_kw, do: p.name
+
+                  members =
+                    case output_finalizer(out, resources) do
+                      nil -> nil
+                      fin -> %{"finalizer" => fin}
+                    end
+
+                  %{
+                    call_kind: :call,
+                    parameters: parameters,
+                    optional_positionals: Enum.map(opt_pos_params, & &1.name),
+                    output: out,
+                    keywords: keywords,
+                    members: members,
+                    overload_policy: overload_policy
+                  }
               end
-
-            griffe_out =
-              resolve_static_domain(
-                griffe_item && griffe_item["returns_raw"],
-                preferences,
-                resources,
-                lib,
-                nil
-              )
-
-            stub_out = pick_more_specific(mypy_out, griffe_out)
-
-            out =
-              reconcile_three(
-                python_type(sig["returns"], preferences, resources, lib, nil),
-                stub_out,
-                hint_out
-              )
-
-            {inputs, out} = apply_py_resource_conversion(conversion, inputs, out)
-
-            cond do
-              :conflict in [out | inputs] ->
-                "conflicting_type_policy"
-
-              not Enum.all?([out | inputs], &valid_wire_type?/1) ->
-                "unsupported_or_missing_type"
-
-              true ->
-                fixed_params =
-                  Enum.zip_with(fixed, inputs, fn p, t ->
-                    base = %{name: p["name"], type: t, required: true}
-                    if match?(%{"handle" => _}, t), do: Map.put(base, :mode, "borrow"), else: base
-                  end)
-
-                opt_params = reviewed_py_options(item, griffe_item, rules, constants)
-                parameters = fixed_params ++ opt_params
-
-                native_kw =
-                  for %{"kind" => "keyword_only", "name" => key} <- sig["parameters"], do: key
-
-                keywords = for p <- parameters, not p.required or p.name in native_kw, do: p.name
-
-                members =
-                  case output_finalizer(out, resources) do
-                    nil -> nil
-                    fin -> %{"finalizer" => fin}
-                  end
-
-                %{
-                  call_kind: :call,
-                  parameters: parameters,
-                  output: out,
-                  keywords: keywords,
-                  members: members,
-                  overload_policy: overload_policy
-                }
-            end
-        end
+          end
+      end
     end
   end
 
@@ -785,11 +824,22 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               if match?(%{"handle" => _}, t), do: Map.put(base, :mode, "borrow"), else: base
             end)
 
+          opt_pos_params =
+            discovered_py_optional_positionals(
+              sig,
+              griffe_item,
+              rules,
+              preferences,
+              resources,
+              lib,
+              owner_cls
+            )
+
           opt_params =
             reviewed_py_options(%{"signatures" => [sig]}, griffe_item, rules, constants)
 
           native_kw = for %{"kind" => "keyword_only", "name" => key} <- sig["parameters"], do: key
-          all_params = fixed_params ++ opt_params
+          all_params = fixed_params ++ opt_pos_params ++ opt_params
           keywords = for p <- all_params, not p.required or p.name in native_kw, do: p.name
 
           overload_policy =
@@ -799,7 +849,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               _ -> :monomorphic
             end
 
-          {:ok, fixed_params, opt_params, keywords, overload_policy}
+          {:ok, fixed_params, opt_pos_params, opt_params, keywords, overload_policy}
       end
     end
   end
@@ -908,15 +958,65 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end
   end
 
-  defp valid_wire_type?(nil), do: false
-  defp valid_wire_type?(:unsupported), do: false
-  defp valid_wire_type?(:conflict), do: false
+  defp valid_wire_type?(t), do: valid_wire_type?(t, 32)
 
-  defp valid_wire_type?(t) when is_binary(t),
+  defp valid_wire_type?(_, depth) when depth < 0, do: false
+  defp valid_wire_type?(nil, _), do: false
+  defp valid_wire_type?(:unsupported, _), do: false
+  defp valid_wire_type?(:conflict, _), do: false
+
+  defp valid_wire_type?(t, _) when is_binary(t),
     do: t in ~w(unit boolean i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 string bytes json dynamic)
 
-  defp valid_wire_type?(t) when is_map(t), do: map_size(t) == 1
-  defp valid_wire_type?(_), do: false
+  defp valid_wire_type?(%{"handle" => kind} = m, _) when map_size(m) == 1,
+    do: is_binary(kind) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, kind)
+
+  defp valid_wire_type?(%{"json_document" => repr} = m, _) when map_size(m) == 1,
+    do: repr in ["string", "bytes"]
+
+  defp valid_wire_type?(%{"list" => elem} = m, d) when map_size(m) == 1,
+    do: valid_wire_type?(elem, d - 1)
+
+  defp valid_wire_type?(%{"map" => val} = m, d) when map_size(m) == 1,
+    do: valid_wire_type?(val, d - 1)
+
+  defp valid_wire_type?(%{"option" => inner} = m, d) when map_size(m) == 1,
+    do: valid_wire_type?(inner, d - 1)
+
+  defp valid_wire_type?(%{"tuple" => elems} = m, d)
+       when map_size(m) == 1 and is_list(elems) and elems != [] and length(elems) <= 64,
+       do: Enum.all?(elems, &valid_wire_type?(&1, d - 1))
+
+  defp valid_wire_type?(%{"record" => fields} = m, d)
+       when map_size(m) == 1 and is_list(fields) and fields != [] and length(fields) <= 64 do
+    Enum.all?(fields, fn
+      %{"name" => name, "type" => t} = f when map_size(f) == 2 and is_binary(name) ->
+        Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, name) and valid_wire_type?(t, d - 1)
+
+      _ ->
+        false
+    end)
+  end
+
+  defp valid_wire_type?(%{"enum" => %{"repr" => repr, "values" => values}} = m, _)
+       when map_size(m) == 1 and is_list(values) and values != [] do
+    repr in ~w(string i8 i16 i32 i64 u8 u16 u32 u64)
+  end
+
+  defp valid_wire_type?(%{"flags" => %{"repr" => repr, "mask" => mask}} = m, _)
+       when map_size(m) == 1 and is_integer(mask) and mask >= 0 do
+    repr in ~w(u8 u16 u32 u64)
+  end
+
+  defp valid_wire_type?(%{"variant" => cases} = m, d)
+       when map_size(m) == 1 and is_map(cases) and map_size(cases) in 1..64 do
+    Enum.all?(cases, fn {k, v} ->
+      is_binary(k) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, k) and
+        valid_wire_type?(v, d - 1)
+    end)
+  end
+
+  defp valid_wire_type?(_, _), do: false
 
   # Dynamic-by-default reconciliation:
   # - Explicit non-copyable refusals (`:unsupported`, e.g. Callable/Coroutine) remain blocked.
@@ -1309,11 +1409,80 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   defp static_option_supported?(_, _), do: true
 
+  defp variadic_disallowed?(params, route, policy, rules, call_kind) do
+    has_var = Enum.any?(params, &(&1["kind"] in ["var_positional", "var_keyword"]))
+
+    cond do
+      not has_var ->
+        false
+
+      route not in Map.get(policy, :ignore_variadic, []) ->
+        true
+
+      call_kind == :call and required_py_params(params) == [] and rules == %{} ->
+        true
+
+      true ->
+        false
+    end
+  end
+
   defp required_py_params(params) do
     for p <- params,
         p["kind"] not in ["var_positional", "var_keyword"],
         p["default"]["status"] == "missing",
         do: p
+  end
+
+  defp discovered_py_optional_positionals(
+         sig,
+         griffe_item,
+         rules,
+         preferences,
+         resources,
+         lib,
+         owner_cls
+       ) do
+    g_params = (griffe_item && griffe_item["parameters"]) || []
+    g_by_name = Map.new(g_params, &{&1["name"], &1})
+
+    sig["parameters"]
+    |> Enum.filter(fn p ->
+      p["kind"] == "positional_or_keyword" and
+        get_in(p, ["default", "status"]) in ["present_unknown", "literal"] and
+        not Map.has_key?(rules, p["name"])
+    end)
+    |> Enum.reduce_while([], fn live_p, acc ->
+      key = live_p["name"]
+      live = python_type(live_p["type"], preferences, resources, lib, owner_cls)
+      gp = Map.get(g_by_name, key)
+      st = resolve_static_input(gp && gp["type_raw"], nil, preferences, resources, lib, owner_cls)
+      wire = reconcile_three(live, st, nil)
+
+      if valid_wire_type?(wire) and not match?(%{"handle" => _}, wire) do
+        default_nil? =
+          get_in(live_p, ["default", "status"]) == "literal" and
+            is_nil(get_in(live_p, ["default", "value"]))
+
+        {clean_type, opt_nil?} =
+          case wire do
+            %{"option" => inner} -> {inner, true}
+            other -> {other, false}
+          end
+
+        param = %{
+          name: key,
+          type: clean_type,
+          required: false,
+          nullable: default_nil? or opt_nil?
+        }
+
+        {:cont, [param | acc]}
+      else
+        {:halt, acc}
+      end
+    end)
+    |> Enum.reverse()
   end
 
   defp reviewed_py_options(_, _, rules, _) when rules == %{}, do: []
@@ -1341,13 +1510,26 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   defp build_py_option_rule(key, %{"type" => type} = spec, _constants) do
-    norm = type
+    unless valid_wire_type?(type),
+      do: raise(ArgumentError, "invalid keyword type #{inspect(type)} for #{key}")
+
     nullable = Map.get(spec, "nullable", false)
-    base = %{name: key, type: norm, required: false, nullable: nullable}
+
+    unless is_boolean(nullable),
+      do: raise(ArgumentError, "invalid nullable flag for #{key}")
+
+    base = %{name: key, type: type, required: false, nullable: nullable}
 
     case spec do
-      %{"min" => lo, "max" => hi} -> Map.merge(base, %{min: lo, max: hi})
-      _ -> base
+      %{"min" => lo, "max" => hi} ->
+        unless type in ~w(i8 i16 i32 i64 u8 u16 u32 u64) and is_integer(lo) and is_integer(hi) and
+                 lo <= hi,
+               do: raise(ArgumentError, "invalid bounds for #{key}")
+
+        Map.merge(base, %{min: lo, max: hi})
+
+      _ ->
+        base
     end
   end
 
@@ -1397,6 +1579,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         if Compiler.name?(name) and byte_size(lib) <= 256 and byte_size(symbol_path) <= 256 do
           true = Regex.match?(~r/\A[0-9a-f]{64}\z/, digest)
 
+          opt_pos = Map.get(plan, :optional_positionals, [])
+          mono = if opt_pos == [], do: nil, else: %{optional_positionals: opt_pos}
+
           ir =
             SemanticIR.linked(
               :python,
@@ -1412,6 +1597,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                 definition: Map.take(item, ~w(origin declared_in declared_name)),
                 keywords: keywords,
                 members: plan.members,
+                monomorphization: mono,
                 signature: item["signatures"]
               },
               kind: call_kind,
@@ -1684,12 +1870,20 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               end
 
             {%{"arg_types" => types}, _} when is_list(types) ->
-              Enum.map(types, fn t ->
-                case RustType.parse(t) do
-                  {:ok, ast} -> ast
-                  :error -> {:unsupported, "invalid_override_arg"}
-                end
-              end)
+              parsed =
+                Enum.map(types, fn t ->
+                  case RustType.parse(t) do
+                    {:ok, ast} -> ast
+                    :error -> {:unsupported, "invalid_override_arg"}
+                  end
+                end)
+
+              if has_receiver and length(resolved_args) > 0 and
+                   length(parsed) == length(resolved_args) - 1 do
+                [hd(resolved_args) | parsed]
+              else
+                parsed
+              end
 
             _ ->
               resolved_args

@@ -334,9 +334,11 @@ defmodule SnakeBridge.Compiler do
   end
 
   def arities(%{ir: ir, arity: n}) do
-    if not SemanticIR.options?(ir),
-      do: [n],
-      else: [n, n + 1]
+    opt_pos = get_in(ir.lowering.monomorphization || %{}, [:optional_positionals]) || []
+    opt_total = Enum.count(Map.get(ir.semantic, :parameters, []), &match?(%{required: false}, &1))
+    has_kw = SemanticIR.options?(ir) and length(opt_pos) < opt_total
+    max_arity = n + length(opt_pos) + if(has_kw, do: 1, else: 0)
+    Enum.to_list(n..max_arity)
   end
 
   def arities(%{arities: arities}), do: arities

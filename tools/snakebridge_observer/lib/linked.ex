@@ -83,6 +83,7 @@ defmodule SnakeBridge.Observer.Linked do
       rename: Map.new(entry["rename"] || %{}, fn {k, v} -> {route.(k), v} end),
       resources: entry["resources"] || %{},
       consume: Enum.map(entry["consume"] || [], route),
+      ignore_variadic: Enum.map(entry["ignore_variadic"] || [], route),
       types:
         Map.new(entry["types"] || %{}, fn {k, types}
                                           when is_list(types) and length(types) in 1..65 ->

@@ -7,6 +7,48 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 pub type Output = HandlerResult<(Value, Vec<u8>)>;
 
+/// Autoref-specialized error formatting: uses `Display` if implemented,
+/// else `Debug` if implemented, else `std::any::type_name::<E>()`.
+pub struct ErrorFmt<'a, E>(pub &'a E);
+
+impl<E> Copy for ErrorFmt<'_, E> {}
+
+impl<E> Clone for ErrorFmt<'_, E> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+pub trait FormatDisplay {
+    fn format_err(self) -> String;
+}
+
+impl<E: std::fmt::Display> FormatDisplay for &&ErrorFmt<'_, E> {
+    fn format_err(self) -> String {
+        self.0.to_string()
+    }
+}
+
+pub trait FormatDebug {
+    fn format_err(self) -> String;
+}
+
+impl<E: std::fmt::Debug> FormatDebug for &ErrorFmt<'_, E> {
+    fn format_err(self) -> String {
+        format!("{:?}", self.0)
+    }
+}
+
+pub trait FormatFallback {
+    fn format_err(self) -> String;
+}
+
+impl<E> FormatFallback for ErrorFmt<'_, E> {
+    fn format_err(self) -> String {
+        format!("foreign error: {}", std::any::type_name::<E>())
+    }
+}
+
 /// Any Rust value managed in a guest's fenced resource handle table.
 pub trait Resource: Sized + 'static {
     fn kind(&self) -> &'static str;
@@ -1171,5 +1213,36 @@ mod tests {
         assert_eq!(usize::read(&items[1], &tr).unwrap(), 99);
         assert_eq!(byte_slice(&items[2], &tr).unwrap(), &[5, 6]);
         assert!(read_tuple_items(&tw, 2).is_err());
+    }
+
+    #[test]
+    fn error_fmt_autoref_tiers() {
+        struct DisplayErr;
+        impl std::fmt::Display for DisplayErr {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("nice display error")
+            }
+        }
+        impl std::fmt::Debug for DisplayErr {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("DebugOnly")
+            }
+        }
+
+        #[derive(Debug)]
+        #[allow(dead_code)]
+        struct DebugOnlyErr(u32);
+
+        struct OpaqueErr;
+
+        #[allow(clippy::needless_borrow)]
+        {
+            assert_eq!((&&ErrorFmt(&DisplayErr)).format_err(), "nice display error");
+            assert_eq!(
+                (&&ErrorFmt(&DebugOnlyErr(7))).format_err(),
+                "DebugOnlyErr(7)"
+            );
+            assert!((&&ErrorFmt(&OpaqueErr)).format_err().contains("OpaqueErr"));
+        }
     }
 }

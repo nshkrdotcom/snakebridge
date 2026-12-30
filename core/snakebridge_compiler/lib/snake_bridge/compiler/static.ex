@@ -143,35 +143,113 @@ defmodule SnakeBridge.Compiler.Static do
 
     exports = Compiler.Identity.ordered_json(entries)
 
-    render = fn %{entry: e, doc: doc, arity: base} = projection ->
+    render = fn %{entry: e, doc: doc, arity: base, ir: ir} = projection ->
       result = if returns_handle?(e["output"]), do: :handle, else: :copy
       {fixed, optional} = Enum.split_with(e["parameters"], & &1.required)
-      names = Enum.map(optional, & &1.name)
-      args = Enum.with_index(fixed, fn rule, i -> {rule.name, "arg#{i}"} end)
+      opt_pos_names = get_in(ir.lowering.monomorphization || %{}, [:optional_positionals]) || []
+      opt_pos_set = MapSet.new(opt_pos_names)
+      opt_pos = Enum.filter(optional, &MapSet.member?(opt_pos_set, &1.name))
+      opt_kw = Enum.reject(optional, &MapSet.member?(opt_pos_set, &1.name))
+      has_kw = opt_kw != []
+      all_opt_names = Enum.map(optional, & &1.name)
+      doc_str = String.trim("Call #{e["library"]}.#{e["symbol"]}.\n\n" <> doc)
 
-      slots =
-        "%{" <>
-          Enum.map_join(args, ", ", fn {key, v} ->
-            inspect(key) <> " => " <> v
-          end) <> "}"
+      fixed_pairs = Enum.with_index(fixed, fn rule, i -> {rule.name, "arg#{i}"} end)
+      fixed_params = Enum.map_join(fixed_pairs, "", fn {_, v} -> ", " <> v end)
+      fixed_types = Enum.map_join(fixed, "", &(", " <> typespec(&1.type)))
 
-      required = Enum.map_join(args, "", fn {_, v} -> ", " <> v end)
-      required_types = Enum.map_join(fixed, "", &(", " <> typespec(&1.type)))
+      slots_expr = fn pairs ->
+        "%{" <> Enum.map_join(pairs, ", ", fn {k, v} -> inspect(k) <> " => " <> v end) <> "}"
+      end
 
       Enum.map_join(Compiler.arities(projection), "\n", fn arity ->
-        {params, types, options} =
-          if arity > base,
-            do: {", options", ", map() | list()", ", options, #{inspect(names)}"},
-            else: {"", "", ""}
+        k = arity - base
 
-        Compiler.wrapper(
-          e["name"],
-          "ctx" <> required <> params,
-          required_types <> types,
-          typespec(e["output"]),
-          String.trim("Call #{e["library"]}.#{e["symbol"]}.\n\n" <> doc),
-          "SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots}, #{inspect(result)}#{options})"
-        )
+        cond do
+          opt_pos == [] ->
+            {params, types, options} =
+              if k > 0,
+                do: {", options", ", map() | list()", ", options, #{inspect(all_opt_names)}"},
+                else: {"", "", ""}
+
+            Compiler.wrapper(
+              e["name"],
+              "ctx" <> fixed_params <> params,
+              fixed_types <> types,
+              typespec(e["output"]),
+              doc_str,
+              "SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots_expr.(fixed_pairs)}, #{inspect(result)}#{options})"
+            )
+
+          k == 0 ->
+            Compiler.wrapper(
+              e["name"],
+              "ctx" <> fixed_params,
+              fixed_types,
+              typespec(e["output"]),
+              doc_str,
+              "SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots_expr.(fixed_pairs)}, #{inspect(result)})"
+            )
+
+          not has_kw ->
+            taken = Enum.take(opt_pos, k)
+            pos_pairs = Enum.with_index(taken, fn r, i -> {r.name, "opt#{i}"} end)
+            pos_params = Enum.map_join(pos_pairs, "", fn {_, v} -> ", " <> v end)
+            pos_types = Enum.map_join(taken, "", &(", " <> opt_typespec(&1)))
+
+            Compiler.wrapper(
+              e["name"],
+              "ctx" <> fixed_params <> pos_params,
+              fixed_types <> pos_types,
+              typespec(e["output"]),
+              doc_str,
+              "SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots_expr.(fixed_pairs ++ pos_pairs)}, #{inspect(result)})"
+            )
+
+          k > length(opt_pos) ->
+            pos_pairs = Enum.with_index(opt_pos, fn r, i -> {r.name, "opt#{i}"} end)
+            pos_params = Enum.map_join(pos_pairs, "", fn {_, v} -> ", " <> v end)
+            pos_types = Enum.map_join(opt_pos, "", &(", " <> opt_typespec(&1)))
+            kw_names = Enum.map(opt_kw, & &1.name)
+
+            Compiler.wrapper(
+              e["name"],
+              "ctx" <> fixed_params <> pos_params <> ", options",
+              fixed_types <> pos_types <> ", map() | list()",
+              typespec(e["output"]),
+              doc_str,
+              "SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots_expr.(fixed_pairs ++ pos_pairs)}, #{inspect(result)}, options, #{inspect(kw_names)})"
+            )
+
+          true ->
+            # Intermediate arity with both optional positionals and keyword options:
+            # Clause 1 handles (k-1 positionals + options map/list); Clause 2 handles k positionals.
+            taken_k = Enum.take(opt_pos, k)
+            taken_prev = Enum.take(opt_pos, k - 1)
+            last_rule = List.last(taken_k)
+            prev_pairs = Enum.with_index(taken_prev, fn r, i -> {r.name, "opt#{i}"} end)
+            prev_params = Enum.map_join(prev_pairs, "", fn {_, v} -> ", " <> v end)
+            prev_types = Enum.map_join(taken_prev, "", &(", " <> opt_typespec(&1)))
+            k_pairs = prev_pairs ++ [{last_rule.name, "opt#{k - 1}"}]
+            rem_kw = Enum.map(Enum.drop(opt_pos, k - 1) ++ opt_kw, & &1.name)
+            guard = options_guard("options", last_rule.type)
+            raw = Compiler.outcome_name(e["name"])
+
+            spec_types =
+              "SnakeBridge.Context.t()" <>
+                fixed_types <> prev_types <> ", #{opt_typespec(last_rule)} | map() | list()"
+
+            """
+              @doc #{inspect(doc_str, printable_limit: :infinity)}
+              @spec #{e["name"]}(#{spec_types}) :: SnakeBridge.Result.t(#{typespec(e["output"])})
+              def #{e["name"]}(ctx#{fixed_params}#{prev_params}, arg), do: SnakeBridge.Result.project(#{raw}(ctx#{fixed_params}#{prev_params}, arg))
+
+              @doc "Attempt the operation once and return its full settlement."
+              @spec #{raw}(#{spec_types}) :: Snakepit.Core.Outcome.t()
+              def #{raw}(ctx#{fixed_params}#{prev_params}, options) when #{guard}, do: SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots_expr.(fixed_pairs ++ prev_pairs)}, #{inspect(result)}, options, #{inspect(rem_kw)})
+              def #{raw}(ctx#{fixed_params}#{prev_params}, opt#{k - 1}), do: SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots_expr.(fixed_pairs ++ k_pairs)}, #{inspect(result)})
+            """
+        end
       end)
     end
 
@@ -183,6 +261,26 @@ defmodule SnakeBridge.Compiler.Static do
   end
 
   defp hash(data), do: Base.encode16(:crypto.hash(:sha256, data), case: :lower)
+
+  defp opt_typespec(%{nullable: true, type: t}), do: "#{typespec(t)} | nil"
+  defp opt_typespec(%{type: t}), do: typespec(t)
+
+  defp options_guard(var, type) do
+    map_ok =
+      not match?(%{"map" => _}, type) and not match?(%{"record" => _}, type) and
+        not match?(%{"variant" => _}, type) and type not in ["json", "dynamic"]
+
+    list_ok =
+      not match?(%{"list" => _}, type) and not match?(%{"tuple" => _}, type) and
+        type not in ["json", "dynamic"]
+
+    cond do
+      map_ok and list_ok -> "(is_map(#{var}) and not is_struct(#{var})) or is_list(#{var})"
+      map_ok -> "is_map(#{var}) and not is_struct(#{var})"
+      list_ok -> "is_list(#{var})"
+      true -> "is_map(#{var}) and not is_struct(#{var})"
+    end
+  end
 
   @doc false
   def emit_plan(module, rows, evidence_id) do
@@ -398,7 +496,7 @@ defmodule SnakeBridge.Compiler.Static do
 
     call_stmt =
       if Map.get(out_info, :fallible, false) do
-        "let out = #{invoke_expr}.map_err(|e| snakepit_guest::HandlerError::Foreign(e.to_string()))?;"
+        "let out = #{invoke_expr}.map_err(|e| { use snakebridge_guest::linked::{ErrorFmt, FormatDisplay, FormatDebug, FormatFallback}; snakepit_guest::HandlerError::Foreign((&&ErrorFmt(&e)).format_err()) })?;"
       else
         "let out = #{invoke_expr};"
       end

@@ -54,6 +54,12 @@
       "PIL.Image.Image.close",
       "httpx.Client.close"
     ],
+    "ignore_variadic": [
+      "markdown.markdown",
+      "PIL.Image.Image.save",
+      "PIL.Image.Image.tobytes",
+      "httpx.Response.json"
+    ],
     "rename": {
       "gzip.GzipFile": "decompress",
       "markdown.markdown": "render",

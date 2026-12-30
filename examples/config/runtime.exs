@@ -20,12 +20,12 @@ if config_env() in [:independent, :agent, :both] do
     config :snakebridge_examples, local_client: client
     path = absolute.(Map.fetch!(settings, "namespace"))
 
-    config :sub_ind,
+    config :sub,
       independent_namespaces: [
         %{
           id: Base.decode16!(Path.basename(path), case: :lower),
           path: path,
-          priv: Path.expand(Application.app_dir(:sub_ind, "priv")),
+          priv: Path.expand(Application.app_dir(:sub, "priv")),
           package_version: Map.fetch!(settings, "package_version"),
           sha256: Map.fetch!(settings, "sha256"),
           audit_dir: absolute.(Map.fetch!(settings, "audit_dir")),

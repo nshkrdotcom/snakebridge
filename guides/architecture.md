@@ -22,10 +22,10 @@ For a pinned client the host starts the selected provider through SnakeBridge.Di
 |---|---|
 | Generated library with injected executor | snakebridge_runtime and snakepit_core |
 | Pinned facade before custody | Above plus snakebridge and snakepit |
-| VM-bound guest | Facade plus snakepit_sub, sub, sub_host and sub_core |
-| Local Independent guest | Facade plus snakepit_sub_ind, sub_ind, sub_ind_core, sub_host and sub_core |
-| Remote Independent guest | Facade plus snakepit_sub_ind, sub_ind_remote, sub_ind_core, sub_agent and sub_core |
-| Direct and local Independent | One shared sub_core and sub_host across both local providers |
+| VM-bound guest | Facade plus `snakepit_sub`, `sub`, `sub_host`, `sub_agent`, `sub_ind_core`, and `sub_core` |
+| Local Independent guest | Facade plus `snakepit_sub_ind`, `sub` (`SubInd.Local`), `sub_ind_core`, `sub_host`, `sub_agent`, and `sub_core` |
+| Remote Independent guest | Facade plus `snakepit_sub_ind`, `sub` (`SubIndRemote`, `config :sub, native: false`), `sub_ind_core`, `sub_agent`, and `sub_core` |
+| Direct and local Independent | Facade plus `snakepit_sub`, `snakepit_sub_ind`, `sub`, and shared `core/*` |
 | Scheduling | Add snakepit_pool explicitly |
 | Offline observation and emission | snakebridge_observer, snakebridge_env and snakebridge_compiler outside the deployed closure |
 

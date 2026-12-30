@@ -2,13 +2,10 @@
 # notification helpers. No listener, foreign polling or runtime test hook.
 Code.require_file("../../../../sub_pinned/core/sub_core/test_support/signals.exs", __DIR__)
 
-Code.require_file(
-  "../../../../sub_pinned/integration/port_only/lib/sub_port_consumer/witness.ex",
-  __DIR__
-)
+Code.require_file("witness.ex", __DIR__)
 
 defmodule ContractBarrier do
-  alias SubPortConsumer.Witness
+  alias ContractWitness, as: Witness
 
   def start(pid, invoke, mode \\ "watch") do
     %{state: %{facts: %{os_pid: os_pid}, phase: :ready, active: nil}} = :sys.get_state(pid)

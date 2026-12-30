@@ -441,7 +441,7 @@ defmodule SnakeBridge.Compiler.RustType do
   Match an owner struct/enum by canonical crate+module path (when available from observer)
   against declared resources, refusing cross-crate or sibling-module collisions.
   """
-  def lookup_owner_resource(owner_name, owner_canon, resources) when is_map(resources) do
+  def lookup_owner_resource(_owner_name, owner_canon, resources) when is_map(resources) do
     cond do
       is_list(owner_canon) and owner_canon != [] ->
         matches =
@@ -456,9 +456,6 @@ defmodule SnakeBridge.Compiler.RustType do
           [{_, _, entry}] -> entry
           _ -> nil
         end
-
-      is_binary(owner_name) ->
-        Map.get(resources, owner_name)
 
       true ->
         nil
@@ -476,13 +473,12 @@ defmodule SnakeBridge.Compiler.RustType do
   def lookup_resource({:path, cand_crate, cand_segs, cand_args}, resources)
       when is_map(resources) and cand_segs != [] do
     matches =
-      for {key, entry} <- resources,
+      for {_key, entry} <- resources,
           {:ok, kind, rust_ty} <- [resource_entry(entry)],
           {:ok, {:path, _, path, args}} <- [parse(rust_ty)],
           args_equiv?(cand_args, args),
-          (is_nil(cand_crate) and cand_segs == [key] and List.last(path) == key) or
-            (cand_crate == hd(cand_segs) and
-               (cand_segs == path or cand_segs == Map.get(entry, :observed_path))),
+          cand_crate == hd(cand_segs) and
+            (cand_segs == path or cand_segs == Map.get(entry, :observed_path)),
           uniq: true,
           do: {kind, rust_ty}
 

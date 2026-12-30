@@ -208,13 +208,14 @@ defmodule SnakeBridge.UnifiedIRTest do
       %{
         "owner" => true,
         "owner_name" => "GzEncoder",
+        "owner_canon" => ["flate2", "write", "GzEncoder"],
         "owner_generics" => ["W"],
         "parameterized_owner" => true,
         "name" => "new",
         "declared_in" => ["flate2", "write", "GzEncoder"],
         "declared_name" => "new",
         "args" => [%{"binder" => "owner", "index" => 0}],
-        "result" => "GzEncoder<W>",
+        "result" => "flate2::write::GzEncoder<W>",
         "generic" => false,
         "generics" => [],
         "receiver" => nil,
@@ -226,6 +227,7 @@ defmodule SnakeBridge.UnifiedIRTest do
       %{
         "owner" => true,
         "owner_name" => "GzEncoder",
+        "owner_canon" => ["flate2", "write", "GzEncoder"],
         "owner_generics" => ["W"],
         "impl_trait" => "std::io::Write",
         "parameterized_owner" => true,
@@ -245,6 +247,7 @@ defmodule SnakeBridge.UnifiedIRTest do
       %{
         "owner" => true,
         "owner_name" => "GzEncoder",
+        "owner_canon" => ["flate2", "write", "GzEncoder"],
         "owner_generics" => ["W"],
         "parameterized_owner" => true,
         "name" => "finish",
@@ -263,6 +266,7 @@ defmodule SnakeBridge.UnifiedIRTest do
       %{
         "owner" => true,
         "owner_name" => "Regex",
+        "owner_canon" => ["regex", "Regex"],
         "owner_generics" => [],
         "parameterized_owner" => false,
         "name" => "find",

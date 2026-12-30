@@ -114,6 +114,10 @@ defmodule SnakeBridge.StructuralFFITest do
       })
 
     assert :error = RustType.lower_output(write_gz, resources)
+    refute RustType.lookup_owner_resource("Widget", nil, resources)
+    assert {:ok, bare} = RustType.parse("Widget<String>")
+    assert :error = RustType.lookup_resource(bare, resources)
+
     refute RustType.lookup_owner_resource("Widget", ["chosen", "inner", "Widget"], resources)
 
     refute RustType.lookup_owner_resource("Widget", ["other", "Widget"], %{

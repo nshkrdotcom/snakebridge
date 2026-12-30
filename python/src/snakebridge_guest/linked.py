@@ -358,40 +358,39 @@ def dynamic_value(value, *, encode, depth=0, budget=None):
             raise ConversionLimit("dynamic structure limit")
         return string(item)
 
+    def charge(size):
+        if size > budget[1]:
+            raise ConversionLimit("dynamic byte limit")
+        budget[1] -= size
+
     if encode:
         if value is None:
             return dict(type="null")
         if isinstance(value, dict):
-            return dict(type="map", value=[[key(k), child(v)] for k, v in sorted(value.items())])
+            if len(value) * 2 > budget[0]:
+                raise ConversionLimit("dynamic structure limit")
+            pairs = [[key(k), child(v)] for k, v in value.items()]
+            return dict(type="map", value=sorted(pairs))
         if isinstance(value, (list, tuple)):
             return dict(type="list", value=[child(v) for v in value])
         if type(value) is str:
             string(value)
             return dict(type="string", value=value)
         if type(value) in (bytes, bytearray):
-            raw = bytes(value)
-            if len(raw) > budget[1]:
-                raise ConversionLimit("dynamic byte limit")
-            budget[1] -= len(raw)
-            return dict(type="bytes", value=raw)
+            charge(len(value))
+            return dict(type="bytes", value=bytes(value))
         if type(value) is bool:
-            budget[1] -= 1
-            if budget[1] < 0:
-                raise ConversionLimit("dynamic byte limit")
+            charge(1)
             return dict(type="boolean", value=value)
         if type(value) is float:
             if not math.isfinite(value):
                 raise ValueError("finite float required")
-            budget[1] -= 8
-            if budget[1] < 0:
-                raise ConversionLimit("dynamic byte limit")
+            charge(8)
             return dict(type="float", value=value)
         if type(value) is int:
             if not -(2**63) <= value < 2**63:
                 raise ConversionLimit("integer range")
-            budget[1] -= 8
-            if budget[1] < 0:
-                raise ConversionLimit("dynamic byte limit")
+            charge(8)
             return dict(type="integer", value=str(value))
         raise ValueError("dynamic value")
     if value == {"type": "null"}:
@@ -406,18 +405,19 @@ def dynamic_value(value, *, encode, depth=0, budget=None):
     if tag == "string":
         return string(data)
     if tag == "bytes" and type(data) is bytes:
-        if len(data) > budget[1]:
-            raise ConversionLimit("dynamic byte limit")
-        budget[1] -= len(data)
+        charge(len(data))
         return data
     if tag == "boolean" and type(data) is bool:
+        charge(1)
         return data
     if tag == "float" and type(data) is float and math.isfinite(data):
+        charge(8)
         return data
     if tag == "integer" and type(data) is str and len(data) <= 20 and str(int(data)) == data:
         iv = int(data)
         if not -(2**63) <= iv < 2**63:
             raise ValueError("integer range")
+        charge(8)
         return iv
     raise ValueError("dynamic value")
 

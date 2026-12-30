@@ -113,6 +113,28 @@ defmodule SnakeBridge.StructuralFFITest do
         ]
       })
 
+    assert :error = RustType.lower_output(write_gz, resources)
+    refute RustType.lookup_owner_resource("Widget", ["chosen", "inner", "Widget"], resources)
+
+    refute RustType.lookup_owner_resource("Widget", ["other", "Widget"], %{
+             "other::Widget" => resources["Widget"]
+           })
+
+    assert :error = RustType.lower_input("serde_json::foreign::Value", %{})
+
+    resources =
+      RustType.bind_resources(resources, [
+        %{
+          "namespace" => "flate2::write",
+          "items" => [
+            %{
+              "owner_name" => "GzEncoder",
+              "owner_canon" => ["flate2", "gz", "write", "GzEncoder"]
+            }
+          ]
+        }
+      ])
+
     assert {:ok, %{"handle" => "gz_encoder"}, _, _} = RustType.lower_output(write_gz, resources)
     assert :error == RustType.lower_output(read_gz, resources)
 

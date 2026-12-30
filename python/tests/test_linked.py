@@ -375,6 +375,15 @@ class Phase3PythonGuestTest(unittest.TestCase):
             "ba": bytearray(b"abc"),
             "tup": Pair("ok", [1, b"x"]),
         }
+        for number, size in [(True, 1), (42, 8), (1.5, 8)]:
+            exact = [number, b"x" * (1_048_576 - size)]
+            payload = dump_value(exact, "dynamic")
+            self.assertEqual(load_value(payload, "dynamic"), exact)
+            payload["value"][1]["value"] += b"x"
+            with self.assertRaises(ConversionLimit):
+                load_value(payload, "dynamic")
+        with self.assertRaises(ConversionLimit):
+            dump_value({str(i): None for i in range(5000)}, "dynamic")
         wire = dump_value(sample, "dynamic")
         restored = load_value(wire, "dynamic")
         self.assertEqual(

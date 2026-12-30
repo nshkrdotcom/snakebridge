@@ -55,9 +55,16 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
   @impl true
   def inventory(%{"language" => language, "modules" => modules, "policy" => policy}, _) do
+    planning =
+      if language == :rust do
+        Map.update(policy, :resources, %{}, &RustType.bind_resources(&1, modules))
+      else
+        policy
+      end
+
     rows =
       modules
-      |> Enum.flat_map(&candidates(language, &1, policy))
+      |> Enum.flat_map(&candidates(language, &1, planning))
       |> Enum.group_by(& &1.route)
       |> Enum.map(fn
         {_, [row]} ->
@@ -1667,9 +1674,10 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             {%{"writer" => %{"enum" => path}}, [receiver, _, format_ast]} when is_binary(path) ->
               case RustType.parse(path) do
                 {:ok, enum_ast} ->
-                  if RustType.path_matches?(format_ast, enum_ast),
-                    do: [receiver],
-                    else: resolved_args
+                  if RustType.path_matches?(format_ast, enum_ast) or
+                       same_resource?(format_ast, enum_ast, resources),
+                     do: [receiver],
+                     else: resolved_args
 
                 :error ->
                   resolved_args
@@ -1703,6 +1711,13 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           collect_used_resources(resources, owner_res, resolved_args, resolved_res)
 
         {:ok, resolved_args, resolved_res, call_path, used_resources}
+    end
+  end
+
+  defp same_resource?(a, b, resources) do
+    case RustType.lookup_resource(a, resources) do
+      {:ok, _, _} = resolved -> RustType.lookup_resource(b, resources) == resolved
+      :error -> false
     end
   end
 

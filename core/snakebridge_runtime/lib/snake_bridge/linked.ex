@@ -283,13 +283,59 @@ defmodule SnakeBridge.Linked do
   defp json?(v, _),
     do: is_nil(v) or is_boolean(v) or is_float(v) or valid?("i64", v, 0) or valid?("string", v, 0)
 
-  defp dynamic?(_, depth) when depth < 0, do: false
-  defp dynamic?(%Bytes{data: data}, _), do: is_binary(data)
-  defp dynamic?(v, depth) when is_list(v), do: Enum.all?(v, &dynamic?(&1, depth - 1))
+  defp dynamic?(value, depth), do: dynamic_budget(value, depth, {10_000, 1_048_576}) != :error
 
-  defp dynamic?(v, depth) when is_map(v) and not is_struct(v),
-    do: Enum.all?(v, fn {k, x} -> valid?("string", k, 0) and dynamic?(x, depth - 1) end)
+  defp dynamic_budget(_, _, :error), do: :error
+  defp dynamic_budget(_, d, {nodes, _}) when d < 0 or nodes <= 0, do: :error
 
-  defp dynamic?(v, _),
-    do: is_nil(v) or is_boolean(v) or is_float(v) or valid?("i64", v, 0) or valid?("string", v, 0)
+  defp dynamic_budget(value, d, {nodes, bytes}) do
+    remaining = {nodes - 1, bytes}
+
+    cond do
+      is_list(value) ->
+        children(value, d, remaining)
+
+      is_map(value) and not is_struct(value) ->
+        children(value, d, remaining)
+
+      is_nil(value) ->
+        remaining
+
+      is_boolean(value) ->
+        charge(remaining, 1)
+
+      is_float(value) or valid?("i64", value, 0) ->
+        charge(remaining, 8)
+
+      match?(%Bytes{data: data} when is_binary(data), value) ->
+        charge(remaining, byte_size(value.data))
+
+      is_binary(value) and byte_size(value) <= bytes and String.valid?(value) ->
+        charge(remaining, byte_size(value))
+
+      true ->
+        :error
+    end
+  end
+
+  defp children(container, d, budget) do
+    Enum.reduce_while(container, budget, fn item, acc ->
+      result =
+        case item do
+          {key, value} when is_map(container) and is_binary(key) ->
+            dynamic_budget(value, d - 1, dynamic_budget(key, d, acc))
+
+          _ when is_list(container) ->
+            dynamic_budget(item, d - 1, acc)
+
+          _ ->
+            :error
+        end
+
+      if result == :error, do: {:halt, :error}, else: {:cont, result}
+    end)
+  end
+
+  defp charge({nodes, bytes}, size) when bytes >= size, do: {nodes, bytes - size}
+  defp charge(_, _), do: :error
 end

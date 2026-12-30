@@ -308,6 +308,10 @@ defmodule SnakeBridge.AdmissionTest do
     end
 
     for bad_val <- [
+          List.duplicate(nil, 10_000),
+          %{"x" => %Bytes{data: :binary.copy("x", 1_048_576)}},
+          [true, 1, :binary.copy("a", 1_048_568)],
+          [{1, 2}],
           :atom_not_allowed,
           self(),
           %{1 => "non_string_key"},

@@ -326,7 +326,7 @@ defmodule SnakeBridge.UnifiedIRTest do
     assert main_rs.source =~ "ctx.take"
     assert main_rs.source =~ "ctx.check_args"
     # Fail before emitting two simultaneous borrows of a mutable resource table.
-    mixed = %{Enum.at(items, 1) | "args" => ["self", "&GzEncoder"]}
+    mixed = %{Enum.at(items, 1) | "args" => ["self", "&flate2::write::GzEncoder<Vec<u8>>"]}
     bad = LinkedFrontend.library(:rust, "BadBorrows", [%{mod | "items" => [mixed]}], policy)
 
     assert {:ok, [%{projection: nil, reason: "unsupported_simultaneous_rust_borrows"}]} =

@@ -391,12 +391,35 @@ defmodule SnakeBridge.Compiler.RustType do
   # 3. Canonical Standard Type & Resource Recognition
   # ---------------------------------------------------------------------------
 
-  @doc "Return true when two parsed paths refer to the same terminal type (used for projections)."
-  def path_matches?({:path, c1, s1, _}, {:path, c2, s2, _}) do
-    List.last(s1) == List.last(s2) and
-      (is_nil(c1) or is_nil(c2) or c1 == c2)
+  # An import is evidence only for the exact public path observed in this inventory.
+  def bind_resources(resources, modules) do
+    routes =
+      for m <- modules,
+          item <- m["items"],
+          name = item["owner_name"],
+          is_binary(name),
+          path = item["owner_canon"],
+          is_list(path) and path != [],
+          do: {String.split(m["namespace"], "::") ++ [name], path}
+
+    imports = routes |> Enum.uniq() |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+    Map.new(resources, fn {key, entry} ->
+      case parse(entry["rust_type"]) do
+        {:ok, {:path, _, public, _}} ->
+          case Map.get(imports, public, []) do
+            [canonical] -> {key, Map.put(entry, :observed_path, canonical)}
+            [] -> {key, entry}
+            _ -> {key, :ambiguous}
+          end
+
+        _ ->
+          {key, entry}
+      end
+    end)
   end
 
+  def path_matches?({:path, _, _, _} = a, {:path, _, _, _} = b), do: type_equiv?(a, b)
   def path_matches?(_, _), do: false
 
   @doc "Extract generic type argument ASTs from a resource declaration's `rust_type`."
@@ -421,28 +444,13 @@ defmodule SnakeBridge.Compiler.RustType do
   def lookup_owner_resource(owner_name, owner_canon, resources) when is_map(resources) do
     cond do
       is_list(owner_canon) and owner_canon != [] ->
-        full = Enum.join(owner_canon, "::")
-        owner_crate = hd(owner_canon)
-
         matches =
-          Enum.flat_map(resources, fn {key, entry} ->
-            with {:ok, kind, rust_ty} <- resource_entry(entry),
-                 {:ok, {:path, r_crate, r_segs, _}} <- parse(rust_ty) do
-              cond do
-                key == full ->
-                  [{kind, rust_ty, entry}]
-
-                paths_compatible?(owner_crate, owner_canon, r_crate, r_segs) ->
-                  [{kind, rust_ty, entry}]
-
-                true ->
-                  []
-              end
-            else
-              _ -> []
-            end
-          end)
-          |> Enum.uniq_by(&elem(&1, 0))
+          for {_, entry} <- resources,
+              {:ok, kind, rust_ty} <- [resource_entry(entry)],
+              {:ok, {:path, _, path, _}} <- [parse(rust_ty)],
+              Map.get(entry, :observed_path, path) == owner_canon,
+              uniq: true,
+              do: {kind, rust_ty, entry}
 
         case matches do
           [{_, _, entry}] -> entry
@@ -467,30 +475,16 @@ defmodule SnakeBridge.Compiler.RustType do
   @spec lookup_resource(ast(), map()) :: {:ok, String.t(), String.t()} | :error
   def lookup_resource({:path, cand_crate, cand_segs, cand_args}, resources)
       when is_map(resources) and cand_segs != [] do
-    cand_short = List.last(cand_segs)
-
     matches =
-      resources
-      |> Enum.flat_map(fn {key, entry} ->
-        with {:ok, kind, rust_ty} <- resource_entry(entry),
-             {:ok, {:path, res_crate, res_segs, res_args}} <- parse(rust_ty),
-             true <-
-               resource_matches?(
-                 cand_crate,
-                 cand_segs,
-                 cand_args,
-                 cand_short,
-                 key,
-                 res_crate,
-                 res_segs,
-                 res_args
-               ) do
-          [{kind, rust_ty}]
-        else
-          _ -> []
-        end
-      end)
-      |> Enum.uniq_by(&elem(&1, 0))
+      for {key, entry} <- resources,
+          {:ok, kind, rust_ty} <- [resource_entry(entry)],
+          {:ok, {:path, _, path, args}} <- [parse(rust_ty)],
+          args_equiv?(cand_args, args),
+          (is_nil(cand_crate) and cand_segs == [key] and List.last(path) == key) or
+            (cand_crate == hd(cand_segs) and
+               (cand_segs == path or cand_segs == Map.get(entry, :observed_path))),
+          uniq: true,
+          do: {kind, rust_ty}
 
     case matches do
       [{kind, rust_ty}] -> {:ok, kind, rust_ty}
@@ -535,65 +529,6 @@ defmodule SnakeBridge.Compiler.RustType do
 
   defp resource_entry(_), do: :error
 
-  defp resource_matches?(
-         cand_crate,
-         cand_segs,
-         cand_args,
-         cand_short,
-         key,
-         res_crate,
-         res_segs,
-         res_args
-       ) do
-    res_short = List.last(res_segs)
-
-    cond do
-      cand_short != res_short ->
-        false
-
-      # Unqualified single-segment synthetic string (e.g. "Regex" or "ImageReader")
-      is_nil(cand_crate) and length(cand_segs) == 1 ->
-        key == cand_short and
-          (cand_args == [] or args_equiv?(cand_args, res_args))
-
-      # Qualified candidate: crate/module path AND generic arguments must match structurally
-      true ->
-        paths_compatible?(cand_crate, cand_segs, res_crate, res_segs) and
-          args_equiv?(cand_args, res_args)
-    end
-  end
-
-  defp paths_compatible?(cand_crate, cand_segs, res_crate, res_segs) do
-    cand_short = List.last(cand_segs)
-    res_short = List.last(res_segs)
-
-    cond do
-      cand_short != res_short ->
-        false
-
-      is_binary(cand_crate) and is_binary(res_crate) and cand_crate != res_crate ->
-        false
-
-      cand_segs == res_segs ->
-        true
-
-      # Same crate, same terminal type name, and one path is an ordered subsequence of the other
-      # (handles crate-root & submodule re-exports like `flate2::write::GzEncoder` ->
-      # `flate2::gz::write::GzEncoder` while strictly rejecting sibling modules like
-      # `flate2::gz::read::GzEncoder` or `crate::beta::Widget` vs `crate::alpha::Widget`).
-      length(res_segs) >= 2 and length(cand_segs) >= 2 and hd(res_segs) == hd(cand_segs) ->
-        ordered_subsequence?(res_segs, cand_segs) or ordered_subsequence?(cand_segs, res_segs)
-
-      true ->
-        false
-    end
-  end
-
-  defp ordered_subsequence?([], _), do: true
-  defp ordered_subsequence?(_, []), do: false
-  defp ordered_subsequence?([h | t1], [h | t2]), do: ordered_subsequence?(t1, t2)
-  defp ordered_subsequence?(sub, [_ | t2]), do: ordered_subsequence?(sub, t2)
-
   defp args_equiv?(a, b) when length(a) == length(b) do
     Enum.zip(a, b) |> Enum.all?(fn {x, y} -> type_equiv?(x, y) end)
   end
@@ -613,7 +548,7 @@ defmodule SnakeBridge.Compiler.RustType do
         args_equiv?(a1, a2)
 
       _ ->
-        paths_compatible?(c1, s1, c2, s2) and args_equiv?(a1, a2)
+        c1 == c2 and s1 == s2 and args_equiv?(a1, a2)
     end
   end
 
@@ -645,7 +580,8 @@ defmodule SnakeBridge.Compiler.RustType do
       short == "Cursor" and length(args) == 1 and (crate == "std" or hd(segs) == "std") ->
         :cursor
 
-      short == "Value" and args == [] and (crate == "serde_json" or hd(segs) == "serde_json") ->
+      crate == "serde_json" and args == [] and
+          segs in [["serde_json", "Value"], ["serde_json", "value", "Value"]] ->
         :serde_json_value
 
       true ->

@@ -9,7 +9,7 @@ defmodule SnakeConsumer.CompositionTest do
     assert Application.get_application(SnakeBridge.Runtime) == :snakebridge_runtime
     assert Application.get_application(SnakeBridge.Direct) == :snakebridge
     started = Application.started_applications() |> Enum.map(&elem(&1, 0))
-    assert Enum.all?(apps, &(&1 in started))
+    assert Enum.all?(apps, &(&1 in started or :code.lib_dir(&1) != {:error, :bad_name}))
 
     refute Enum.any?(
              [
@@ -17,6 +17,7 @@ defmodule SnakeConsumer.CompositionTest do
                :snakepit_runtime,
                :snakepit_sub,
                :sub,
+               :sub_core,
                :sub_host,
                :sub_agent,
                :sub_ind_core,

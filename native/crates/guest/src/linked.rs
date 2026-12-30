@@ -219,9 +219,9 @@ fn shift_byte_offsets(v: &mut Value, base: usize) {
     }
 }
 
-pub fn read_list_with<T, F>(v: &Value, b: &[u8], mut f: F) -> Result<Vec<T>>
+pub fn read_list_with<'v, 'b, T, F>(v: &'v Value, b: &'b [u8], mut f: F) -> Result<Vec<T>>
 where
-    F: FnMut(&Value, &[u8]) -> Result<T>,
+    F: FnMut(&'v Value, &'b [u8]) -> Result<T>,
 {
     if v["type"] != "list" {
         return Err("list");
@@ -267,9 +267,9 @@ pub fn write_list<T: CopyValue>(items: Vec<T>) -> Output {
     write_list_with(items, CopyValue::write)
 }
 
-pub fn read_option_with<T, F>(v: &Value, b: &[u8], f: F) -> Result<Option<T>>
+pub fn read_option_with<'v, 'b, T, F>(v: &'v Value, b: &'b [u8], f: F) -> Result<Option<T>>
 where
-    F: FnOnce(&Value, &[u8]) -> Result<T>,
+    F: FnOnce(&'v Value, &'b [u8]) -> Result<T>,
 {
     if v["type"] == "null" {
         return Ok(None);
@@ -295,9 +295,9 @@ pub fn write_option<T: CopyValue>(item: Option<T>) -> Output {
     write_option_with(item, CopyValue::write)
 }
 
-pub fn read_map_with<V, F>(v: &Value, b: &[u8], mut f: F) -> Result<BTreeMap<String, V>>
+pub fn read_map_with<'v, 'b, V, F>(v: &'v Value, b: &'b [u8], mut f: F) -> Result<BTreeMap<String, V>>
 where
-    F: FnMut(&Value, &[u8]) -> Result<V>,
+    F: FnMut(&'v Value, &'b [u8]) -> Result<V>,
 {
     if v["type"] != "map" {
         return Err("map");
@@ -312,13 +312,13 @@ where
     Ok(out)
 }
 
-pub fn read_hash_map_with<V, F>(
-    v: &Value,
-    b: &[u8],
+pub fn read_hash_map_with<'v, 'b, V, F>(
+    v: &'v Value,
+    b: &'b [u8],
     f: F,
 ) -> Result<std::collections::HashMap<String, V>>
 where
-    F: FnMut(&Value, &[u8]) -> Result<V>,
+    F: FnMut(&'v Value, &'b [u8]) -> Result<V>,
 {
     Ok(read_map_with(v, b, f)?.into_iter().collect())
 }
@@ -1213,6 +1213,20 @@ mod tests {
         assert_eq!(usize::read(&items[1], &tr).unwrap(), 99);
         assert_eq!(byte_slice(&items[2], &tr).unwrap(), &[5, 6]);
         assert!(read_tuple_items(&tw, 2).is_err());
+
+        // Zero-copy borrowed Option<&[u8]> and Option<&str>
+        let null_val = json!({"type": "null"});
+        let (bw, br) = vec![10u8, 20, 30].write().unwrap();
+        let opt_bytes: Option<&[u8]> = read_option_with(&bw, &br, byte_slice).unwrap();
+        assert_eq!(opt_bytes, Some(&[10u8, 20, 30][..]));
+        let none_bytes: Option<&[u8]> = read_option_with(&null_val, &[], byte_slice).unwrap();
+        assert_eq!(none_bytes, None);
+
+        let (sw, sr) = "hello".to_owned().write().unwrap();
+        let opt_str: Option<&str> = read_option_with(&sw, &sr, |v, _| text(v)).unwrap();
+        assert_eq!(opt_str, Some("hello"));
+        let none_str: Option<&str> = read_option_with(&null_val, &[], |v, _| text(v)).unwrap();
+        assert_eq!(none_str, None);
     }
 
     #[test]

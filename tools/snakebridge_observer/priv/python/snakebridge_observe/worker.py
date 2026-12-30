@@ -232,17 +232,18 @@ def main():
     parser.add_argument("--module", required=True)
     parser.add_argument("--receiver", action="append", default=[])
     parser.add_argument("--symbol", action="append", default=[])
+    parser.add_argument("--extra-symbol", action="append", default=[])
     parser.add_argument("--surface", choices=("preferred", "full", "linked"), default="preferred")
     parser.add_argument("--manifest-sha256")
     options = parser.parse_args()
-    if len(options.symbol) > 256:
+    if len(options.symbol) > 256 or len(options.extra_symbol) > 256:
         raise SystemExit("selection_limit")
     protocol = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     with contextlib.redirect_stdout(sys.stderr):
         module = importlib.import_module(options.module)
         observations, failures = [], []
-        names = options.symbol
+        names = list(options.symbol)
         if not names:
             public = vars(module).get("__all__")
             if public is not None and (type(public) not in (list, tuple) or
@@ -257,10 +258,18 @@ def main():
                 if options.surface == "full" and type(item) is type:
                     names.extend(name + "." + part for part in sorted(vars(item))
                                  if not part.startswith("_"))
+            for extra in sorted(set(options.extra_symbol)):
+                if extra.isidentifier() and not extra.startswith("_") and extra not in names:
+                    item = inspect.getattr_static(module, extra, _MISSING)
+                    if item is not _MISSING:
+                        names.append(extra)
         for name in options.receiver:
             item = inspect.getattr_static(module, name, _MISSING)
-            if not isinstance(item, type) or name not in names:
+            if (not isinstance(item, type) or not name.isidentifier()
+                    or name.startswith("_") or (options.symbol and name not in names)):
                 raise SystemExit("invalid_receiver")
+            if name not in names:
+                names.append(name)
             seen_members = set()
             for cls in item.__mro__:
                 if cls is object:

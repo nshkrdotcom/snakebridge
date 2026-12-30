@@ -111,6 +111,31 @@ class ObserverTests(unittest.TestCase):
         parameters = data["symbols"][0]["signatures"][0]["parameters"]
         self.assertEqual([parameter["name"] for parameter in parameters], ["object"])
 
+    def test_extra_symbol_and_non_all_receiver_are_observed_while_private_ignored(self):
+        source = (
+            "__all__ = ['listed']\n"
+            "def listed(x: int) -> int:\n    return x\n"
+            "def unlisted_pub(x: int) -> int:\n    return x + 1\n"
+            "def _private(x: int) -> int:\n    return x\n"
+            "class Helper:\n"
+            "    def ping(self) -> int:\n        return 7\n"
+        )
+        result = self.run_observer(
+            source,
+            "--surface", "linked",
+            "--extra-symbol", "unlisted_pub",
+            "--extra-symbol", "_private",
+            "--receiver", "Helper",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        names = [".".join(item["identity"][1:]) for item in data["symbols"]]
+        self.assertIn("listed", names)
+        self.assertIn("unlisted_pub", names)
+        self.assertIn("Helper", names)
+        self.assertIn("Helper.ping", names)
+        self.assertNotIn("_private", names)
+
 
 if __name__ == "__main__":
     unittest.main()

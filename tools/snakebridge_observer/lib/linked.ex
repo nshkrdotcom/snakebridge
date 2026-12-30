@@ -101,7 +101,21 @@ defmodule SnakeBridge.Observer.Linked do
     unless Map.keys(receivers) -- modules == [],
       do: raise(ArgumentError, "unknown receiver module")
 
-    inventory = python_inventory(exe, modules, receivers, %{}, policy)
+    extra_symbols =
+      (entry["preferred"] || [])
+      |> Enum.map(route)
+      |> Enum.reduce(%{}, fn
+        [mod, sym | _], acc when is_binary(sym) ->
+          if mod in modules and not String.starts_with?(sym, "_"),
+            do: Map.update(acc, mod, [sym], &[sym | &1]),
+            else: acc
+
+        _, acc ->
+          acc
+      end)
+      |> Map.new(fn {mod, syms} -> {mod, syms |> Enum.uniq() |> Enum.sort()} end)
+
+    inventory = python_inventory(exe, modules, receivers, %{}, policy, extra_symbols)
 
     for observed <- inventory,
         expected = entry["python_version"],
@@ -167,7 +181,14 @@ defmodule SnakeBridge.Observer.Linked do
     end
   end
 
-  def python_inventory(exe, modules, receivers, symbols \\ %{}, policy \\ %{}) do
+  def python_inventory(
+        exe,
+        modules,
+        receivers,
+        symbols \\ %{},
+        policy \\ %{},
+        extra_symbols \\ %{}
+      ) do
     {:ok, root} = SnakeBridge.Observer.python_path()
     obs_py = observer_python()
 
@@ -205,6 +226,7 @@ defmodule SnakeBridge.Observer.Linked do
             "linked"
           ] ++
             Enum.flat_map(symbols[module] || [], &["--symbol", &1]) ++
+            Enum.flat_map(extra_symbols[module] || [], &["--extra-symbol", &1]) ++
             Enum.flat_map(receivers[module] || [], &["--receiver", &1])
         )
 

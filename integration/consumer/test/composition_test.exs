@@ -18,6 +18,7 @@ defmodule SnakeConsumer.CompositionTest do
                :snakepit_sub,
                :sub,
                :sub_ind,
+               :sub_ind_local,
                :snakebridge_env,
                :snakebridge_compiler,
                :snakebridge_observer,

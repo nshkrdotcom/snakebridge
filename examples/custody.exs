@@ -1,6 +1,6 @@
 defmodule ExampleCustody do
   def resolve(%{"route" => "local"} = s, p) do
-    {:ok, c} = SubInd.Client.new(route: :local)
+    c = Application.fetch_env!(:snakebridge_examples, :local_client)
 
     {p,
      %{

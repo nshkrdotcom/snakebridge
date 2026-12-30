@@ -114,12 +114,12 @@ Use trusted local source and build outputs. The examples run the code you just b
 
 ## Independent custody
 
-Run `elixir examples/run.exs independent /absolute/path/to/config.json` in the same build environment. This selects a separate Mix build with Managed, SubInd and OTP SSL. All six cases still call the same generated operations. A failed route or missing credential fails the run.
+Run `elixir examples/run.exs independent /absolute/path/to/config.json` in the same build environment. The runner selects the build before startup. Local placement uses MIX_ENV=independent with SubIndLocal, agent placement uses MIX_ENV=agent with SubInd and OTP SSL, and MIX_ENV=both combines Direct and local Independent. The example runner builds guests and needs native authoring tools. A deployed agent controller needs only the BEAM client and approved deployment material. All six cases still call the same generated operations. A failed route or missing credential fails the run.
 
-On Linux keep the full namespace path plus `/<32-hex-session-id>/socket` below 108 bytes. For local custody, provision a private, persistent directory for exclusive controller records and a separate empty private namespace named with 32 lowercase hex digits. Use mode 0700 on Linux and an owner-only ACL on Windows. Supply absolute paths outside your checkout. For example
+On Linux keep the full namespace path plus `/<32-hex-session-id>/socket` below 108 bytes. For local custody, provision a private, persistent directory for exclusive controller records and a separate empty private namespace named with 32 lowercase hex digits. Use mode 0700 on Linux and an owner-only ACL on Windows. Create a separate private audit directory. Use normalized absolute paths outside your checkout. From examples, compile the selected local build first (for example, `MIX_ENV=independent mix compile`). Verify the helper under `_build/independent/lib/sub_ind_local/priv/native` against the approved installation and record its SHA-256 and package version from `priv/installed-native.json`. Replace the placeholder below. Combined runs must match the same approval or use a separate namespace.
 
 ```json
-{"route":"local","namespace":"/private/0123456789abcdef0123456789abcdef","records":"/private/records"}
+{"route":"local","namespace":"/private/0123456789abcdef0123456789abcdef","records":"/private/records","audit_dir":"/private/audit","package_version":"0.1.0","sha256":"<64 lowercase hex digits>"}
 ```
 
 Each slot retains sensitive launch intent until cleanup is confirmed. Keep the namespace and journal together across controller restarts. Do not delete a record to make a retry succeed. See [reclamation](../guides/direct.md#independent-custody).

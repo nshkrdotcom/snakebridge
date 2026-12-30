@@ -61,6 +61,7 @@ defmodule Examples do
 
   defp run(languages, samples, config \\ nil, channel \\ :stdio) do
     IO.puts("SnakeBridge · Generated Python and Rust clients")
+    env = runtime_env(config, samples, channel)
     preflight(languages, false)
     IO.puts("Preparing locked dependencies and generated clients…")
     command("mix", ~w(deps.get --check-locked))
@@ -95,14 +96,26 @@ defmodule Examples do
 
     command("mix", ~w(run render.exs) ++ [Atom.to_string(channel)] ++ List.flatten(cases),
       stream: true,
-      env:
-        cond do
-          samples == ["both"] -> "both"
-          config -> "independent"
-          true -> "prod"
-        end,
+      env: env,
       config: config
     )
+  end
+
+  defp runtime_env(nil, _, _), do: "prod"
+
+  defp runtime_env(config, samples, channel) do
+    case JSON.decode!(File.read!(config)) do
+      %{"route" => "local"} ->
+        if samples == ["both"], do: "both", else: "independent"
+
+      %{"route" => "agent"} when channel == :stdio and samples != ["both"] ->
+        "agent"
+
+      _ ->
+        fail(
+          "Choose a local provider for combined execution or local IPC, or an agent for stdio."
+        )
+    end
   end
 
   defp command(tool, args, opts \\ []) do

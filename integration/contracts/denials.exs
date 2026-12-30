@@ -2,7 +2,7 @@ Code.require_file("custody.exs")
 s = Application.fetch_env!(:snakebridge_examples, :custody)
 dir = s["records"]
 alias SubInd, as: I
-alias SubInd.Transport.Agent
+alias SubIndRemote.Agent
 alias Snakepit.Managed.Intent
 alias Snakepit.Sub.Independent
 

@@ -73,7 +73,7 @@ submit the reviewed semantic reference through the installed authority catalog. 
 
 ## Independent custody
 
-Install `snakepit_sub_ind` and `sub_ind`. For local Independent also install `sub_ind_local`, bind the approved helper and construct the client with `SubIndLocal.client()`. Direct is optional. Configure the private namespace using [runtime configuration](../examples/config/runtime.exs) for local execution. For a configured TLS agent, declare `:ssl` in the controller application's `extra_applications` and configure a verified SubInd client. The [example](../examples/custody.exs) shows both routes.
+Install `snakepit_sub_ind` (which depends on `sub_ind_core`). For local Independent also install `sub_ind`, bind the approved helper under `:sub_ind` and construct the client with `SubInd.Local.client()`. Direct (`snakepit_sub` / `sub`) is optional. Configure the private namespace using [runtime configuration](../examples/config/runtime.exs) for local execution. For a configured TLS agent, install `sub_ind_remote` and construct the verified client with `SubIndRemote.client/1`; it starts OTP `:ssl` and needs no local guardian or Rust. The [example](../examples/custody.exs) shows both routes.
 
 Pass `custody: %{provider: Snakepit.Sub.Independent, client: client, namespace: namespace, record: record, containment: scope}` to `SnakeBridge.Direct.start_link/1`. The namespace is a 16-byte ID. Give each active client an exclusive absolute record path on private persistent storage with one administrative writer. Choose the target scope, Linux `:group` or Windows `:strong`.
 

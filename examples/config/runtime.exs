@@ -3,6 +3,7 @@ import Config
 if config_env() in [:independent, :agent, :both] do
   file = System.fetch_env!("SNAKEBRIDGE_EXAMPLE_CUSTODY")
   settings = JSON.decode!(File.read!(file))
+
   absolute = fn path ->
     :absolute = Path.type(path)
     Path.expand(path)
@@ -15,16 +16,16 @@ if config_env() in [:independent, :agent, :both] do
     "agent" = Map.fetch!(settings, "route")
   else
     "local" = Map.fetch!(settings, "route")
-    {:ok, client} = SubIndLocal.client()
+    {:ok, client} = SubInd.Local.client()
     config :snakebridge_examples, local_client: client
     path = absolute.(Map.fetch!(settings, "namespace"))
 
-    config :sub_ind_local,
+    config :sub_ind,
       independent_namespaces: [
         %{
           id: Base.decode16!(Path.basename(path), case: :lower),
           path: path,
-          priv: Path.expand(Application.app_dir(:sub_ind_local, "priv")),
+          priv: Path.expand(Application.app_dir(:sub_ind, "priv")),
           package_version: Map.fetch!(settings, "package_version"),
           sha256: Map.fetch!(settings, "sha256"),
           audit_dir: absolute.(Map.fetch!(settings, "audit_dir")),

@@ -57,7 +57,7 @@ mix.bat test --include slow --include local --seed 41 --warnings-as-errors
 $env:MIX_ENV = "prod"
 mix.bat compile --warnings-as-errors
 # Match run-prod.sh. Stale build directories may contain duplicate modules.
-$apps = 'snakebridge_contracts','snakebridge','snakebridge_runtime','snakepit','snakepit_core','snakepit_pool','snakepit_sub','sub','sub_core','telemetry'
+$apps = 'snakebridge_contracts','snakebridge','snakebridge_runtime','snakepit','snakepit_core','snakepit_pool','snakepit_sub','sub','sub_host','sub_core','telemetry'
 $paths = foreach ($app in $apps) { '-pa'; (Get-Item ('_build/prod/lib/' + $app + '/ebin')).FullName }
 elixir.bat @paths live.exs
 elixir.bat @paths measure.exs

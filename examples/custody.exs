@@ -22,7 +22,7 @@ defmodule ExampleCustody do
       profiles: s["profiles"]
     }
 
-    {:ok, c} = SubInd.Client.new(route: {:agent, host}, routes: %{host => route})
+    {:ok, c} = SubIndRemote.client(route: {:agent, host}, routes: %{host => route})
     guest = Map.fetch!(s["guests"], p.language)
 
     profile = %{

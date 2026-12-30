@@ -25,8 +25,10 @@ defmodule SnakeBridgeExamples.MixProject do
         {:snakepit_sub, path: "../../snakepit/extensions/snakepit_sub", only: [:prod, :both]},
         {:snakepit_sub_ind,
          path: "../../snakepit/extensions/snakepit_sub_ind", only: [:independent, :agent, :both]},
-        {:sub_ind, path: "../../sub_pinned/apps/sub_ind", only: [:independent, :agent, :both]},
-        {:sub_ind_local, path: "../../sub_pinned/apps/sub_ind_local", only: [:independent, :both]}
+        {:sub_ind_core,
+         path: "../../sub_pinned/core/sub_ind_core", only: [:independent, :agent, :both]},
+        {:sub_ind, path: "../../sub_pinned/apps/sub_ind", only: [:independent, :both]},
+        {:sub_ind_remote, path: "../../sub_pinned/apps/sub_ind_remote", only: [:agent]}
       ]
     ]
   end

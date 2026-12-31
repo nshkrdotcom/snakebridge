@@ -54,6 +54,8 @@ The trusted binding in `releases/bindings/<pin>.json` contains `manifest_sha256`
 
 The Python guest starts in isolated mode, disables bytecode writes and skips automatic site initialization. A fixed bootstrap appends only the approved site directory to the base interpreter search path. Workloads depending on editable installs, .pth hooks or system packages must be packaged for that environment. Keep the interpreter, standard library, OS loader, dependent system libraries, directories and bindings under trusted administration. Installation verification cannot prevent concurrent filesystem mutation or constrain what trusted foreign code does after launch. Author discovery itself imports packages.
 
+For a local deployment, the default channel is `:stdio`. On supported Linux x86-64 and AArch64 targets choose `channel: :local` for native Unix IPC. Pass `channel: {:local, absolute_relay_path}` for Windows named pipes or an explicit Linux relay. An agent deployment requires stdio. A failed channel never switches transports.
+
 Generated calls accept their reviewed positional inputs and optional named arguments. The linked subset includes copied scalar values, signed integer lists, byte buffers and scoped handles. Rust accepts call-scoped text and byte views for supported signatures. Loader decisions and unreviewed native paths are never supplied by callers.
 
 One endpoint admits one normal call. A competing call returns :busy. Start another client with a distinct id for independent progress. Omitted ids are generated. Check status and error separately. An ordinary foreign exception completes with `foreign_error`, its actual message

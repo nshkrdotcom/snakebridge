@@ -498,7 +498,7 @@ defmodule SnakeBridge.Compiler.Static do
 
     call_stmt =
       if Map.get(out_info, :fallible, false) do
-        "let out = #{invoke_expr}.map_err(|e| { use snakebridge_guest::linked::{ErrorFmt, FormatDisplay, FormatDebug, FormatFallback}; snakepit_guest::HandlerError::Foreign((&&ErrorFmt(&e)).format_err()) })?;"
+        "let out = #{invoke_expr}.map_err(|e| { use snakebridge_guest::linked::*; snakepit_guest::HandlerError::Foreign((&&ErrorFmt(&e)).format_err()) })?;"
       else
         "let out = #{invoke_expr};"
       end

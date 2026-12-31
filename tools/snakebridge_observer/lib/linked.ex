@@ -500,7 +500,8 @@ defmodule SnakeBridge.Observer.Linked do
 
     manifest =
       SnakeBridge.Compiler.Identity.ordered_json(%{
-        "schema" => 1,
+        "schema" => 2,
+        "protocol" => "pg3",
         "language" => language,
         "target" => to_string(:erlang.system_info(:system_architecture)),
         "files" => Map.new(files, fn {name, bytes} -> {name, digest(bytes)} end),

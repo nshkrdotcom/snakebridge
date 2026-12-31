@@ -47,7 +47,8 @@ defmodule SnakeBridge.LaunchTest do
     wrapper = "defmodule Prepared do\nend\n"
 
     manifest = %{
-      "schema" => 1,
+      "schema" => 2,
+      "protocol" => "pg3",
       "language" => "rust",
       "target" => to_string(:erlang.system_info(:system_architecture)),
       "files" => %{"exports.json" => sha(exports), "wrapper.ex" => sha(wrapper)},
@@ -371,8 +372,10 @@ defmodule SnakeBridge.LaunchTest do
             | "files" => Map.put(manifest["files"], "../outside", String.duplicate("a", 64))
           },
           %{manifest | "environment" => %{"../outside.py" => String.duplicate("a", 64)}},
-          %{manifest | "schema" => 2},
-          %{manifest | "schema" => 1.0}
+          %{manifest | "schema" => 1},
+          %{manifest | "schema" => 2.0},
+          %{manifest | "protocol" => "pg2"},
+          Map.delete(manifest, "protocol")
         ] do
       bytes = JSON.encode!(changed)
       File.write!(p.manifest, bytes)
@@ -394,7 +397,7 @@ defmodule SnakeBridge.LaunchTest do
       refute_received {:acquire, _}
     end
 
-    bytes = String.replace(JSON.encode!(manifest), "\"schema\":1", "\"schema\":1,\"schema\":1")
+    bytes = String.replace(JSON.encode!(manifest), "\"schema\":2", "\"schema\":2,\"schema\":2")
     File.write!(p.manifest, bytes)
 
     assert {:error, %{code: :invalid_manifest}} =

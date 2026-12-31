@@ -34,9 +34,11 @@ pin is the SHA-256 of the exact deterministic manifest bytes. This pin is the
 `deployment_sha256` used in the handshake; the export table hash remains
 `release_id`. There is no copied driver artifact.
 
-The manifest accepts exactly integer `schema: 1`; a floating value such as
-`1.0`, an unknown field or a duplicate JSON key is invalid. Resolution checks
-the manifest pin and grammar before acquisition or reading its artifact roles.
+The manifest accepts exactly integer `schema: 2` and `"protocol": "pg3"`; a
+floating value such as `2.0`, a prior protocol (`"pg2"` / `schema: 1`), an
+unknown field or a duplicate JSON key is invalid. Resolution checks the manifest
+pin, protocol identity and grammar before acquisition or reading its artifact
+roles.
 
 A local profile has exactly six keys: `language`, `digest`, `manifest`,
 `manifest_sha256`, `exports`, and `binding: {:local, absolute_binding_path}`.

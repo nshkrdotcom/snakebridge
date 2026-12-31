@@ -65,6 +65,9 @@ defmodule SnakeBridge.SealingTest do
     refute one["launcher"] == two["launcher"]
     assert one["pyvenv_cfg"] == nil
     assert String.starts_with?(manifest, "{\"environment\":{},\"executable_sha256\":")
+    decoded = JSON.decode!(manifest)
+    assert decoded["schema"] === 2
+    assert decoded["protocol"] == "pg3"
   end
 
   test "changed executable or failed release publication cannot move the selected pin", %{

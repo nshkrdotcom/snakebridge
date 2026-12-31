@@ -63,12 +63,12 @@ The goal is to make an integration repeatable across library versions and deploy
 
 Read the [binding compiler guide](guides/binding_compiler.md), [source composition guide](guides/composition_and_packaging.md) and [shared architecture](https://github.com/nshkrdotcom/docs/tree/main/snake-v2-architecture) for design and contribution details.
 
-## License
-
-MIT — see [LICENSE](https://github.com/nshkrdotcom/snakebridge/blob/main/LICENSE).
-
 ## Building local Hex archives
 
 Run `mix hex.build` inside an active library project with no MIX_ENV override. Projects with workspace dependencies select the package environment for Hex builds. Use `MIX_ENV=package` explicitly in automated builds. Ordinary workspace development continues to use the checked-out sources. Inspect the archive requirements before release. Building an archive neither publishes it nor installs native programs.
 
 A generated client needs only `snakebridge_runtime`, which pulls in `snakepit_core`. The host application can add `snakebridge` and its chosen execution provider. Each Sub adapter also needs the corresponding Sub packages and a qualified native installation. Keep observer tools, Python environments and Rust builds on the author side. Use a private registry with the coordinated archives for installation checks. Earlier public versions are not a substitute for this development set.
+
+## License
+
+MIT — see [LICENSE](https://github.com/nshkrdotcom/snakebridge/blob/main/LICENSE).

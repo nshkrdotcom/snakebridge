@@ -11705,7 +11705,8 @@
     "tool_observations",
     "results",
     "state",
-    "scope"
+    "scope",
+    "native_identity"
   ],
   "result_fields": [
     "coordinate",

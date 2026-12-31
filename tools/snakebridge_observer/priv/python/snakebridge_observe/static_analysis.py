@@ -194,14 +194,18 @@ def _serialize_function(
     labels = set(getattr(func, "labels", set()) or set())
     is_async = "async" in labels
     params = [_serialize_parameter(p) for p in func.parameters]
-    if receiver and params and params[0]["name"] in ("self", "cls"):
+    bound = receiver is not None and receiver["kind"] in ("constructor", "method", "class_method")
+    # Binding is determined by the descriptor kind, never by a conventional
+    # spelling. A static method's first parameter may legitimately be `self`,
+    # while a class/instance receiver may have any legal parameter name.
+    if bound and params:
         params = params[1:]
     ret_raw = _expr_str(func.returns) or "unknown"
 
     overloads = []
     for ov in getattr(func, "overloads", None) or []:
         ov_params = [_serialize_parameter(p) for p in ov.parameters]
-        if receiver and ov_params and ov_params[0]["name"] in ("self", "cls"):
+        if bound and ov_params:
             ov_params = ov_params[1:]
         overloads.append({
             "parameters": ov_params,
@@ -211,7 +215,8 @@ def _serialize_function(
     loss_reasons = []
     if is_async:
         loss_reasons.append({"reason": "async_function", "detail": "async def requires activity adapter"})
-    if receiver is not None:
+    requires_instance = receiver is not None and receiver["kind"] in ("constructor", "method")
+    if requires_instance:
         loss_reasons.append({"reason": "opaque_receiver", "detail": f"method on {receiver.get('owner')}"})
     if any("Callable" in (p.get("type_raw") or "") for p in params):
         loss_reasons.append({"reason": "callback_param", "detail": "Callable parameter requires callback lowering"})
@@ -220,7 +225,7 @@ def _serialize_function(
 
     if is_async:
         eligibility = "unsupported"
-    elif receiver is not None:
+    elif requires_instance:
         eligibility = "needs_handle"
     elif overloads or ret_raw == "unknown" or any(p["type_raw"] == "unknown" for p in params):
         eligibility = "needs_declaration"

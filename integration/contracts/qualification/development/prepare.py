@@ -478,12 +478,32 @@ def complete_tree(root):
 
 def verify_toolchain(pin, environment, host, target):
     record = data(verify(pin))
-    require(set(record) == {"schema", "state", "host", "target", "host_id", "elixir", "otp", "tools",
+    require(set(record) == {"schema", "state", "host", "target", "native_identity", "host_id", "elixir", "otp", "tools",
                             "python_environment", "rust_observer"}, "closed actual tool receipt required")
     require(record["schema"] == "snakebridge.ffi.tools/1" and record["state"] == "executed_passed" and
             record["host"] == host and record["target"] == target == environment["target"] and
             record["host_id"] == environment["host_id"] and record["elixir"] == "1.20.5" and record["otp"] == "29.1.2",
             "actual matching native tool receipt required")
+    native = record["native_identity"]
+    require(set(native) == {"schema", "os", "target", "architecture", "beam_architecture", "wordsize",
+                            "native", "emulated", "observation", "probe"}, "closed native machine receipt required")
+    require(native["schema"] == "snakebridge.native-host/1" and native["os"] == host and
+            native["target"] == target and native["native"] is True and native["emulated"] is False and
+            native["wordsize"] == 8 and target.startswith(native["architecture"] + "-"),
+            "native machine evidence differs from selected host")
+    require(native["probe"]["status"] == "passed" and native["probe"]["cleanup"] == "root_exit_observed" and
+            native["probe"]["exit_code"] == 0, "native machine query did not complete")
+    observed = native["observation"]
+    if host == "windows":
+        require(observed["schema"] == "snakebridge.native-machine/1" and observed["process_machine"] == 0 and
+                observed["emulated"] is False and observed["architecture"] == native["architecture"] and
+                observed["native_machine"] == {"x86_64": 0x8664, "aarch64": 0xAA64}[native["architecture"]],
+                "emulated or mismatched Windows process")
+        require(native["probe"]["source_sha256"] == digest(read(CONTRACTS / "qualification/native-host.ps1")),
+                "native Windows query source changed")
+    else:
+        require(observed["elf_machine"] == {"x86_64": 62, "aarch64": 183}[native["architecture"]] and
+                observed["kernel_machine"] == native["architecture"], "ELF and native kernel machine differ")
     require(set(record["tools"]) == {"cargo", "elixir", "mix", "python", "rustc"}, "exact tool inventory required")
     for name, tool in record["tools"].items():
         require(set(tool) == {"executable", "sha256", "argv", "observation"}, "closed tool observation required")

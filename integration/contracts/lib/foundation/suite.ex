@@ -24,8 +24,31 @@ defmodule SnakeBridge.Foundation.Suite do
   defp execute("Q-21", host, directory) do
     compiler = exunit!(host, Path.join(@root, "core/snakebridge_compiler"), @compiler, Path.join(directory, "compiler"))
     observer = exunit!(host, Path.join(@root, "tools/snakebridge_observer"), @observer, Path.join(directory, "observer"))
-    {%{"compiler" => compiler, "observer" => observer, "scope" => "actual fixed source suites; package and native release qualification are separate"},
-      ["reviewed plan refusal and canonical emission assertions completed", "publication races and seal drift assertions completed"]}
+    path = Path.join(directory, "observer-python.json")
+    source = Path.join(@project, "fixtures/foundation/python_suites.py")
+    command = command!(host, "python", ["-I", "-B", source, "--bridge", @root,
+      "--pit", host["repositories"]["snakepit"]["root"], "--suite", "observer", "--output", path],
+      @project, directory, "observer-python", [])
+    python = Manifest.json!(path)
+    true = python["schema"] == "snakebridge.foundation.observer-python/1" and python["state"] == "executed_passed"
+    true = python["failures"] == 0 and python["skipped"] == 0 and python["sources_unchanged"]
+    true = python["test_count"] > 0 and length(python["tests"]) == python["test_count"]
+    true = Enum.all?(python["tests"], &(&1["state"] == "passed"))
+    true = length(Enum.uniq_by(python["tests"], & &1["id"])) == python["test_count"]
+    expected = Enum.map(~w(test_etf.py test_observer.py test_reviewed_observer.py test_static_analysis.py test_installation.py),
+      &Path.join("tools/snakebridge_observer/test/python", &1))
+    true = Enum.sort(Enum.map(python["files"], & &1["path"])) == Enum.sort(expected)
+    for file <- python["files"], do: true = file["tests"] > 0 and file["sha256"] == Manifest.hash(Manifest.bytes!(Path.join(@root, file["path"])))
+    Manifest.exact!(python["sdk_sources"], ["snakebridge_observe"])
+    observer_root = Path.join(@root, "tools/snakebridge_observer/priv/python")
+    inventory = Path.wildcard(Path.join(observer_root, "**/*.py")) |> Enum.sort() |> Enum.map(fn path ->
+      %{"path" => Path.relative_to(path, observer_root) |> String.replace("\\", "/"), "sha256" => Manifest.hash(Manifest.bytes!(path))}
+    end)
+    true = python["sdk_sources"]["snakebridge_observe"] == inventory and python["fixture_sources"] == []
+    {%{"compiler" => compiler, "observer" => observer, "observer_python" => python, "observer_python_command" => command,
+       "scope" => "actual fixed source suites; package and native release qualification are separate"},
+      ["reviewed plan refusal and canonical emission assertions completed", "publication races and seal drift assertions completed",
+       "actual observer subprocess, static descriptor, stub and type-projection regressions completed"]}
   end
 
   defp execute("Q-22", host, directory) do
@@ -47,18 +70,60 @@ defmodule SnakeBridge.Foundation.Suite do
     true = python["failures"] == 0 and python["skipped"] == 0 and python["test_count"] > 0
     true = length(python["tests"]) == python["test_count"] and Enum.all?(python["tests"], &(&1["state"] == "passed"))
     true = length(Enum.uniq_by(python["tests"], & &1["id"])) == python["test_count"]
-    expected = ~w(core/snakebridge_runtime/test/python/test_guest.py core/snakebridge_runtime/test/python/test_linked_contract.py python/tests/test_linked.py python/tests/test_foundation.py python/tests/test_application.py)
+    expected = ~w(core/snakebridge_runtime/test/python/test_guest.py core/snakebridge_runtime/test/python/test_linked_contract.py python/tests/test_linked.py python/tests/test_foundation.py python/tests/test_application.py python/tests/test_application_protocol.py python/tests/test_reflection_protocol.py)
     true = Enum.sort(Enum.map(python["files"], & &1["path"])) == Enum.sort(expected)
     for file <- python["files"] do
       true = file["tests"] > 0 and file["sha256"] == Manifest.hash(Manifest.bytes!(Path.join(@root, file["path"])))
     end
+    true = python["sources_unchanged"]
+    Manifest.exact!(python["sdk_sources"], ~w(snakebridge_guest snakepit_guest))
+    for {name, repository} <- [{"snakebridge_guest", @root}, {"snakepit_guest", host["repositories"]["snakepit"]["root"]}] do
+      source = Path.join(repository, "python/src")
+      actual = Path.wildcard(Path.join(source, "**/*.py")) |> Enum.sort() |> Enum.map(fn path ->
+        %{"path" => Path.relative_to(path, source) |> String.replace("\\", "/"), "sha256" => Manifest.hash(Manifest.bytes!(path))}
+      end)
+      true = python["sdk_sources"][name] == actual
+    end
+    true = Enum.map(python["fixture_sources"], & &1["path"]) ==
+      ~w(integration/contracts/fixtures/python/reflection_fixture.py integration/contracts/fixtures/foundation/native_reflection.py)
+    for file <- python["fixture_sources"], do: true = file["sha256"] == Manifest.hash(Manifest.bytes!(Path.join(@root, file["path"])))
     {%{"exunit" => reports, "native_foreign_model_histories" => histories, "python" => python,
       "python_command" => command, "scope" => "source semantic suites; no installed-package qualification inferred"},
       ["rich values and ordered omission compared with independent native calls", "terminal cursor close observed once", "staging, conversion, finalizer, one-use and application factory assertions executed"]}
   end
 
-  defp execute("Q-32", _, _) do
-    raise ArgumentError, "source_missing: finite preserved six-example, mixed-language, two-catalog consumer assertion producer; linked matrix cells remain separate"
+  defp execute("Q-32", host, directory) do
+    examples_path = Path.join(directory, "examples.json")
+    examples = command!(host, "mix", ["run", "--no-start", "qualify.exs", "--target", host["target"],
+      "--seed", Integer.to_string(host["seed"]), "--output", examples_path],
+      Path.join(@root, "examples"), directory, "examples", [{"MIX_ENV", "prod"}, {"PYTHONDONTWRITEBYTECODE", "1"}])
+    examples_report = Manifest.json!(examples_path)
+    Manifest.exact!(examples_report, ~w(schema target seed state cases native source_sha256))
+    true = examples_report["schema"] == "snakebridge.examples.assertions/1" and examples_report["state"] == "executed_passed"
+    true = examples_report["target"] == host["target"] and examples_report["seed"] == host["seed"]
+    true = examples_report["source_sha256"] == Manifest.hash(Manifest.bytes!(Path.join(@root, "examples/render.ex")))
+    expected = for language <- ~w(python rust), sample <- ~w(basic concurrent media), do: {language, sample}
+    true = Enum.sort(Enum.map(examples_report["cases"], &{&1["language"], &1["sample"]})) == Enum.sort(expected)
+    for row <- examples_report["cases"] do
+      true = row["status"] == "executed_passed" and Manifest.digest?(row["release_id"])
+      true = length(row["cleanup"]) == if(row["sample"] == "concurrent", do: 3, else: 1)
+      true = Enum.all?(row["cleanup"], &(&1["cleanup"] == "confirmed" and &1["root_exit"] == 0 and is_integer(&1["original_pid"])))
+    end
+    consumer_path = Path.join(directory, "public.json")
+    host_path = Manifest.write!(Path.join(directory, "host.json"), host)
+    source = Path.join(@project, "fixtures/foundation/public_consumers.exs")
+    consumer = command!(host, "mix", ["run", "--no-start", source, "--host", host_path, "--output", consumer_path],
+      @project, directory, "public", [{"MIX_ENV", "test"}, {"PYTHONDONTWRITEBYTECODE", "1"}])
+    public = Manifest.json!(consumer_path)
+    Manifest.exact!(public, ~w(schema target seed state observations cleanup))
+    true = public["schema"] == "snakebridge.public-consumers.assertions/1" and public["state"] == "executed_passed"
+    true = public["target"] == host["target"] and public["seed"] == host["seed"]
+    true = length(public["cleanup"]) == 4 and Enum.all?(public["cleanup"], &(&1["cleanup"] == "confirmed"))
+    true = public["observations"]["pool_selected"] == ~w(python rust)
+    {%{"examples" => examples_report, "examples_command" => examples,
+        "public_consumers" => public, "public_command" => consumer},
+      ["all six preserved application workflows returned after original cleanup", "two generated catalogs used concurrently in one VM",
+       "cross-catalog and cross-domain reference dispatch refused", "actual two-member Pool selection and explicit pool-disabled clients completed"]}
   end
 
   defp exunit!(host, cwd, files, directory) do

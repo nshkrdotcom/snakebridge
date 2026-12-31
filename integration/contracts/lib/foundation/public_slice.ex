@@ -251,6 +251,7 @@ defmodule SnakeBridge.Foundation.PublicSlice do
         principal_resolver: fn _ -> {:ok, principal(input["principal"])} end,
         admission_policy: policy(resolved, input["principal"], entry["id"])]])
       try do
+        :ok = apply(Snakepit.Worker.Endpoint, :await_ready, [endpoint, 10_500])
         target = %Target{authority_id: "artifact-external",selector: {:worker,entry["id"]}}
         {:ok, options} = apply(Snakepit.Worker.Direct, :pin, [target, endpoint])
         {:ok,ctx} = SnakeBridge.Context.new(target, options)
@@ -365,8 +366,8 @@ defmodule SnakeBridge.Foundation.PublicSlice do
     %{language: p["language"],digest: p["digest"],manifest: p["manifest"],manifest_sha256: p["manifest_sha256"],exports: p["exports"],binding: binding}
   end
   defp custody(%{"route" => "remote", "provider" => provider} = c) do
-    route = closed_atoms(Map.fetch!(c, "agent"), ~w(address port certfile keyfile cacertfile profiles)a)
-    true = Enum.sort(Map.keys(route)) == ~w(address cacertfile certfile keyfile port profiles)a
+    route = closed_atoms(Map.fetch!(c, "agent"), ~w(address port data_address data_port server_name certfile keyfile cacertfile profiles)a)
+    true = Enum.sort(Map.keys(route)) == ~w(address cacertfile certfile data_address data_port keyfile port profiles server_name)a
     host = Map.fetch!(c, "host_id")
     module = case provider do "direct" -> SubRemote; "independent" -> SubIndRemote end
     {:ok, client} = apply(module, :client, [[route: {:agent, host}, routes: %{host => route}]])

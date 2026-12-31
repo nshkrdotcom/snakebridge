@@ -30,6 +30,7 @@ defmodule SnakeBridge.Foundation.Runner do
     report = Report.seal(%{"schema" => "snakebridge.foundation.results/1", "selection" => selection,
       "required_sha256" => Registry.digest(), "host_manifest_sha256" => Manifest.hash(Manifest.bytes!(host_path)),
       "source_identity" => sources, "source_revisions" => revisions, "host" => Host.identity(host),
+      "native_identity" => Manifest.native_identity!(),
       "seed" => host["seed"], "tool_observations" => tool_observations,
       "results" => results, "state" => Report.state(results), "scope" => spec["result_scope"]})
     Report.valid!(report, spec, output)
@@ -133,7 +134,7 @@ defmodule SnakeBridge.Foundation.Runner do
           "--coordinate", selected, "--output", result_path], @project, root)
         result = Manifest.json!(result_path)
         validate_fixture!(result, row, ctx)
-        value = passed(row, [command], [Report.artifact(result_path, ctx.output)], result["observations"], "complete")
+        value = passed(row, [command], [Report.artifact(result_path, ctx.output)], result["observations"], result["cleanup"])
         value = Map.put(value, "procedure", Map.merge(value["procedure"], %{"barriers" => result["barriers"], "seed" => ctx.host["seed"]}))
         {value, Map.put(cache, key, value)}
     end
@@ -207,7 +208,7 @@ defmodule SnakeBridge.Foundation.Runner do
       "--host", ctx.host_path, "--output", result_path], @project, root)
     report = Manifest.json!(result_path)
     validate_fixture!(report, row, ctx)
-    {passed(row, [command], [Report.artifact(result_path, ctx.output)], report["observations"], "complete"), cache}
+    {passed(row, [command], [Report.artifact(result_path, ctx.output)], report["observations"], report["cleanup"]), cache}
   end
 
   defp owner(%{"owner" => "sub"} = row, ctx, cache) do
@@ -223,7 +224,7 @@ defmodule SnakeBridge.Foundation.Runner do
       "--host", input["path"], "--output", result_path], ctx.host["repositories"]["sub"]["root"], root)
     report = Manifest.json!(result_path)
     validate_fixture!(report, row, ctx)
-    {passed(row, [command], [Report.artifact(result_path, ctx.output)], report["observations"], "complete"), cache}
+    {passed(row, [command], [Report.artifact(result_path, ctx.output)], report["observations"], report["cleanup"]), cache}
   end
 
   defp owner(row, ctx, cache) do
@@ -234,11 +235,12 @@ defmodule SnakeBridge.Foundation.Runner do
     if name, do: Host.input!(ctx.host, name)
     root = directory(ctx, row["id"])
     result_path = Path.join(root, "assertions.json")
+    coordinate = Manifest.write!(Path.join(root, "coordinate.json"), row)
     {command, _} = command!(ctx, "mix", ["run", "--no-start", source, "--case", row["case_id"],
-      "--host", ctx.host_path, "--output", result_path], @project, root)
+      "--host", ctx.host_path, "--coordinate", coordinate, "--output", result_path], @project, root)
     report = Manifest.json!(result_path)
     validate_fixture!(report, row, ctx)
-    {passed(row, [command], [Report.artifact(result_path, ctx.output)], report["observations"], "complete"), cache}
+    {passed(row, [command], [Report.artifact(result_path, ctx.output)], report["observations"], report["cleanup"]), cache}
   end
 
   def validate_fixture!(report, row, ctx) do
@@ -248,7 +250,11 @@ defmodule SnakeBridge.Foundation.Runner do
     true = report["source_identity"] == ctx.source_identity
     true = Enum.sort(report["witnesses"]) == Enum.sort(row["witnesses"])
     true = Enum.uniq(report["witnesses"]) == report["witnesses"]
-    true = report["cleanup"] in ~w(complete not_owned retained) and is_map(report["observations"])
+    # A negative history may retain an original obligation while it is running.
+    # A successful fixture must either observe that obligation's actual release
+    # or establish that it never owned it. Retained debt cannot become a clean
+    # parent result merely because the assertion process returned.
+    true = report["cleanup"] in ~w(complete not_owned) and is_map(report["observations"])
     true = is_list(report["barriers"]) and length(report["barriers"]) <= 128
     report
   end

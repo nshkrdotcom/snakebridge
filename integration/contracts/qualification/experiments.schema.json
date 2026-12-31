@@ -1,0 +1,4950 @@
+{
+  "schema": "snake.foundation.experiments/1",
+  "scope": "exact causal experiment cells; joined Q families require their complete separate coordinates",
+  "coordinates": [
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.local.direct.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.local.direct.custody_only.lean",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.local.direct.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.local.direct.managed.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.local.independent.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.local.independent.custody_only.lean",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.local.independent.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.local.independent.managed.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.remote.direct.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.remote.direct.custody_only.lean",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.remote.direct.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.remote.direct.managed.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.remote.independent.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.remote.independent.custody_only.lean",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.remote.independent.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-pc-windows-msvc.native.remote.independent.managed.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.local.direct.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.local.direct.custody_only.lean",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.local.direct.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.local.direct.managed.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.local.independent.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.local.independent.custody_only.lean",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.local.independent.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.local.independent.managed.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.remote.direct.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.remote.direct.custody_only.lean",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.remote.direct.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.remote.direct.managed.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.remote.independent.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.remote.independent.custody_only.lean",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.remote.independent.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.aarch64-unknown-linux-gnu.native.remote.independent.managed.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.local.direct.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.local.direct.custody_only.lean",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.local.direct.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.local.direct.managed.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.local.independent.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.local.independent.custody_only.lean",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.local.independent.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.local.independent.managed.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.remote.direct.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.remote.direct.custody_only.lean",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.remote.direct.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.remote.direct.managed.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.remote.independent.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.remote.independent.custody_only.lean",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.remote.independent.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-pc-windows-msvc.native.remote.independent.managed.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.local.direct.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.local.direct.custody_only.lean",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.local.direct.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.local.direct.managed.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.local.independent.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.local.independent.custody_only.lean",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.local.independent.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.local.independent.managed.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.remote.direct.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.remote.direct.custody_only.lean",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.remote.direct.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.remote.direct.managed.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation",
+        "lease_one_second"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.remote.independent.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.remote.independent.custody_only.lean",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "lean",
+        "language": null,
+        "carrier": null
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "disabled_zero",
+        "lean_refusal"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.remote.independent.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": null,
+        "carrier": "native_diagnostic"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-A",
+      "owner": "sub",
+      "coordinate": {
+        "id": "EXP-A.x86_64-unknown-linux-gnu.native.remote.independent.managed.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": null,
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "closure",
+        "acquisition_barrier",
+        "guardian_death",
+        "blocked_data",
+        "protected_challenge",
+        "stop_while_held",
+        "old_eof",
+        "handshake_saturation"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.python.local.direct.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.python.local.direct.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.python.local.independent.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.python.local.independent.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.python.remote.direct.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.python.remote.direct.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.python.remote.independent.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.python.remote.independent.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.rust.local.direct.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.rust.local.direct.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.rust.local.independent.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.rust.local.independent.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.rust.remote.direct.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.rust.remote.direct.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.rust.remote.independent.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-pc-windows-msvc.rust.remote.independent.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.python.local.direct.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.python.local.direct.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.python.local.independent.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.python.local.independent.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.python.remote.direct.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.python.remote.direct.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.python.remote.independent.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.python.remote.independent.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.rust.local.direct.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.rust.local.direct.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.rust.local.independent.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.rust.local.independent.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.rust.remote.direct.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.rust.remote.direct.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.rust.remote.independent.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.aarch64-unknown-linux-gnu.rust.remote.independent.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.python.local.direct.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.python.local.direct.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.python.local.independent.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.python.local.independent.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.python.remote.direct.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.python.remote.direct.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.python.remote.independent.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.python.remote.independent.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.rust.local.direct.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.rust.local.direct.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.rust.local.independent.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.rust.local.independent.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.rust.remote.direct.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.rust.remote.direct.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.rust.remote.independent.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-pc-windows-msvc.rust.remote.independent.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.python.local.direct.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.python.local.direct.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.python.local.independent.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.python.local.independent.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.python.remote.direct.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.python.remote.direct.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.python.remote.independent.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.python.remote.independent.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.rust.local.direct.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.rust.local.direct.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.rust.local.independent.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.rust.local.independent.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.rust.remote.direct.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.rust.remote.direct.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "direct",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.rust.remote.independent.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route"
+      ]
+    },
+    {
+      "experiment": "EXP-B",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-B.x86_64-unknown-linux-gnu.rust.remote.independent.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "one_shot_bootstrap",
+        "owned_accept_tls",
+        "mtls",
+        "identity_refusals",
+        "bootstrap_partial_failure",
+        "original_cleanup",
+        "two_host_numeric_route",
+        "diagnostic_pressure"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.python.local.independent.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.python.local.independent.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.python.local.independent.managed.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.python.remote.independent.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.python.remote.independent.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.python.remote.independent.managed.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.rust.local.independent.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.rust.local.independent.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.rust.local.independent.managed.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.rust.remote.independent.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.rust.remote.independent.hybrid.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-pc-windows-msvc.rust.remote.independent.managed.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.python.local.independent.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.python.local.independent.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.python.local.independent.managed.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.python.remote.independent.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.python.remote.independent.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.python.remote.independent.managed.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.rust.local.independent.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.rust.local.independent.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.rust.local.independent.managed.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.rust.remote.independent.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.rust.remote.independent.hybrid.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.aarch64-unknown-linux-gnu.rust.remote.independent.managed.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.python.local.independent.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.python.local.independent.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.python.local.independent.managed.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.python.remote.independent.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.python.remote.independent.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.python.remote.independent.managed.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.rust.local.independent.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.rust.local.independent.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.rust.local.independent.managed.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.rust.remote.independent.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.rust.remote.independent.hybrid.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-pc-windows-msvc.rust.remote.independent.managed.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.python.local.independent.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.python.local.independent.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.python.local.independent.managed.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.python.remote.independent.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.python.remote.independent.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.python.remote.independent.managed.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.rust.local.independent.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.rust.local.independent.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.rust.local.independent.managed.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.rust.remote.independent.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.rust.remote.independent.hybrid.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "hybrid",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-C",
+      "owner": "snakepit",
+      "coordinate": {
+        "id": "EXP-C.x86_64-unknown-linux-gnu.rust.remote.independent.managed.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "remote",
+        "custody": "independent",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "two_controllers",
+        "old_socket_live",
+        "actual_new_epoch",
+        "cleanup_only_successor",
+        "old_permitted_window",
+        "accepted_write_before_takeover",
+        "stale_new_write_refused",
+        "original_guest_expiry",
+        "one_use",
+        "old_debt",
+        "new_process"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.aarch64-pc-windows-msvc.python.local.direct.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.aarch64-pc-windows-msvc.python.local.direct.managed.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.aarch64-pc-windows-msvc.rust.local.direct.custody_only.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.aarch64-pc-windows-msvc.rust.local.direct.managed.full",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.aarch64-unknown-linux-gnu.python.local.direct.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.aarch64-unknown-linux-gnu.python.local.direct.managed.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.aarch64-unknown-linux-gnu.rust.local.direct.custody_only.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.aarch64-unknown-linux-gnu.rust.local.direct.managed.full",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.x86_64-pc-windows-msvc.python.local.direct.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.x86_64-pc-windows-msvc.python.local.direct.managed.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.x86_64-pc-windows-msvc.rust.local.direct.custody_only.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.x86_64-pc-windows-msvc.rust.local.direct.managed.full",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.x86_64-unknown-linux-gnu.python.local.direct.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.x86_64-unknown-linux-gnu.python.local.direct.managed.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "python",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.x86_64-unknown-linux-gnu.rust.local.direct.custody_only.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "custody_only",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-D",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-D.x86_64-unknown-linux-gnu.rust.local.direct.managed.full",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "local",
+        "custody": "direct",
+        "interaction": "managed",
+        "variant": "full",
+        "language": "rust",
+        "carrier": "stdio"
+      },
+      "witnesses": [
+        "native_oracle",
+        "idempotent_effect",
+        "nonidempotent_effect",
+        "durable_effect_barrier",
+        "result_loss",
+        "no_replay",
+        "new_explicit_attempt",
+        "copied_result_preserved",
+        "caller_before_claim",
+        "caller_after_dispatch",
+        "caller_after_effect",
+        "original_deadline",
+        "finalizer_debt"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.aarch64-pc-windows-msvc.python.linked",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "linked",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.aarch64-pc-windows-msvc.python.reflection",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "reflection",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.aarch64-pc-windows-msvc.rust.linked",
+        "target": "aarch64-pc-windows-msvc",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "linked",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.aarch64-unknown-linux-gnu.python.linked",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "linked",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.aarch64-unknown-linux-gnu.python.reflection",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "reflection",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.aarch64-unknown-linux-gnu.rust.linked",
+        "target": "aarch64-unknown-linux-gnu",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "linked",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.x86_64-pc-windows-msvc.python.linked",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "linked",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.x86_64-pc-windows-msvc.python.reflection",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "reflection",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.x86_64-pc-windows-msvc.rust.linked",
+        "target": "x86_64-pc-windows-msvc",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "linked",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.x86_64-unknown-linux-gnu.python.linked",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "linked",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.x86_64-unknown-linux-gnu.python.reflection",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "python",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "reflection",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    },
+    {
+      "experiment": "EXP-E",
+      "owner": "snakebridge",
+      "coordinate": {
+        "id": "EXP-E.x86_64-unknown-linux-gnu.rust.linked",
+        "target": "x86_64-unknown-linux-gnu",
+        "route": "external",
+        "custody": null,
+        "interaction": null,
+        "variant": null,
+        "language": "rust",
+        "carrier": "tls"
+      },
+      "witnesses": [
+        "detached_no_sub",
+        "external_owner",
+        "mtls_dial",
+        "same_native_oracle",
+        "linked",
+        "negative_admission",
+        "disconnect_no_kill",
+        "one_use_all_exits",
+        "new_process",
+        "effect_loss",
+        "finalizer_debt",
+        "healthy_sibling"
+      ]
+    }
+  ]
+}

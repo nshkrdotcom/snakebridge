@@ -77,21 +77,98 @@ defmodule SnakeBridge.Qualification.Manifest do
   def host! do
     case :os.type() do {:unix,:linux} -> "linux"; {:win32,_} -> "windows"; _ -> raise "unsupported native host" end
   end
-  def target! do
-    arch = to_string(:erlang.system_info(:system_architecture))
-    cond do
-      String.starts_with?(arch,"x86_64") and host!()=="linux" -> "x86_64-unknown-linux-gnu"
-      String.starts_with?(arch,"aarch64") and host!()=="linux" -> "aarch64-unknown-linux-gnu"
-      (String.starts_with?(arch,"win32") or String.starts_with?(arch,"x86_64")) and host!()=="windows" ->
-        case :erlang.system_info(:wordsize) do 8 -> windows_target!(); _ -> raise "unsupported pointer width" end
-      String.starts_with?(arch,"aarch64") and host!()=="windows" -> "aarch64-pc-windows-msvc"
-      true -> raise "unsupported native target"
+  def target!, do: native_identity!()["target"]
+
+  def native_identity! do
+    os = host!()
+    beam = to_string(:erlang.system_info(:system_architecture))
+    true = :erlang.system_info(:wordsize) == 8
+    {architecture, observation, probe} = case os do
+      "linux" ->
+        # /proc/self/exe is the running VM, not a caller-supplied binary path.
+        {:ok, io} = :file.open(~c"/proc/self/exe", [:read, :binary, :raw])
+        header = try do {:ok, bytes} = :file.pread(io, 0, 20); bytes after :ok = :file.close(io) end
+        <<0x7F, "ELF", 2, 1, _::binary-size(12), machine::little-unsigned-16>> = header
+        architecture = case machine do 62 -> "x86_64"; 183 -> "aarch64" end
+        executable = System.find_executable("uname") || raise "native kernel query tool unavailable"
+        command = SnakeBridge.Qualification.Command.run(Path.expand(executable), ["-m"], File.cwd!(), 10_000, 4096)
+        true = command.status == "passed" and command.cleanup == "root_exit_observed"
+        kernel_machine = String.trim(command.output)
+        true = kernel_machine == architecture and String.starts_with?(beam, architecture)
+        true = String.contains?(beam, "linux-gnu")
+        kernel = File.read!("/proc/sys/kernel/osrelease")
+        true = byte_size(kernel) <= 4096 and not String.contains?(String.downcase(kernel), "microsoft")
+        {architecture, %{"elf_machine" => machine, "kernel_machine" => kernel_machine,
+          "kernel_release" => String.trim(kernel), "header_sha256" => hash(header)},
+          Map.drop(command, [:output]) |> Map.new(fn {key, value} -> {to_string(key), value} end)}
+      "windows" ->
+        script = Path.expand("../../qualification/native-host.ps1", __DIR__)
+        executable = System.find_executable("powershell.exe") || raise "native Windows PowerShell unavailable"
+        pid = to_string(:os.getpid())
+        true = Regex.match?(~r/\A[1-9][0-9]*\z/, pid)
+        command = SnakeBridge.Qualification.Command.run(Path.expand(executable),
+          ["-NoProfile", "-NonInteractive", "-File", script, "-TargetProcessId", pid], File.cwd!(), 10_000, 4096)
+        true = command.status == "passed" and command.cleanup == "root_exit_observed"
+        observed = command.output |> String.trim() |> decode!()
+        exact!(observed, ~w(schema process_id process_machine native_machine architecture emulated))
+        true = observed["schema"] == "snakebridge.native-machine/1" and observed["process_id"] == String.to_integer(pid)
+        true = observed["process_machine"] == 0 and observed["emulated"] == false
+        architecture = case observed["native_machine"] do 0x8664 -> "x86_64"; 0xAA64 -> "aarch64" end
+        true = observed["architecture"] == architecture
+        true = String.starts_with?(beam, architecture) or String.starts_with?(beam, "win32")
+        probe = Map.drop(command, [:output]) |> Map.new(fn {key, value} -> {to_string(key), value} end)
+        {architecture, observed, Map.put(probe, "source_sha256", hash(bytes!(script)))}
     end
+    target = architecture <> if(os == "linux", do: "-unknown-linux-gnu", else: "-pc-windows-msvc")
+    %{"schema" => "snakebridge.native-host/1", "os" => os, "target" => target,
+      "architecture" => architecture, "beam_architecture" => beam, "wordsize" => 8,
+      "native" => true, "emulated" => false, "observation" => observation, "probe" => probe}
   end
-  defp windows_target! do
-    # Actual native OS architecture; WOW64/emulation cannot fill the ARM64 cell.
-    if System.get_env("PROCESSOR_ARCHITEW6432") not in [nil, ""], do: raise "emulated Windows VM cannot qualify native target"
-    case System.get_env("PROCESSOR_ARCHITECTURE") do "AMD64" -> "x86_64-pc-windows-msvc"; "ARM64" -> "aarch64-pc-windows-msvc"; _ -> raise "unknown Windows native architecture" end
+
+  def native_identity_valid!(identity, target) do
+    exact!(identity, ~w(schema os target architecture beam_architecture wordsize native emulated observation probe))
+    true = identity["schema"] == "snakebridge.native-host/1" and identity["target"] == target
+    true = identity["native"] == true and identity["emulated"] == false and identity["wordsize"] == 8
+    true = identity["architecture"] in ~w(x86_64 aarch64)
+    suffix = case identity["os"] do "linux" -> "-unknown-linux-gnu"; "windows" -> "-pc-windows-msvc" end
+    true = target == identity["architecture"] <> suffix
+    probe = identity["probe"]
+    keys = ~w(argv cleanup elapsed_ms executable_sha256 exit_code original_os_pid reason status)
+    exact!(probe, if(identity["os"] == "windows", do: ["source_sha256" | keys], else: keys))
+    true = probe["status"] == "passed" and probe["cleanup"] == "root_exit_observed" and probe["exit_code"] == 0
+    true = digest?(probe["executable_sha256"]) and probe["reason"] == "exit"
+    true = is_integer(probe["original_os_pid"]) and probe["original_os_pid"] > 0
+    true = is_integer(probe["elapsed_ms"]) and probe["elapsed_ms"] >= 0 and is_list(probe["argv"])
+    true = is_binary(identity["beam_architecture"]) and byte_size(identity["beam_architecture"]) in 1..256
+    observed = identity["observation"]
+    case identity["os"] do
+      "linux" ->
+        exact!(observed, ~w(elf_machine kernel_machine kernel_release header_sha256))
+        true = observed["elf_machine"] == if(identity["architecture"] == "x86_64", do: 62, else: 183)
+        true = observed["kernel_machine"] == identity["architecture"] and digest?(observed["header_sha256"])
+        true = probe["argv"] == ["-m"]
+        true = String.starts_with?(identity["beam_architecture"], identity["architecture"]) and String.contains?(identity["beam_architecture"], "linux-gnu")
+        true = is_binary(observed["kernel_release"]) and byte_size(observed["kernel_release"]) in 1..4096
+        false = String.contains?(String.downcase(observed["kernel_release"]), "microsoft")
+      "windows" ->
+        exact!(observed, ~w(schema process_id process_machine native_machine architecture emulated))
+        true = observed["schema"] == "snakebridge.native-machine/1" and observed["process_id"] > 0
+        true = observed["process_machine"] == 0 and observed["emulated"] == false
+        true = observed["architecture"] == identity["architecture"]
+        true = observed["native_machine"] == if(identity["architecture"] == "x86_64", do: 0x8664, else: 0xAA64)
+        true = digest?(probe["source_sha256"])
+    end
+    identity
+  end
+
+  def verify_native_identity!(captured) do
+    native_identity_valid!(captured, captured["target"])
+    actual = native_identity!()
+    true = Map.drop(actual, ~w(observation probe)) == Map.drop(captured, ~w(observation probe))
+    true = Map.drop(actual["observation"], ["process_id"]) == Map.drop(captured["observation"], ["process_id"])
+    true = actual["probe"]["executable_sha256"] == captured["probe"]["executable_sha256"]
+    true = actual["probe"]["source_sha256"] == captured["probe"]["source_sha256"]
+    :ok
   end
 end
 

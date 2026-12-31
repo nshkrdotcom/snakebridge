@@ -2,6 +2,7 @@
 _created_boxes = 0
 _created_cursors = 0
 _closed_cursors = 0
+_broken_close_attempts = 0
 
 
 class Box:
@@ -37,6 +38,17 @@ class Cursor:
         self.closed = True
         _closed_cursors += 1
         return False  # Normal completion has the declared close meaning.
+
+
+class BrokenCursor(Cursor):
+    def close(self):
+        global _broken_close_attempts
+        _broken_close_attempts += 1
+        raise RuntimeError("foreign finalizer has not completed")
+
+
+def broken_stats():
+    return _broken_close_attempts
 
 
 def echo(value="omitted", **kwargs):

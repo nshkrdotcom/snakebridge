@@ -30,8 +30,9 @@ defmodule SnakeBridge.Observer.Signing do
         {profile["release_script"], profile["release_script_sha256"]}] do
       true = digest == fingerprint!(path)
     end
+    target = native_target!(profile)
     args = ["-NoProfile", "-NonInteractive", "-File", profile["release_script"],
-      "-Path", executable, "-Target", target!(), "-SignTool", profile["signtool"],
+      "-Path", executable, "-Target", target, "-SignTool", profile["signtool"],
       "-Thumbprint", profile["publisher_thumbprint"], "-PolicyId", profile["policy_id"]]
     args = if verify_only or language == "python", do: args ++ ["-VerifyOnly"], else: args ++ [
       "-StoreLocation", profile["store_location"], "-StoreName", profile["store_name"],
@@ -45,7 +46,7 @@ defmodule SnakeBridge.Observer.Signing do
       true = digest == fingerprint!(path)
     end
     receipt = output |> String.split("\n", trim: true) |> List.last() |> JSON.decode!()
-    validate_receipt!(receipt, executable, profile, target!())
+    validate_receipt!(receipt, executable, profile, target)
     {:ok, receipt}
   end
 
@@ -91,11 +92,22 @@ defmodule SnakeBridge.Observer.Signing do
   defp absolute?(value), do: is_binary(value) and byte_size(value) in 1..4096 and Path.type(value) == :absolute and
     not String.contains?(value, <<0>>) and Enum.all?(Path.split(value), &(&1 not in [".", ".."]))
   defp digest?(value), do: is_binary(value) and Regex.match?(~r/\A[0-9a-f]{64}\z/, value)
-  defp target! do
-    if System.get_env("PROCESSOR_ARCHITEW6432") not in [nil, ""], do: raise(ArgumentError, "native Windows release host required")
-    case System.get_env("PROCESSOR_ARCHITECTURE") do
-      "AMD64" -> "x86_64-pc-windows-msvc"
-      "ARM64" -> "aarch64-pc-windows-msvc"
+  defp native_target!(profile) do
+    true = :erlang.system_info(:wordsize) == 8
+    # Query the actual BEAM process through IsWow64Process2. Inherited
+    # PROCESSOR_ARCHITECTURE/W6432 strings cannot grant native-target status.
+    script = Path.join(to_string(:code.priv_dir(:snakebridge_observer)), "windows/native-host.ps1") |> Path.expand()
+    source_pin = fingerprint!(script)
+    original_pid = :os.getpid() |> to_string() |> String.to_integer()
+    observed = run!(profile["powershell"], ["-NoProfile", "-NonInteractive", "-File", script,
+      "-TargetProcessId", Integer.to_string(original_pid)], 10_000) |> String.trim() |> JSON.decode!()
+    true = source_pin == fingerprint!(script)
+    true = Enum.sort(Map.keys(observed)) == ~w(architecture emulated native_machine process_id process_machine schema)
+    true = observed["schema"] == "snakebridge.native-machine/1" and observed["process_id"] == original_pid
+    true = observed["process_machine"] == 0 and observed["emulated"] == false
+    case {observed["architecture"], observed["native_machine"]} do
+      {"x86_64", 0x8664} -> "x86_64-pc-windows-msvc"
+      {"aarch64", 0xAA64} -> "aarch64-pc-windows-msvc"
       _ -> raise ArgumentError, "unsupported native Windows release target"
     end
   end
@@ -112,11 +124,12 @@ defmodule SnakeBridge.Observer.Signing do
       _ -> raise ArgumentError, "release-signing tool changed during verification"
     end
   end
-  defp run!(executable, args) do
+  defp run!(executable, args, timeout_ms \\ 600_000) do
+    ending = System.monotonic_time(:millisecond)+timeout_ms
     port = Port.open({:spawn_executable, executable}, [:binary, :exit_status, :use_stdio, :stderr_to_stdout, :hide, {:args, args}])
     {:os_pid, original_pid} = Port.info(port, :os_pid)
     try do
-      wait!(port, System.monotonic_time(:millisecond)+600_000, 0, [], original_pid)
+      wait!(port, ending, 0, [], original_pid)
     after
       if Port.info(port), do: Port.close(port)
     end

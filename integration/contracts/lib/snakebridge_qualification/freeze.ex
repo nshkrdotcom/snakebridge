@@ -18,8 +18,9 @@ defmodule SnakeBridge.Qualification.Freeze do
       {name, %{"executable" => Path.expand(executable), "sha256" => result.executable_sha256,
         "argv" => configured["args"], "observation" => result.output}}
     end)
+    native = Manifest.native_identity!()
     record = %{"schema" => "snakebridge.ffi.tools/1", "state" => "executed_passed", "host" => Manifest.host!(),
-      "target" => Manifest.target!(), "host_id" => input["host_id"], "elixir" => System.version(),
+      "target" => native["target"], "native_identity" => native, "host_id" => input["host_id"], "elixir" => System.version(),
       "otp" => "29.1.2", "tools" => tools, "python_environment" => %{
         "root" => Path.expand(input["python_environment"]), "inventory" => Manifest.complete_tree!(input["python_environment"])}, "rust_observer" => Manifest.commitment!(Path.expand(input["rust_observer"]))}
     Manifest.write!(output, record)
@@ -77,6 +78,10 @@ defmodule SnakeBridge.Qualification.Freeze do
     record |> Map.drop(["frozen_id", "source_roots"])
     |> Map.update!("toolchains", fn hosts -> Map.new(hosts, fn {host, receipt} ->
       receipt = Map.update!(receipt, "tools", fn tools -> Map.new(tools, fn {name, tool} -> {name, Map.delete(tool, "executable")} end) end)
+      receipt = Map.update!(receipt, "native_identity", fn identity ->
+        identity |> Map.update!("probe", &Map.drop(&1, ~w(argv elapsed_ms original_os_pid)))
+          |> Map.update!("observation", &Map.delete(&1, "process_id"))
+      end)
       {host, receipt |> Map.update!("rust_observer", &Map.delete(&1, "path")) |> Map.update!("python_environment", &Map.delete(&1, "root"))}
     end) end)
     |> then(fn value -> Enum.reduce(~w(protocol policy package_artifacts package_results oracle_inventory), value,
@@ -121,6 +126,7 @@ defmodule SnakeBridge.Qualification.Freeze do
     runtime!()
     frozen = record["toolchains"][Manifest.host!()]
     true = frozen["target"] == Manifest.target!() and frozen["host_id"] == host["host_id"]
+    :ok = Manifest.verify_native_identity!(frozen["native_identity"])
     for name <- @tools do
       path = Map.fetch!(host, name)
       true = Manifest.hash(Manifest.bytes!(path, 536_870_912)) == frozen["tools"][name]["sha256"]
@@ -135,9 +141,10 @@ defmodule SnakeBridge.Qualification.Freeze do
     records = Enum.map(paths, &Manifest.json!/1)
     true = Enum.sort(Enum.map(records, & &1["host"])) == ~w(linux windows)
     Map.new(records, fn record ->
-      Manifest.exact!(record, ~w(schema state host target host_id elixir otp tools rust_observer python_environment))
+      Manifest.exact!(record, ~w(schema state host target native_identity host_id elixir otp tools rust_observer python_environment))
       true = record["schema"] == "snakebridge.ffi.tools/1" and record["state"] == "executed_passed"
       true = record["elixir"] == "1.20.5" and record["otp"] == "29.1.2"
+      Manifest.native_identity_valid!(record["native_identity"], record["target"])
       true = Enum.sort(Map.keys(record["tools"])) == @tools
       for {name, tool} <- record["tools"] do
         Manifest.exact!(tool, ~w(executable sha256 argv observation))

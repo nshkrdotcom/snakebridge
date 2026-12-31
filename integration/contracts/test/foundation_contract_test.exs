@@ -1,6 +1,6 @@
 defmodule SnakeBridge.FoundationContractTest do
   use ExUnit.Case, async: true
-  alias SnakeBridge.Foundation.{Host, Registry, Report}
+  alias SnakeBridge.Foundation.{Host, Registry, Report, Runner}
   alias SnakeBridge.Qualification.Manifest
 
   @tag :tmp_dir
@@ -17,9 +17,10 @@ defmodule SnakeBridge.FoundationContractTest do
       Registry.select!("all", host, required)
     end
     combined = Enum.concat(partitions)
-    assert length(combined) == 454
-    assert length(Enum.uniq_by(combined, & &1["id"])) == 454
-    assert Enum.sort(Enum.map(combined, & &1["id"])) == Enum.sort(Enum.map(required["coordinates"], & &1["id"]))
+    assert length(combined) == 474
+    assert length(Enum.uniq_by(combined, & &1["id"])) == 474
+    assert Enum.sort(Enum.map(combined, & &1["id"])) == Enum.sort(Enum.map(Registry.all_coordinates(required), & &1["id"]))
+    assert Enum.count(combined, &(&1["owner"] == "experiment")) == 20
     path = Manifest.write!(Path.join(root, "reduced.json"), Map.update!(required, "coordinates", &tl/1))
     assert_raise MatchError, fn -> Registry.required!(path) end
   end
@@ -54,6 +55,25 @@ defmodule SnakeBridge.FoundationContractTest do
     assert_raise MatchError, fn -> Report.valid!(Report.seal(escaped), spec, root) end
     retained = update_in(record, ["results"], fn [row] -> [put_in(row, ["cleanup", "state"], "retained")] end)
     assert_raise MatchError, fn -> Report.valid!(Report.seal(retained), spec, root) end
+  end
+
+  test "a returned fixture cannot turn retained original cleanup into a clean parent cell" do
+    host = %{"target" => hd(Registry.targets()), "os" => "linux", "seed" => 19}
+    [row] = Registry.select!("Q-01", host)
+    identity = Map.new(~w(sub snakepit snakebridge), &{&1, Manifest.hash(&1)})
+    context = %{host: host, source_identity: identity}
+    report = %{"schema" => "snakebridge.foundation.assertions/1", "case_id" => row["case_id"],
+      "target" => host["target"], "state" => "executed_passed", "seed" => host["seed"],
+      "source_identity" => identity, "witnesses" => row["witnesses"],
+      "observations" => %{"scope" => "isolated receipt-validation unit input"},
+      "barriers" => ["actual_owned_retirement"], "cleanup" => "complete"}
+    assert Runner.validate_fixture!(report, row, context) == report
+    assert Runner.validate_fixture!(%{report | "cleanup" => "not_owned"}, row, context)
+    for retained <- ~w(retained unresolved closing) do
+      assert_raise MatchError, fn ->
+        Runner.validate_fixture!(%{report | "cleanup" => retained}, row, context)
+      end
+    end
   end
 
   @tag :tmp_dir
@@ -115,6 +135,17 @@ defmodule SnakeBridge.FoundationContractTest do
       "host_manifest_sha256" => Manifest.hash(Manifest.bytes!(host_path)), "source_identity" => Map.new(repos, fn {k,r} -> {k,r["source_sha256"]} end),
       "source_revisions" => Map.new(repos, fn {k,r} -> {k,r["head"]} end), "host" => Host.identity(host), "seed" => host["seed"],
       "tool_observations" => %{"python" => Report.artifact(tool_path, root)}, "results" => [row], "state" => "executed_passed", "scope" => spec["result_scope"]}
+    # Deliberately synthetic validator input; this is never executed or offered
+    # as native-machine evidence. Actual runs obtain the independent OS query.
+    native = %{"schema" => "snakebridge.native-host/1", "os" => "linux", "target" => host["target"],
+      "architecture" => "x86_64", "beam_architecture" => "x86_64-pc-linux-gnu", "wordsize" => 8,
+      "native" => true, "emulated" => false,
+      "observation" => %{"elf_machine" => 62, "kernel_machine" => "x86_64",
+        "kernel_release" => "synthetic-validator-only", "header_sha256" => tool_hash},
+      "probe" => %{"status" => "passed", "cleanup" => "root_exit_observed", "exit_code" => 0,
+        "executable_sha256" => tool_hash, "argv" => ["-m"], "elapsed_ms" => 0,
+        "original_os_pid" => 1, "reason" => "exit"}}
+    record = Map.put(record, "native_identity", native)
     {Report.seal(record), spec}
   end
 end

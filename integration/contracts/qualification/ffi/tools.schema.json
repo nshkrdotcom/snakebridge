@@ -463,6 +463,66 @@
             "inventory"
           ],
           "additionalProperties": false
+        },
+        "native_identity": {
+          "type": "object",
+          "required": [
+            "schema",
+            "os",
+            "target",
+            "architecture",
+            "beam_architecture",
+            "wordsize",
+            "native",
+            "emulated",
+            "observation",
+            "probe"
+          ],
+          "properties": {
+            "schema": {
+              "const": "snakebridge.native-host/1"
+            },
+            "os": {
+              "enum": [
+                "linux",
+                "windows"
+              ]
+            },
+            "target": {
+              "enum": [
+                "x86_64-unknown-linux-gnu",
+                "aarch64-unknown-linux-gnu",
+                "x86_64-pc-windows-msvc",
+                "aarch64-pc-windows-msvc"
+              ]
+            },
+            "architecture": {
+              "enum": [
+                "x86_64",
+                "aarch64"
+              ]
+            },
+            "beam_architecture": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "wordsize": {
+              "const": 8
+            },
+            "native": {
+              "const": true
+            },
+            "emulated": {
+              "const": false
+            },
+            "observation": {
+              "type": "object"
+            },
+            "probe": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "required": [
@@ -475,7 +535,8 @@
         "otp",
         "tools",
         "rust_observer",
-        "python_environment"
+        "python_environment",
+        "native_identity"
       ],
       "additionalProperties": false
     }

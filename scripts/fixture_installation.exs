@@ -24,6 +24,8 @@ defmodule FixtureInstallation do
 
   def select(%{binding: {:local, path}} = profile, _custody, :local),
     do: %{profile | binding: {:local, path <> ".local.json"}}
+  def select(%{binding: {:local, path}} = profile, _custody, {:local, bridge}) when is_binary(bridge),
+    do: %{profile | binding: {:local, path <> ".local.json"}}
   def select(%{binding: {:local, path}} = profile, %{provider: Snakepit.Sub.Independent}, :stdio),
     do: %{profile | binding: {:local, path <> ".leased.json"}}
   def select(profile, _, _), do: profile

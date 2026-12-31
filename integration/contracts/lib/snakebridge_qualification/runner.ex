@@ -49,9 +49,10 @@ defmodule SnakeBridge.Qualification.Runner do
     true = Path.type(tool_pin["path"]) == :absolute
     Manifest.verify!(tool_pin)
     tools = Manifest.json!(tool_pin["path"])
-    Manifest.exact!(tools, ~w(schema state host target host_id elixir otp tools python_environment rust_observer))
+    Manifest.exact!(tools, ~w(schema state host target native_identity host_id elixir otp tools python_environment rust_observer))
     true = tools["schema"] == "snakebridge.ffi.tools/1" and tools["state"] == "executed_passed"
     true = tools["host"] == native_host and tools["target"] == Manifest.target!()
+    :ok = Manifest.verify_native_identity!(tools["native_identity"])
     true = tools["elixir"] == "1.20.5" and tools["otp"] == "29.1.2"
     frozen_tools = %{"toolchains" => %{native_host => tools}}
     host = Map.merge(input["host_inputs"][native_host], Map.take(input, ~w(package_artifacts package_results)))

@@ -34,11 +34,20 @@ class Result(unittest.TextTestResult):
         self.observed.append({"id": test.id(), "state": "skipped"})
 
 
+def source_inventory(root):
+    paths = sorted(root.rglob("*.py"))
+    if not paths or any(path.is_symlink() for path in paths):
+        raise RuntimeError("missing or linked SDK source")
+    return [{"path": path.relative_to(root).as_posix(),
+             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in paths]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bridge", required=True)
     parser.add_argument("--pit", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--suite", choices=("guest", "observer"), default="guest")
     options = parser.parse_args()
     if sys.version_info < (3, 13):
         raise RuntimeError("Python3.13 or later required")
@@ -50,10 +59,22 @@ def main():
     for module, root in zip([snakebridge_guest, snakepit_guest], roots):
         if not Path(module.__file__).resolve().is_relative_to(root):
             raise RuntimeError("substituted SDK source")
+    source_roots = {"snakebridge_guest": roots[0], "snakepit_guest": roots[1]}
+    fixtures = ["integration/contracts/fixtures/python/reflection_fixture.py",
+                "integration/contracts/fixtures/foundation/native_reflection.py"]
+    fixture_sources = [{"path": path, "sha256": hashlib.sha256((bridge / path).read_bytes()).hexdigest()}
+                       for path in fixtures]
     files = ["core/snakebridge_runtime/test/python/test_guest.py",
              "core/snakebridge_runtime/test/python/test_linked_contract.py",
              "python/tests/test_linked.py", "python/tests/test_foundation.py",
-             "python/tests/test_application.py"]
+             "python/tests/test_application.py", "python/tests/test_application_protocol.py",
+             "python/tests/test_reflection_protocol.py"]
+    if options.suite == "observer":
+        source_roots = {"snakebridge_observe": bridge / "tools/snakebridge_observer/priv/python"}
+        files = ["tools/snakebridge_observer/test/python/" + name for name in
+                 ("test_etf.py", "test_observer.py", "test_reviewed_observer.py", "test_static_analysis.py", "test_installation.py")]
+        fixture_sources = []
+    sources = {name: source_inventory(path) for name, path in source_roots.items()}
     inventory, cases = [], unittest.TestSuite()
     for index, relative in enumerate(files):
         source = bridge / relative
@@ -69,8 +90,13 @@ def main():
         cases.addTests(selected)
     result = unittest.TextTestRunner(verbosity=2, resultclass=Result).run(cases)
     valid = result.wasSuccessful() and not result.skipped and len(result.observed) == result.testsRun
-    record = {"schema": "snakebridge.foundation.python/1", "python": sys.version,
+    unchanged = sources == {name: source_inventory(path) for name, path in source_roots.items()}
+    unchanged = unchanged and all(item["sha256"] == hashlib.sha256((bridge / item["path"]).read_bytes()).hexdigest()
+                                  for item in inventory + fixture_sources)
+    valid = valid and unchanged
+    record = {"schema": "snakebridge.foundation.python/1" if options.suite == "guest" else "snakebridge.foundation.observer-python/1", "python": sys.version,
               "state": "executed_passed" if valid else "executed_failed", "files": inventory,
+              "sdk_sources": sources, "fixture_sources": fixture_sources, "sources_unchanged": unchanged,
               "tests": result.observed, "test_count": result.testsRun,
               "failures": len(result.failures) + len(result.errors), "skipped": len(result.skipped)}
     with Path(options.output).open("x", encoding="utf8") as stream:

@@ -206,7 +206,9 @@ defmodule LinkedTest do
 
             {pid, ctx} = Live.ready(opts, 10_000)
             Live.check(@lang, ctx)
-            assert %{state: %{available: %{stdout: 0}, offset: 84}} = :sys.get_state(pid)
+            # Bootstrap is a separate inherited one-shot pipe. No SP2/stdin
+            # prefix is written to establish the local application carrier.
+            assert %{state: %{available: %{stdout: 0}, offset: 0}} = :sys.get_state(pid)
             {pid, ctx}
           else
             Live.start(@lang, "failure")
@@ -215,8 +217,9 @@ defmodule LinkedTest do
         Process.unlink(pid)
         ref = Process.monitor(pid)
         {task, witness} = block(pid, @api, ctx)
-        {:monitors, monitors} = Process.info(pid, :monitors)
-        [{:process, session}] = List.delete(monitors, {:process, task.pid})
+        %{custody: %{original_handle: original}} = :sys.get_state(pid)
+        key = {original.host, original.mode, original.namespace, original.incarnation, original.id}
+        [{session, _}] = Registry.lookup(Sub.Runtime.Registry, key)
 
         case @fault do
           :endpoint ->
@@ -226,13 +229,15 @@ defmodule LinkedTest do
             Process.exit(session, :kill)
 
           :relay ->
-            %{local: {port, :ready}} = :sys.get_state(pid)
+            %{carrier: {Snakepit.Carrier.Owner, %{owner: owner}}} = :sys.get_state(pid)
+            {:links, links} = Process.info(owner, :links)
+            [port] = Enum.filter(links, &is_port/1)
             kill_port(port, "snakepit-local")
 
           _ ->
             {:links, links} = Process.info(session, :links)
             [port] = Enum.filter(links, &is_port/1)
-            kill_port(port, "subd-")
+            kill_port(port, "subd")
         end
 
         assert %{status: :unknown} = Task.await(task, 10_000)
@@ -279,15 +284,21 @@ defmodule LinkedTest do
 
   defp kill_port(port, prefix) do
     {:os_pid, os} = Port.info(port, :os_pid)
-
-    if @scope == :strong do
-      cmd =
-        "$p = Get-Process -Id #{os} -ErrorAction Stop; if ($p.ProcessName -notlike '#{prefix}*') { exit 1 }; $p.Kill()"
-
-      {_, 0} = System.cmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd])
-    else
+    unless @scope == :strong do
       assert String.starts_with?(Path.basename(File.read_link!("/proc/#{os}/exe")), prefix)
-      {_, 0} = System.cmd("/bin/kill", ["-KILL", Integer.to_string(os)])
+    end
+    # The fixed native witness pins the original process handle before its
+    # kill acknowledgement; no unbounded shell command or PID-only later kill.
+    witness = ContractWitness.open(ContractPaths.startup_fixture(), ["kill", Integer.to_string(os)], 64)
+    try do
+      assert "ready" == ContractWitness.line!(witness, 5000)
+      assert {:os_pid, ^os} = Port.info(port, :os_pid)
+      :ok = ContractWitness.acknowledge!(witness)
+      assert "exited" == ContractWitness.line!(witness, 10_000)
+      :ok = ContractWitness.acknowledge!(witness)
+      :ok = ContractWitness.exit!(witness, 5000)
+    after
+      ContractWitness.close(witness)
     end
   end
 

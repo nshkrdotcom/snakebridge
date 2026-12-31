@@ -107,9 +107,13 @@ defmodule SnakeBridge.Observer.Linked do
       (entry["preferred"] || [])
       |> Enum.map(route)
       |> Enum.reduce(%{}, fn
-        [mod, sym | _], acc when is_binary(sym) ->
-          if mod in modules and not String.starts_with?(sym, "_"),
-            do: Map.update(acc, mod, [sym], &[sym | &1]),
+        [mod | path], acc when path != [] ->
+          # Preserve the selected public route. Reducing codes.is_client_error
+          # to codes observes an Enum constructor and silently loses the
+          # actual class/static method requested by an ordinary library.
+          symbol = Enum.join(path, ".")
+          if mod in modules and Enum.all?(path, &(is_binary(&1) and not String.starts_with?(&1, "_"))),
+            do: Map.update(acc, mod, [symbol], &[symbol | &1]),
             else: acc
 
         _, acc ->

@@ -14,6 +14,7 @@ defmodule SnakeBridge.Foundation.Report do
     true = Manifest.hash(Manifest.bytes!(Path.join(directory, "host.json"))) == record["host_manifest_sha256"]
     host_input = Manifest.json!(Path.join(directory, "host.json"))
     true = record["host"] == Host.identity(host_input) and record["seed"] == host_input["seed"]
+    Manifest.native_identity_valid!(record["native_identity"], record["host"]["target"])
     true = record["scope"] == spec["result_scope"]
     configured_tools = Map.reject(host_input["tools"], fn {_, value} -> is_nil(value) end)
     true = Enum.sort(Map.keys(record["tool_observations"])) == Enum.sort(Map.keys(configured_tools))
@@ -75,7 +76,7 @@ defmodule SnakeBridge.Foundation.Report do
       true = Registry.applicable?(coordinate, host)
       true = Enum.sort(row["witnesses"]) == Enum.sort(coordinate["witnesses"])
       true = row["commands"] != [] and row["evidence"] != []
-      true = row["cleanup"]["state"] in ~w(complete not_owned retained)
+      true = row["cleanup"]["state"] in ~w(complete not_owned)
       true = row["procedure"]["executed"] == true and row["procedure"]["supported"] == true
       true = row["procedure"]["prerequisites"] == "observed"
       for command <- row["commands"] do
@@ -128,7 +129,7 @@ defmodule SnakeBridge.Foundation.Report do
     # selected aggregate directory. Duplicate successes cannot hide failures.
     rows = Enum.flat_map(records, & &1["results"])
     true = length(rows) == length(Enum.uniq_by(rows, & &1["coordinate"]["id"]))
-    expected = Map.new(spec["coordinates"], &{&1["id"], &1})
+    expected = Map.new(Registry.all_coordinates(spec), &{&1["id"], &1})
     actual = Map.new(rows, &{&1["coordinate"]["id"], &1})
     true = Enum.all?(Map.keys(actual), &Map.has_key?(expected, &1))
     missing = Map.keys(expected) -- Map.keys(actual)

@@ -45,7 +45,7 @@ defmodule SnakeBridge.Foundation.Registry do
       selection == "all" ->
         # Four native runs compose one complete matrix without repeating the
         # portable gates or the architecture-independent blind host cells.
-        Enum.filter(spec["coordinates"], fn row ->
+        Enum.filter(all_coordinates(spec), fn row ->
           applicable?(row, host) and case row["target"] do
             "portable" -> host["target"] == hd(@targets)
             nil -> String.starts_with?(host["target"], "x86_64-")
@@ -55,13 +55,20 @@ defmodule SnakeBridge.Foundation.Registry do
       selection in spec["cases"] ->
         Enum.filter(spec["coordinates"], &(&1["case_id"] == selection and applicable?(&1,host)))
       Map.has_key?(spec["experiments"], selection) ->
-        experiment = spec["experiments"][selection]
-        [%{"id" => selection <> "." <> host["target"], "case_id" => selection,
-          "owner" => "experiment", "witnesses" => experiment["witnesses"], "target" => host["target"],
-          "language" => nil, "route" => nil, "custody" => nil, "interaction" => nil,
-          "carrier" => nil, "variant" => nil, "ownership" => nil, "batch" => nil, "graph" => nil, "host" => nil}]
+        [experiment_coordinate(selection, host["target"], spec)]
       true -> raise ArgumentError, "unknown finite qualification selector"
     end
+  end
+  def all_coordinates(spec \\ required!()) do
+    experiments = for experiment <- ~w(EXP-A EXP-B EXP-C EXP-D EXP-E), target <- @targets,
+      do: experiment_coordinate(experiment, target, spec)
+    spec["coordinates"] ++ experiments
+  end
+  defp experiment_coordinate(selection, target, spec) do
+    %{"id" => selection <> "." <> target, "case_id" => selection,
+      "owner" => "experiment", "witnesses" => spec["experiments"][selection]["witnesses"], "target" => target,
+      "language" => nil, "route" => nil, "custody" => nil, "interaction" => nil,
+      "carrier" => nil, "variant" => nil, "ownership" => nil, "batch" => nil, "graph" => nil, "host" => nil}
   end
   def applicable?(row, host), do: row["target"] in [nil,"portable",host["target"]] and row["host"] in [nil,host["os"]]
 end

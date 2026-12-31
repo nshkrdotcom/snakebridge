@@ -16,6 +16,9 @@ defmodule ExampleCustody do
     route = %{
       address: s["address"],
       port: s["port"],
+      data_address: Map.fetch!(s, "data_address"),
+      data_port: Map.fetch!(s, "data_port"),
+      server_name: Map.fetch!(s, "server_name"),
       certfile: s["certfile"],
       keyfile: s["keyfile"],
       cacertfile: s["cacertfile"],

@@ -2,7 +2,7 @@
 
 This unreleased foundation checkpoint still has ordinary native-agent, Remote Direct and joined qualification-fixture work open. The selected 2.0.0 interfaces are source changes, not a completed release. Remote examples cannot establish the new target until their native owner and actual routed fixtures are completed.
 
-From the SnakeBridge root on Linux or WSL, run both generated clients against Markdown, JSON, gzip and image libraries with one command.
+From the SnakeBridge root on native Linux GNU, run both generated clients against Markdown, JSON, gzip and image libraries with one command. Native Windows MSVC has the separate commands below; WSL does not qualify a Windows target.
 
 ```sh
 ./examples/run_all.sh
@@ -15,7 +15,7 @@ The locked Python SDK dependencies are installed as non-editable packages in
 
 ## Prerequisites
 
-Keep `snakebridge`, `snakepit` and [`sub`](https://github.com/nshkrdotcom/snakepit#start-here) as sibling source checkouts. Use Elixir 1.18 or later built for OTP 28 or later, a compatible OTP runtime with Mix and Hex, a native toolchain (`cc` on Linux or MSVC on Windows), rustup with Rust 1.98.0 and Cargo, and uv for Python. Both languages use Rust to build the Sub guardian. If needed, install Hex with `mix local.hex` and the toolchain with `rustup toolchain install 1.98.0`. uv selects or downloads CPython 3.13 and manages `examples/.venv`.
+Keep `snakebridge`, `snakepit` and [`sub`](https://github.com/nshkrdotcom/snakepit#start-here) as sibling source checkouts. The frozen foundation uses Elixir 1.20.5 built for OTP 29, OTP 29.1.2, Hex 2.8.0, Rust/Cargo 1.98.0, CPython 3.13 and a native GNU or MSVC toolchain. Provision the approved offline dependency caches before preparation. Both languages use Rust to build the Sub guardian. The source-only delivery deliberately omits incompatible old generated locks; regenerate the exact owning Cargo/uv locks using the living engineering set's `REGENERATION.md`, then use the locked commands below. uv manages `examples/.venv` with the selected CPython 3.13 environment.
 
 Run `elixir examples/run.exs check` to check the tools and print their versions. Normal runs summarize preparation and show command output on failure. Missing prerequisites, failed builds, unexpected HTML or unconfirmed shutdown make the runner exit nonzero.
 
@@ -116,7 +116,7 @@ Use trusted local source and build outputs. The examples run the code you just b
 
 ## Independent custody
 
-Run `elixir examples/run.exs independent /absolute/path/to/config.json` in the same build environment. The runner selects the build before startup. Local placement uses MIX_ENV=independent with `SubInd.Local`, agent placement uses MIX_ENV=agent (`config :sub, native: false`) with `SubIndRemote` and OTP SSL (zero local native binaries or Rust required), and MIX_ENV=both combines Direct (`Sub`) and local Independent (`SubInd.Local`) from the single `apps/sub` (`:sub`) package. The example runner builds guests and needs native authoring tools. A deployed agent controller needs only the BEAM client and approved deployment material. All six cases still call the same generated operations. A failed route or missing credential fails the run.
+Run `elixir examples/run.exs independent /absolute/path/to/config.json` in the same build environment. The runner selects the build before startup. Local placement uses MIX_ENV=independent with `SubInd.Local`, agent placement uses MIX_ENV=agent (`config :sub, native: :none`) with `SubIndRemote` and OTP SSL (zero local native binaries or Rust required), and MIX_ENV=both combines Direct (`Sub`) and local Independent (`SubInd.Local`) from the single `apps/sub` (`:sub`) package. Agent configuration supplies physically separate `address`/`port` and `data_address`/`data_port` endpoints, an independent approved certificate `server_name`, three credential paths and exact `profiles` pins. Both listeners use their exact agent2 ALPN; old agent1 routes are rejected. The example runner builds guests and needs native authoring tools. A deployed agent controller needs only the BEAM client and approved deployment material. All six cases still call the same generated operations. A failed route or missing credential fails the run.
 
 On Linux keep the full namespace path plus `/<32-hex-session-id>/socket` below 108 bytes. For local custody, provision a private, persistent directory for exclusive controller records and a separate empty private namespace named with 32 lowercase hex digits. Use mode 0700 on Linux and an owner-only ACL on Windows. Create a separate private audit directory. Use normalized absolute paths outside your checkout. From examples, compile the selected local build first (for example, `MIX_ENV=independent mix compile`). Verify the helper under `_build/independent/lib/sub/priv/native` against the approved installation and record its SHA-256 and package version from `priv/installed-subd_ind.json`. Replace the placeholder below. Combined runs must match the same approval or use a separate namespace.
 

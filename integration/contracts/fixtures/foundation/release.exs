@@ -1,9 +1,11 @@
 Mix.Task.run("app.config")
-alias SnakeBridge.Foundation.{Host, PublicSlice}
+alias SnakeBridge.Foundation.{Host, PublicSlice, Registry}
 alias SnakeBridge.Qualification.{Command, Manifest}
-{options, []} = OptionParser.parse!(System.argv(), strict: [case: :string, host: :string, output: :string])
-true = Enum.sort(Keyword.keys(options)) == [:case, :host, :output] and options[:case] == "Q-25"
+{options, []} = OptionParser.parse!(System.argv(), strict: [case: :string, host: :string, coordinate: :string, output: :string])
+true = Enum.sort(Keyword.keys(options)) == [:case, :coordinate, :host, :output] and options[:case] == "Q-25"
 host = Host.read!(options[:host])
+coordinate = Manifest.json!(options[:coordinate])
+true = coordinate in Registry.select!("Q-25", host) and coordinate["owner"] == "release"
 input = Host.input!(host, "release")
 Manifest.exact!(input, ~w(deployments windows))
 Manifest.exact!(input["deployments"], ~w(python rust))

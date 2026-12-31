@@ -1,7 +1,10 @@
 Code.require_file("paths.exs", __DIR__)
 alias SnakeBridge.Compiler.{Deployment, Identity, Surface}
 alias SnakeBridge.Observer.Linked
-{options, []} = OptionParser.parse!(System.argv(), strict: [windows_signing: :string])
+{options, []} = OptionParser.parse!(System.argv(), strict: [windows_signing: [:string, :keep], tool_receipt: [:string, :keep], command_output: [:string, :keep]])
+true = length(options) == length(Enum.uniq_by(options, &elem(&1, 0)))
+SnakeBridge.Observer.Command.configure_receipt!(Path.expand(Keyword.fetch!(options, :tool_receipt)),
+  Path.expand(Keyword.fetch!(options, :command_output)))
 python = Path.expand(ContractPaths.python())
 site = SnakeBridge.Observer.Command.capture!(python, ["-I", "-B", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], timeout: 30_000, max_output: 4096).output
 site = String.trim(site)

@@ -60,9 +60,14 @@ def run(actions):
 def main():
     if sys.version_info < (3, 13):
         raise RuntimeError("Python3.13 or later required")
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
+    words = sys.argv[1:]
+    words = words[:words.index("--")] if "--" in words else words
+    singletons = [word.partition("=")[0] for word in words if word.startswith("--")]
+    if len(singletons) != len(set(singletons)):
+        parser.error("duplicate singleton option")
     args = parser.parse_args()
     source = Path(args.input)
     if source.stat().st_size > 262144:

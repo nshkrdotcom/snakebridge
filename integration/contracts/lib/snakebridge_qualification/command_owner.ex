@@ -45,6 +45,7 @@ defmodule SnakeBridge.Qualification.CommandOwner do
       Process.flag(:trap_exit, true)
       :ok = CommandLane.register!(lease)
       Process.put({__MODULE__, :lease}, lease)
+      Process.put({__MODULE__, :requester}, {parent, ref})
       caller = Process.monitor(parent)
       result = acquire(executable, args, cwd, env, deadline, limit, parent, ref,
         caller, Keyword.get(opts, :observer), base, audit)
@@ -106,15 +107,24 @@ defmodule SnakeBridge.Qualification.CommandOwner do
   end
 
   defp acquired(port, deadline, limit, parent, ref, caller, observer, base, audit) do
-    os_pid = case Port.info(port, :os_pid) do {:os_pid, pid} -> pid; _ -> nil end
-    CommandLane.acquired(Process.get({__MODULE__, :lease}), os_pid)
-    send(parent, {ref, :acquired, os_pid})
-    if is_pid(observer), do: send(observer, {:snakebridge_qualification_command, ref, :acquired, self(), os_pid})
+    Process.put({__MODULE__, :os_pid}, nil)
     try do
+      os_pid = case Port.info(port, :os_pid) do {:os_pid, pid} -> pid; _ -> nil end
+      Process.put({__MODULE__, :os_pid}, os_pid)
+      CommandLane.acquired(Process.get({__MODULE__, :lease}), os_pid)
+      send(parent, {ref, :acquired, os_pid})
+      if is_pid(observer), do: send(observer, {:snakebridge_qualification_command, ref, :acquired, self(), os_pid})
       write!(audit, base.command_id <> ".acquired.json",
         Map.merge(base, %{state: "acquired", os_pid: os_pid, root_exit_observed: false}))
       collect(port, deadline, limit, caller, ref, observer, os_pid, [], 0, nil, false)
+    catch
+      _kind, _reason ->
+        os_pid = Process.get({__MODULE__, :os_pid})
+        notify_retiring("owner_io_failed", os_pid)
+        retire(port, limit, caller, ref, os_pid, [], 0, nil, false, "owner_io_failed")
     after
+      # This executes only after original root exit and EOF were observed.
+      # A caller result or a cancelled Port wait never releases the Port.
       close(port)
     end
   end
@@ -124,7 +134,8 @@ defmodule SnakeBridge.Qualification.CommandOwner do
          if(System.monotonic_time(:millisecond) < deadline, do: "exited", else: "deadline"), pid, chunks, code, true)
   defp collect(port, deadline, limit, caller, ref, observer, pid, chunks, size, code, eof) do
     if System.monotonic_time(:millisecond) >= deadline do
-      outcome("deadline", pid, chunks, code, eof)
+      notify_retiring("deadline", pid)
+      retire(port, limit, caller, ref, pid, chunks, size, code, eof, "deadline")
     else
       receive do
         {^port, {:data, bytes}} ->
@@ -133,7 +144,8 @@ defmodule SnakeBridge.Qualification.CommandOwner do
             collect(port, deadline, limit, caller, ref, observer, pid, [bytes | chunks],
               size + byte_size(bytes), code, eof)
           else
-            outcome("output_limit", pid, chunks, code, eof)
+            notify_retiring("output_limit", pid)
+            retire(port, limit, caller, ref, pid, chunks, size, code, eof, "output_limit")
           end
         {^port, :eof} ->
           collect(port, deadline, limit, caller, ref, observer, pid, chunks, size, code, true)
@@ -141,12 +153,44 @@ defmodule SnakeBridge.Qualification.CommandOwner do
           collect(port, deadline, limit, caller, ref, observer, pid, chunks, size, status, eof)
         {:EXIT, ^port, :normal} ->
           collect(port, deadline, limit, caller, ref, observer, pid, chunks, size, code, eof)
-        {:EXIT, ^port, _} -> outcome("port_failed", pid, chunks, code, eof)
-        {:DOWN, ^caller, :process, _, _} -> outcome("caller_down", pid, chunks, code, eof)
-        {^ref, :cancel} -> outcome("deadline", pid, chunks, code, eof)
+        {:EXIT, ^port, _} ->
+          notify_retiring("port_failed", pid)
+          retire(port, limit, caller, ref, pid, chunks, size, code, eof, "port_failed")
+        {:DOWN, ^caller, :process, _, _} ->
+          notify_retiring("caller_down", pid)
+          retire(port, limit, caller, ref, pid, chunks, size, code, eof, "caller_down")
+        {^ref, :cancel} ->
+          notify_retiring("deadline", pid)
+          retire(port, limit, caller, ref, pid, chunks, size, code, eof, "deadline")
       after
-        max(deadline - System.monotonic_time(:millisecond), 0) -> outcome("deadline", pid, chunks, code, eof)
+        max(deadline - System.monotonic_time(:millisecond), 0) ->
+          notify_retiring("deadline", pid)
+          retire(port, limit, caller, ref, pid, chunks, size, code, eof, "deadline")
       end
+    end
+  end
+
+  defp notify_retiring(state, pid) do
+    {parent, ref} = Process.get({__MODULE__, :requester})
+    send(parent, {ref, :retiring, pid, state})
+  end
+
+  # No fresh timer or replacement owner. Keep the original Port, bounded output
+  # and root identity while draining to actual EOF and exact exit status. The
+  # logical caller is already returned/fenced and cannot receive a new result.
+  defp retire(_port, _limit, _caller, _ref, pid, chunks, _size, code, true, state)
+      when is_integer(code), do: outcome(state, pid, chunks, code, true)
+  defp retire(port, limit, caller, ref, pid, chunks, size, code, eof, state) do
+    receive do
+      {^port, {:data, bytes}} ->
+        accepted = min(byte_size(bytes), max(limit - size, 0))
+        chunks = if accepted == 0, do: chunks, else: [binary_part(bytes, 0, accepted) | chunks]
+        retire(port, limit, caller, ref, pid, chunks, size + accepted, code, eof, state)
+      {^port, :eof} -> retire(port, limit, caller, ref, pid, chunks, size, code, true, state)
+      {^port, {:exit_status, status}} -> retire(port, limit, caller, ref, pid, chunks, size, status, eof, state)
+      {:EXIT, ^port, _} -> retire(port, limit, caller, ref, pid, chunks, size, code, eof, state)
+      {:DOWN, ^caller, :process, _, _} -> retire(port, limit, caller, ref, pid, chunks, size, code, eof, state)
+      {^ref, :cancel} -> retire(port, limit, caller, ref, pid, chunks, size, code, eof, state)
     end
   end
 
@@ -167,6 +211,7 @@ defmodule SnakeBridge.Qualification.CommandOwner do
   defp await_observation(owner, monitor, ref, deadline, base, audit, pid, result) do
     receive do
       {^ref, :acquired, observed} -> await(owner, monitor, ref, deadline, base, audit, observed, result)
+      {^ref, :retiring, observed, state} -> logical(base, audit, observed, state, false)
       {^ref, :result, completed} -> await(owner, monitor, ref, deadline, base, audit, pid, completed)
       {:DOWN, ^monitor, :process, ^owner, :normal} when is_map(result) ->
         unless result.root_exit_observed, do: Process.put({__MODULE__, :unresolved}, base.command_id)
@@ -198,7 +243,7 @@ defmodule SnakeBridge.Qualification.CommandOwner do
   rescue
     ArgumentError -> :ok
   end
-  defp write!(root, name, record), do: File.write!(Path.join(root, name), SnakeBridge.Qualification.Manifest.canonical(record), [:exclusive, :sync])
+  defp write!(root, name, record), do: File.write!(Path.join(root, name), JSON.encode!(record), [:exclusive, :sync])
   defp executable_digest!(path) do
     %File.Stat{type: :regular, size: size} = File.stat!(path)
     unless size in 1..134_217_728, do: raise(ArgumentError, "executable size exceeds build bound")

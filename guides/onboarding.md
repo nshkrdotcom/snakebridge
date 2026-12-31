@@ -14,8 +14,8 @@ Run the Python basic example once to prepare the interpreter and both guest pack
 
 `modules` limits discovery. The observer finds the function and its calling convention. Python's unannotated unescape needs the string domain supplied here. A hint cannot create a missing function. When adding a third-party package, include it in your locked environment before observing.
 
-1. Run `mix snakebridge.bind markup.json --plan`. Inspect `public_api`, unsupported entries and blockers. Expect unescape to be callable and escape to lack type evidence. Check the selected operations are appropriate for your workload.
-2. Substitute the approved top-level id in `mix snakebridge.bind markup.json out --expect-plan ID --prepare`. This generates source and prepares the local release. Plain bind without preparation only writes source.
+1. Run `mix snakebridge.bind markup.json --plan --tool-receipt /absolute/tools.json --command-output /absolute/fresh-command-evidence`. Inspect `public_api`, unsupported entries and blockers. Expect unescape to be callable and escape to lack type evidence. Check the selected operations are appropriate for your workload.
+2. Substitute the approved top-level id in `mix snakebridge.bind markup.json out --expect-plan ID --prepare --tool-receipt /absolute/tools.json --command-output /absolute/fresh-command-evidence`. This generates source and prepares the local release. Plain bind without preparation only writes source.
 3. Save the following as `call.exs`. Run `MIX_ENV=prod mix run call.exs`. In signed Windows PowerShell set `$env:MIX_ENV='prod'` for that command and remove the variable before planning again. The examples project includes the local custody adapter in prod and the observer in dev.
 
 ```elixir

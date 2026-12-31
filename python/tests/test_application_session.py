@@ -7,6 +7,7 @@ owns the child process. Neither an EOF nor TLS liveness is a cleanup receipt.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -176,6 +177,209 @@ raise SystemExit(0)
         size, = struct.unpack(">I", header)
         self.assertLessEqual(size, 32768)
         return decode(header + read_exact(io, size, end))
+
+    def ledger(self, name):
+        path = Path(__file__).resolve().parents[2] / "integration/contracts/fixtures/foundation/effect_ledger.py"
+        specification = importlib.util.spec_from_file_location("independent_effect_ledger", path)
+        module = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(module)
+        ledger = module.EffectLedger(self.root / (name + ".journal"))
+        self.addCleanup(ledger.close)
+        return ledger
+
+    def authenticated(self, name):
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(5)
+        self.addCleanup(listener.close)
+        child, root, hello = self.installed(name, listener.getsockname()[1], "valid", "trusted_dynamic")
+        state = dict(child=child, root=root, io=None, sequence=0)
+
+        def cleanup():
+            if state["io"] is not None:
+                state["io"].close(time.monotonic())
+                state["io"] = None
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5)
+            child.stdout.close()
+            child.stderr.close()
+
+        self.addCleanup(cleanup)
+        peer, _ = listener.accept()
+        listener.close()
+        config = TransportConfig(kind="tls", role="accept", bind_address="127.0.0.1", advertised_host="127.0.0.1",
+            peer_name="service.invalid", credentials=TLSCredentials(str(self.root / "controller.pem"),
+                str(self.root / "controller.key"), str(self.root / "ca.pem")), principal_policies={"fixture": PRINCIPAL})
+        io = _tls(peer, config, _context(config), time.monotonic() + 5)
+        state["io"] = io
+        self.packet(io, "hello", hello, 0)
+        state["fence"] = self.response(io)["body"]["fence"]
+        self.assertEqual(io.peer.version(), "TLSv1.3")
+        self.assertEqual(io.peer.selected_alpn_protocol(), "snakepit-guest/4")
+        state["evidence"] = dict(native_pid=child.pid, deployment_sha256=hashlib.sha256(
+            (root / "manifest.json").read_bytes()).hexdigest(), fence=state["fence"],
+            peer_certificate_sha256=hashlib.sha256(io.peer.getpeercert(binary_form=True)).hexdigest(),
+            tls=io.peer.version(), alpn=io.peer.selected_alpn_protocol())
+        return state
+
+    def reflective(self, state, name, args, *, scope=None, result_policy="copy", receive=True):
+        state["sequence"] += 1
+        sequence = state["sequence"]
+        payload = dict(module="reflection_fixture", path=[name], args=args,
+                       kwargs=Extension("python", "dict", []), result_policy=dict(mode=result_policy))
+        request = dict(request_id=f"request-{sequence}", attempt_id=f"attempt-{sequence}", budget_ms=5000,
+            scope=scope, trace=dict(trace_id="7"*32, span_id="8"*16, parent_span_id=None, trace_flags="00",
+                                   tracestate=None, metadata=dict(type="map", value=[])),
+            operation=dict(namespace="snakebridge.python/2", name="call", ref=None, payload=to_wire(payload)))
+        self.packet(state["io"], "invoke", dict(fence=state["fence"], request=request), sequence)
+        if receive:
+            outcome = self.response(state["io"])["body"]["outcome"]
+            self.assertEqual(outcome["status"], "completed")
+            self.assertIsNone(outcome["error"])
+            return from_wire(outcome["value"])
+
+    def open_scope(self, state):
+        state["sequence"] += 1
+        sequence, fence = state["sequence"], state["fence"]
+        scope = dict(authority_id=fence["authority_id"], authority_epoch=fence["authority_epoch"],
+            domain_id=fence["worker_id"], domain_epoch=fence["domain_epoch"], id="3" * 32,
+            owner_id="fixture-owner", generation=0, pool=None)
+        request = dict(request_id=f"request-{sequence}", attempt_id=f"attempt-{sequence}", budget_ms=1000,
+            scope=None, trace=dict(trace_id="7"*32, span_id="8"*16, parent_span_id=None, trace_flags="00",
+                                  tracestate=None, metadata=dict(type="map", value=[])),
+            operation=dict(namespace="snakepit.resource", name="open_scope", ref=None, payload=to_wire(scope)))
+        self.packet(state["io"], "invoke", dict(fence=fence, request=request), sequence)
+        outcome = self.response(state["io"])["body"]["outcome"]
+        self.assertEqual(outcome["status"], "completed")
+        self.assertEqual(from_wire(outcome["value"]), scope)
+        return scope
+
+    def closed(self, state, cleanup="complete", *, send=True):
+        if send:
+            state["sequence"] += 1
+            self.packet(state["io"], "close", dict(fence=state["fence"]), state["sequence"])
+        disposition = self.response(state["io"])["body"]["cleanup"]
+        self.assertEqual(disposition["state"], cleanup)
+        state["io"].close(time.monotonic())
+        state["io"] = None
+        self.assertEqual(state["child"].wait(timeout=5), 0)
+        termination = json.loads((state["root"] / "termination.json").read_text())
+        self.assertEqual(termination, dict(first=0 if cleanup == "complete" else 1, second=1))
+        self.assertEqual(state["child"].stdout.read(4097), b"")
+        stderr = state["child"].stderr.read(4097)
+        self.assertLess(len(stderr), 4097)
+        self.assertNotIn(b"private foreign finalizer sentinel", stderr)
+        state["evidence"].update(root_exit=state["child"].returncode, termination=termination,
+                                 cleanup=disposition, stderr_sha256=hashlib.sha256(stderr).hexdigest())
+        return disposition
+
+    def native_effect(self, ledger, key, idempotent):
+        fixture = Path(__file__).resolve().parents[2] / "integration/contracts/fixtures/python/reflection_fixture.py"
+        program = '''import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("foreign", sys.argv[1])
+foreign = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(foreign)
+print(json.dumps(foreign.effect(int(sys.argv[2]), sys.argv[3], sys.argv[4] == "true")))
+'''
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", program, str(fixture),
+                                 str(ledger.port), key, "true" if idempotent else "false"],
+                                capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, b"")
+        self.assertLess(len(result.stdout), 64)
+        return json.loads(result.stdout)
+
+    def test_external_effect_loss_has_no_terminal_result_and_new_attempt_has_application_semantics(self):
+        ledger = self.ledger("effect-loss")
+        self.foundation_observations = dict(kind="installed-python-effect-loss", histories=[],
+            scope="actual SDK2 mTLS source fixture; no BEAM public settlement or Rust/package claim")
+        for idempotent in (False, True):
+            with self.subTest(idempotent=idempotent):
+                key = "business-idempotent" if idempotent else "non-idempotent"
+                oracle = self.native_effect(ledger, "oracle-" + key, idempotent)
+                observed, _ = ledger.observed()
+                self.assertEqual(observed["count"], oracle)
+                self.assertEqual(oracle, 1)
+
+                original = self.authenticated("lost-" + key)
+                self.reflective(original, "effect", [ledger.port, key, idempotent, True], receive=False)
+                observed, _ = ledger.observed()
+                self.assertEqual((observed["kind"], observed["key"], observed["count"]), ("effect", key, 1))
+                with self.assertRaises((OSError, EOFError)):
+                    self.response(original["io"])
+                self.assertEqual(original["child"].wait(timeout=5), 67)
+                self.assertFalse((original["root"] / "termination.json").exists())
+                self.assertEqual([row["count"] for row in ledger.records if row["key"] == key], [1])
+                # No missing terminal result is reconstructed from the journal.
+                # Only this explicit new process/new SDK session issues attempt 2.
+                successor = self.authenticated("explicit-" + key)
+                value = self.reflective(successor, "effect", [ledger.port, key, idempotent, False])
+                second, _ = ledger.observed()
+                self.assertEqual(value, 1 if idempotent else 2)
+                self.assertEqual(second["count"], value)
+                self.assertEqual(self.reflective(successor, "identity", ["same-session"]), "same-session")
+                self.closed(successor)
+                self.assertEqual(len([row for row in ledger.records if row["key"] == key]), 2)
+                self.foundation_observations["histories"].append(dict(idempotent=idempotent,
+                    oracle=oracle, original=dict(original["evidence"], root_exit=67, terminal_result="not_observed"),
+                    successor=successor["evidence"], new_attempt_result=value,
+                    effects=[dict(row) for row in ledger.records if row["key"] == key]))
+        self.foundation_observations["journal"] = dict(records=list(ledger.records),
+            sha256=hashlib.sha256(ledger.path.read_bytes()).hexdigest())
+
+    def test_known_copied_result_survives_held_failed_finalizer_and_independent_sibling_progress(self):
+        ledger = self.ledger("failed-finalizer")
+        self.foundation_observations = dict(kind="installed-python-finalizer-debt", histories=[],
+            scope="actual original child and foreign finalizer; no custody or whole EXP-D/E claim")
+        for lose_connection in (False, True):
+            with self.subTest(lose_connection=lose_connection):
+                key = "lost-controller" if lose_connection else "observed-cleanup"
+                original = self.authenticated("finalizer-" + key)
+                scope = self.open_scope(original)
+                handle = self.reflective(original, "AdverseCursor", [ledger.port, key, True, True],
+                                         scope=scope, result_policy="ref")
+                self.assertIs(type(handle), Handle)
+                self.assertEqual(handle.kind, "iterator")
+                copied = self.reflective(original, "identity", [["known", 7]])
+                self.assertEqual(copied, ["known", 7])
+                original["sequence"] += 1
+                self.packet(original["io"], "close", dict(fence=original["fence"]), original["sequence"])
+                mutation, release = ledger.observed()
+                self.assertEqual((mutation["kind"], mutation["key"], mutation["count"]), ("finalizer", key, 1))
+                self.assertIsNone(original["child"].poll(), "close acceptance is not original foreign retirement")
+                if lose_connection:
+                    original["io"].close(time.monotonic())
+                    original["io"] = None
+                    self.assertIsNone(original["child"].poll(), "controller close must not reclaim external native custody")
+                sibling = self.authenticated("sibling-" + key)
+                self.assertEqual(self.reflective(sibling, "identity", ["independently-alive"]), "independently-alive")
+                self.closed(sibling)
+                self.assertIsNone(original["child"].poll(), "sibling completion cannot retire the held original")
+                self.assertEqual(copied, ["known", 7])
+                release.set()
+                if lose_connection:
+                    self.assertEqual(original["child"].wait(timeout=5), 0)
+                    self.assertEqual(json.loads((original["root"] / "termination.json").read_text()), dict(first=1, second=1))
+                    self.assertEqual(original["child"].stdout.read(4097), b"")
+                    stderr = original["child"].stderr.read(4097)
+                    self.assertIn(b"cleanup=Unresolved", stderr)
+                    self.assertNotIn(b"private foreign finalizer sentinel", stderr)
+                    self.assertLess(len(stderr), 4097)
+                else:
+                    self.assertEqual(self.closed(original, "unresolved", send=False)["reason_code"], "finalizer_failed")
+                self.assertEqual([row["count"] for row in ledger.records if row["key"] == key], [1])
+                self.assertEqual(copied, ["known", 7])
+                self.foundation_observations["histories"].append(dict(connection_lost=lose_connection,
+                    original=original["evidence"], original_root_exit=original["child"].returncode,
+                    original_termination=json.loads((original["root"] / "termination.json").read_text()),
+                    copied_result=copied, sibling=sibling["evidence"], finalizer=mutation,
+                    barriers=["durable_finalizer_entry", "original_native_alive", "sibling_completed",
+                              "original_native_still_alive", "foreign_finalizer_released", "original_root_waited"],
+                    debt="unresolved_original_foreign_finalizer"))
+        self.foundation_observations["journal"] = dict(records=list(ledger.records),
+            sha256=hashlib.sha256(ledger.path.read_bytes()).hexdigest())
 
     def case(self, mode):
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

@@ -17,10 +17,31 @@ defmodule Mix.Tasks.Snakebridge.Foundation do
   A missing source producer is a source failure; a missing native host is open.
   """
   def run([action | args]) do
+    opts = parse!(action, args)
+    if action == "run" do
+      SnakeBridge.Qualification.Operation.run!("snakebridge.foundation", fn -> execute(action, opts) end)
+    else
+      execute(action, opts)
+    end
+  end
+  def run(_), do: Mix.raise("expected foundation run or verify")
+
+  @doc false
+  def parse!(action, args) do
+    {opts, []} = OptionParser.parse!(args, strict: [case: [:string, :keep], host_manifest: [:string, :keep],
+      output: [:string, :keep], results: [:string, :keep], required: [:string, :keep]])
+    required = case action do
+      "run" -> [:case, :host_manifest, :output]
+      "verify" -> [:required, :results]
+      _ -> raise ArgumentError, "unknown foundation action"
+    end
+    true = Enum.sort(Keyword.keys(opts)) == required
+    opts
+  end
+
+  defp execute(action, opts) do
     Mix.Task.run("compile")
     Mix.Task.run("app.config")
-    {opts, []} = OptionParser.parse!(args, strict: [case: :string, host_manifest: :string,
-      output: :string, results: :string, required: :string])
     result = case action do
       "run" ->
         true = Enum.sort(Keyword.keys(opts)) == [:case, :host_manifest, :output]
@@ -40,5 +61,4 @@ defmodule Mix.Tasks.Snakebridge.Foundation do
   rescue
     error -> Mix.shell().error("Invalid foundation input or evidence: " <> String.slice(Exception.message(error), 0, 1024)); System.halt(2)
   end
-  def run(_), do: Mix.raise("expected foundation run or verify")
 end

@@ -1,5 +1,5 @@
 """One isolated runtime-observation pass over an explicit list of public paths."""
-import argparse
+from .arguments import Arguments
 from pathlib import Path
 import contextlib
 import hashlib
@@ -233,7 +233,7 @@ def observe(module, qualified, annotation=_annotation):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = Arguments(repeatable=('--receiver', '--symbol', '--extra-symbol'), )
     parser.add_argument("--module", required=True)
     parser.add_argument("--receiver", action="append", default=[])
     parser.add_argument("--symbol", action="append", default=[])

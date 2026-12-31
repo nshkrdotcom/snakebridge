@@ -139,6 +139,56 @@
                 "args"
               ],
               "additionalProperties": false
+            },
+            "rustdoc": {
+              "type": "object",
+              "properties": {
+                "executable": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+                },
+                "args": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "executable",
+                "args"
+              ],
+              "additionalProperties": false
+            },
+            "observer_python": {
+              "type": "object",
+              "properties": {
+                "executable": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+                },
+                "args": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "executable",
+                "args"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -146,7 +196,9 @@
             "elixir",
             "mix",
             "python",
-            "rustc"
+            "rustc",
+            "rustdoc",
+            "observer_python"
           ],
           "additionalProperties": false
         },
@@ -161,6 +213,12 @@
           "minLength": 1,
           "maxLength": 4096,
           "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+        },
+        "observer_environment": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
         }
       },
       "required": [
@@ -168,7 +226,8 @@
         "host_id",
         "tools",
         "rust_observer",
-        "python_environment"
+        "python_environment",
+        "observer_environment"
       ],
       "additionalProperties": false
     },
@@ -342,13 +401,60 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 65536
+                },
+                "image": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "pyvenv_cfg": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4096
+                            },
+                            "sha256": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$"
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "sha256"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "sha256",
+                    "pyvenv_cfg"
+                  ]
                 }
               },
               "required": [
                 "executable",
                 "sha256",
                 "argv",
-                "observation"
+                "observation",
+                "image"
               ],
               "additionalProperties": false
             },
@@ -387,6 +493,125 @@
                 "observation"
               ],
               "additionalProperties": false
+            },
+            "rustdoc": {
+              "type": "object",
+              "properties": {
+                "executable": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "argv": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                },
+                "observation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                }
+              },
+              "required": [
+                "executable",
+                "sha256",
+                "argv",
+                "observation"
+              ],
+              "additionalProperties": false
+            },
+            "observer_python": {
+              "type": "object",
+              "properties": {
+                "executable": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "argv": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                },
+                "observation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                },
+                "image": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "pyvenv_cfg": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4096
+                            },
+                            "sha256": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$"
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "sha256"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "sha256",
+                    "pyvenv_cfg"
+                  ]
+                }
+              },
+              "required": [
+                "executable",
+                "sha256",
+                "argv",
+                "observation",
+                "image"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -394,7 +619,9 @@
             "elixir",
             "mix",
             "python",
-            "rustc"
+            "rustc",
+            "rustdoc",
+            "observer_python"
           ],
           "additionalProperties": false
         },
@@ -463,6 +690,57 @@
             "inventory"
           ],
           "additionalProperties": false
+        },
+        "observer_environment": {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+            },
+            "inventory": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 67108864
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "required": [
+                  "path",
+                  "bytes",
+                  "sha256"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 100000
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "root",
+            "inventory",
+            "sha256"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -475,7 +753,8 @@
         "otp",
         "tools",
         "rust_observer",
-        "python_environment"
+        "python_environment",
+        "observer_environment"
       ],
       "additionalProperties": false
     }

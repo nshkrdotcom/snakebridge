@@ -12,6 +12,15 @@ ROOT = Path(__file__).resolve().parents[2] / "priv" / "python"
 
 
 class ObserverTests(unittest.TestCase):
+    def test_duplicate_singleton_options_refuse_before_foreign_import(self):
+        for options in [("--module", "different"), ("--surface", "linked", "--surface", "full"),
+                        ("--timeout-ms", "10", "--timeout-ms", "20")]:
+            with self.subTest(options=options):
+                result = self.run_observer("raise RuntimeError('FOREIGN_IMPORT_MUST_NOT_RUN')\n", *options)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("duplicate singleton option", result.stderr)
+                self.assertNotIn("FOREIGN_IMPORT_MUST_NOT_RUN", result.stderr)
+
     def run_observer(self, source, *args, stub=None):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "observed_fixture.py").write_bytes(source.encode("utf-8"))
@@ -20,9 +29,9 @@ class ObserverTests(unittest.TestCase):
                 package.mkdir()
                 (package / "__init__.pyi").write_bytes(stub.encode())
                 (package / "py.typed").write_bytes(b"partial\n")
-            environment = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), directory]))
+            environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=os.pathsep.join([str(ROOT), directory]))
             return subprocess.run(
-                [sys.executable, "-m", "snakebridge_observe", "--module", "observed_fixture", *args],
+                [sys.executable, "-m", "snakebridge_observe", "--owner-receipt", str(Path(directory, "owner.json")), "--module", "observed_fixture", *args],
                 env=environment, encoding="utf-8", capture_output=True, timeout=5,
             )
 

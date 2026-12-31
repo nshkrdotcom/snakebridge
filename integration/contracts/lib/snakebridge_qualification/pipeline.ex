@@ -115,9 +115,11 @@ defmodule SnakeBridge.Qualification.Pipeline do
     entry |> Map.drop(~w(dependency_alias features default_features generated_main)) |> Map.put("manifest",project) |> Map.drop(~w(environment cargo_target)) |> Map.put("executable",host["rust_observer"])
   end
   defdelegate verify_inventory!(root, inventory), to: SnakeBridge.Qualification.PackageInputs
-  defp authoring(host, work, stage), do: ["--command-output", Path.join([work, "authoring-commands", stage]),
-    "--python-tool", Path.expand(host["python"]), "--cargo-tool", Path.expand(host["cargo"]),
-    "--rustc-tool", Path.expand(host["rustc"])]
+  defp authoring(host, work, stage) do
+    receipt = Path.join(work, "toolchain-" <> stage <> ".json")
+    Manifest.write!(receipt, Map.fetch!(host, "toolchain"))
+    ["--command-output", Path.join([work, "authoring-commands", stage]), "--tool-receipt", receipt]
+  end
   defp toml(value),do: JSON.encode!(value)
   defp last_json!(text),do: text |> String.split("\n",trim: true) |> List.last() |> Manifest.decode!()
 end

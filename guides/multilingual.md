@@ -50,7 +50,7 @@ slices form its dispatch table. This build never starts a guest.
 ### Mix entry
 
 With the observer project available, run
-`mix snakebridge.bind libraries.json generated` or add `--full` with
+`mix snakebridge.bind libraries.json generated --tool-receipt /absolute/tools.json --command-output /absolute/fresh-command-evidence` or add `--full` with
 a fresh destination. Example trusted build input follows.
 
     [

@@ -44,7 +44,8 @@ defmodule SnakeBridge.AuthoringArtifactWitness do
   defp sha(bytes), do: Base.encode16(:crypto.hash(:sha256, bytes), case: :lower)
 end
 Mix.Task.run("app.config")
-{options, []} = OptionParser.parse!(System.argv(), strict: [graph: :string, inputs: :string])
+{options, []} = OptionParser.parse!(System.argv(), strict: [graph: [:string, :keep], inputs: [:string, :keep]])
+true = Enum.sort(Keyword.keys(options)) == [:graph, :inputs]
 "authoring" = Keyword.fetch!(options, :graph)
 input = JSON.decode!(File.read!(Keyword.fetch!(options, :inputs)))
 true = input["schema"] == "snakebridge.artifact-inputs/1"

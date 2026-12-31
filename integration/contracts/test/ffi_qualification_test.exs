@@ -2,6 +2,21 @@ defmodule SnakeBridge.FFIQualificationTest do
   use ExUnit.Case, async: true
   alias SnakeBridge.Qualification.{Manifest, Results, Runner}
 
+  test "qualification parsers refuse repeated singletons and fields from another action before effects" do
+    for action <- ~w(tools develop freeze) do
+      args = ~w(--manifest /actual/input --out /actual/output)
+      assert Keyword.keys(Mix.Tasks.Snakebridge.Qualify.parse!(action, args)) == [:manifest, :out]
+      for extra <- [~w(--manifest /replacement), ~w(--batch /unrelated), ~w(--out /replacement)] do
+        assert_raise MatchError, fn -> Mix.Tasks.Snakebridge.Qualify.parse!(action, args ++ extra) end
+      end
+    end
+    args = ~w(--case Q-28 --host-manifest /actual/host --output /actual/results)
+    assert Keyword.keys(Mix.Tasks.Snakebridge.Foundation.parse!("run", args)) == [:case, :host_manifest, :output]
+    for extra <- [~w(--host-manifest /replacement), ~w(--output /replacement), ~w(--required /wrong-action)] do
+      assert_raise MatchError, fn -> Mix.Tasks.Snakebridge.Foundation.parse!("run", args ++ extra) end
+    end
+  end
+
   # Synthetic receipts exercise the verifier only. They are never emitted as
   # execution evidence or accepted as a native/foreign campaign result.
   defp digest(value), do: Manifest.hash(value)

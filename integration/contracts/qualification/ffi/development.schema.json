@@ -818,6 +818,24 @@
               "minLength": 1,
               "maxLength": 4096,
               "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+            },
+            "rustdoc": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+            },
+            "observer_python": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+            },
+            "observer_environment": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
             }
           },
           "required": [
@@ -830,7 +848,10 @@
             "elixir",
             "mix",
             "python",
-            "rustc"
+            "rustc",
+            "rustdoc",
+            "observer_python",
+            "observer_environment"
           ],
           "additionalProperties": false
         },
@@ -1018,6 +1039,24 @@
               "minLength": 1,
               "maxLength": 4096,
               "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+            },
+            "rustdoc": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+            },
+            "observer_python": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
+            },
+            "observer_environment": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Explicit absolute path on its named native host. No links/reparse points; local native path grammar is checked by the executor."
             }
           },
           "required": [
@@ -1030,7 +1069,10 @@
             "elixir",
             "mix",
             "python",
-            "rustc"
+            "rustc",
+            "rustdoc",
+            "observer_python",
+            "observer_environment"
           ],
           "additionalProperties": false
         }

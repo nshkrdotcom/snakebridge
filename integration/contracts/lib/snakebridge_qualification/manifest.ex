@@ -26,6 +26,23 @@ defmodule SnakeBridge.Qualification.Manifest do
       bytes
     end)
   end
+  def file_hash!(path) do
+    %{type: :regular, size: size} = File.lstat!(path)
+    true = size in 1..536_870_912
+    File.open!(path, [:read, :binary], fn io ->
+      {hash, actual} = file_hash_stream(io, :crypto.hash_init(:sha256), 0, size)
+      true = actual == size
+      Base.encode16(:crypto.hash_final(hash), case: :lower)
+    end)
+  end
+  defp file_hash_stream(io, hash, count, limit) do
+    case IO.binread(io, 65_536) do
+      :eof -> {hash, count}
+      bytes when is_binary(bytes) ->
+        true = count + byte_size(bytes) <= limit
+        file_hash_stream(io, :crypto.hash_update(hash, bytes), count + byte_size(bytes), limit)
+    end
+  end
   def commitment!(path), do: %{"path" => path, "sha256" => hash(bytes!(path))}
   def verify!(%{"path" => path, "sha256" => expected}) do
     true = digest?(expected) and hash(bytes!(path)) == expected
@@ -158,18 +175,30 @@ defmodule SnakeBridge.Qualification.Command do
       "stdout" => path.(".stdout"), "stderr" => path.(".stderr"), "receipt" => path.(".result.json")}
     input_sha = Manifest.hash(Manifest.canonical(input))
     Manifest.write!(path.(".input.json"), input)
+    python_image = SnakeBridge.Observer.PythonImage.capture!(python)
+    {python_program, python_environment} = SnakeBridge.Observer.PythonImage.launch!(python, python_image, [])
     Process.put({__MODULE__, :machine_child_retired}, false)
     try do
-      outer = run(python, ["-I", "-B", helper, path.(".input.json")], directory, timeout_ms, 65_536, [],
+      outer = run(python_program, ["-I", "-B", helper, path.(".input.json")], directory, timeout_ms, 65_536, python_environment,
         deadline: ending, retirement_check: fn owner ->
+          _ = SnakeBridge.Observer.PythonImage.verify!(python, python_image)
           child = Manifest.json!(path.(".result.json"))
-          Manifest.exact!(child, ~w(acquisition_intent attempt channels descendant_cessation elapsed_ms executable_sha256 exit failure input_sha256 original_timeout_ms os_pid owner_pid root_exit_observed schema state))
+          Manifest.exact!(child, ~w(acquisition_intent attempt channels descendant_cessation elapsed_ms executable_sha256 exit failure input_sha256 original_timeout_ms os_pid output_complete owner_pid root_exit_observed schema state))
           true = child["schema"] == "snake.packages.command-result/1"
           true = child["input_sha256"] == input_sha and Manifest.hash(Manifest.bytes!(path.(".input.json"))) == input_sha
-          true = child["owner_pid"] == owner.os_pid and child["root_exit_observed"] == true
+          true = child["owner_pid"] == owner.os_pid and child["root_exit_observed"] == true and child["output_complete"] == true
           true = is_integer(child["exit"]) and is_integer(child["os_pid"]) and child["os_pid"] > 0
           true = child["acquisition_intent"] == path.(".result.json.acquisition-intent.json")
           true = child["original_timeout_ms"] == timeout_ms and helper_sha == Manifest.hash(Manifest.bytes!(helper))
+          true = child["executable_sha256"] == Manifest.file_hash!(executable)
+          intent = Manifest.json!(child["acquisition_intent"])
+          Manifest.exact!(intent, ~w(schema phase attempt owner_pid input_sha256 executable_sha256 child_pid original_end_monotonic_ms original_timeout_ms physical_completion descendant_cessation))
+          true = intent["schema"] == "snake.packages.command-acquisition/1" and intent["phase"] == "intent"
+          true = intent["attempt"] == child["attempt"] and intent["owner_pid"] == owner.os_pid
+          true = intent["input_sha256"] == child["input_sha256"] and intent["executable_sha256"] == child["executable_sha256"]
+          true = intent["original_timeout_ms"] == timeout_ms and is_integer(intent["original_end_monotonic_ms"])
+          true = is_nil(intent["child_pid"]) and intent["physical_completion"] == "unresolved" and intent["descendant_cessation"] == "not_inferred"
+          validate_machine_channels!(child, path, limit)
           :ok
         end)
       true = outer.status == "passed" and outer.output_complete and outer.owner_down_observed
@@ -177,16 +206,17 @@ defmodule SnakeBridge.Qualification.Command do
       true = child["schema"] == "snake.packages.command-result/1"
       true = child["input_sha256"] == input_sha and Manifest.hash(Manifest.bytes!(path.(".input.json"))) == input_sha
       true = helper_sha == Manifest.hash(Manifest.bytes!(helper))
-      if child["root_exit_observed"] == true and is_integer(child["exit"]),
+      if child["root_exit_observed"] == true and child["output_complete"] == true and is_integer(child["exit"]),
         do: Process.put({__MODULE__, :machine_child_retired}, true)
-      true = child["state"] == "exited" and child["exit"] == 0 and child["root_exit_observed"] == true
+      true = child["state"] == "exited" and child["exit"] == 0 and child["root_exit_observed"] == true and child["output_complete"] == true
       channels = Map.new(~w(stdout stderr), fn name ->
         bytes = Manifest.bytes!(path.("." <> name), limit)
         pin = child["channels"][name]
         true = pin["path"] == path.("." <> name) and pin["bytes"] == byte_size(bytes) and pin["sha256"] == Manifest.hash(bytes)
         {name, bytes}
       end)
-      record = %{"helper_sha256" => helper_sha, "helper_command" => Map.delete(outer, :output),
+      record = %{"helper_sha256" => helper_sha, "helper_python_image" => python_image,
+        "helper_command" => Map.delete(outer, :output),
         "child" => child, "input" => Manifest.commitment!(path.(".input.json"))}
       Manifest.write!(path.(".joined.json"), record)
       %{status: "passed", reason: "exit", exit_code: 0, cleanup: "root_exit_observed",
@@ -206,4 +236,23 @@ defmodule SnakeBridge.Qualification.Command do
       Process.delete({__MODULE__, :machine_child_retired})
     end
   end
+  defp validate_machine_channels!(child, path, limit) do
+    true = is_binary(child["attempt"]) and Regex.match?(~r/\A[0-9a-f]{32}\z/, child["attempt"])
+    true = child["state"] in ~w(exited deadline output_limit cancelled io_or_process_error executable_changed)
+    true = child["descendant_cessation"] == "not_inferred"
+    true = is_integer(child["elapsed_ms"]) and child["elapsed_ms"] >= 0
+    if child["state"] == "exited" do
+      true = is_nil(child["failure"]) and Enum.sort(Map.keys(child["channels"])) == ~w(stderr stdout)
+      for name <- ~w(stdout stderr) do
+        pin = child["channels"][name]
+        true = Enum.sort(Map.keys(pin)) == ~w(bytes path sha256)
+        bytes = Manifest.bytes!(path.("." <> name), limit)
+        true = pin["path"] == path.("." <> name) and pin["bytes"] == byte_size(bytes) and pin["sha256"] == Manifest.hash(bytes)
+      end
+    else
+      true = is_nil(child["channels"]) and is_binary(child["failure"]) and byte_size(child["failure"]) in 1..128
+    end
+    :ok
+  end
+
 end

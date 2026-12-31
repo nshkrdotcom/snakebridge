@@ -1,6 +1,6 @@
 defmodule SnakeBridge.Observer.Signing do
   @moduledoc "Explicit pinned native release-signing tool, before final-byte hashing."
-  @keys ~w(policy_id powershell powershell_sha256 publisher_thumbprint release_script release_script_sha256 signtool signtool_sha256 store_location store_name timestamp_url)
+  @keys ~w(native_scope_powershell_sha256 native_scope_sha256 native_scope_shell_sha256 policy_id powershell powershell_sha256 publisher_thumbprint release_script release_script_sha256 signtool signtool_sha256 store_location store_name timestamp_url)
 
   def finalize(executable, policy, language) do
     case :os.type() do
@@ -24,28 +24,37 @@ defmodule SnakeBridge.Observer.Signing do
 
   defp windows(executable, document, language, verify_only \\ false) do
     profile = policy!(document, language)
+    scripts = Path.dirname(profile["release_script"])
+    sources = [{Path.expand("../build_support/native_scope.py", scripts), profile["native_scope_sha256"]},
+      {Path.expand("../build_support/native_scope_shell.py", scripts), profile["native_scope_shell_sha256"]},
+      {Path.join(scripts, "native-scope.ps1"), profile["native_scope_powershell_sha256"]}]
+    native_python = SnakeBridge.Observer.Command.native_tools!()["python"]
+    evidence = SnakeBridge.Observer.Command.directory!("signing")
     for {path, digest} <- [{profile["powershell"], profile["powershell_sha256"]},
         {profile["signtool"], profile["signtool_sha256"]},
-        {profile["release_script"], profile["release_script_sha256"]}] do
+        {profile["release_script"], profile["release_script_sha256"]} | sources] do
       true = digest == fingerprint!(path)
     end
     args = ["-NoProfile", "-NonInteractive", "-File", profile["release_script"],
-      "-Path", executable, "-Target", SnakeBridge.Observer.NativeTarget.target!(profile["powershell"]), "-SignTool", profile["signtool"],
-      "-Thumbprint", profile["publisher_thumbprint"], "-PolicyId", profile["policy_id"]]
+      "-Path", executable, "-Target", SnakeBridge.Observer.NativeTarget.target!(profile["powershell"], profile["powershell_sha256"]), "-SignTool", profile["signtool"],
+      "-Thumbprint", profile["publisher_thumbprint"], "-PolicyId", profile["policy_id"],
+      "-NativePython", native_python["path"], "-NativePythonSha256", native_python["sha256"],
+      "-NativeScopeSha256", profile["native_scope_sha256"], "-NativeScopeShellSha256", profile["native_scope_shell_sha256"],
+      "-NativeScopePowerShellSha256", profile["native_scope_powershell_sha256"], "-NativeEvidence", evidence]
     args = if verify_only or language == "python", do: args ++ ["-VerifyOnly"], else: args ++ [
       "-StoreLocation", profile["store_location"], "-StoreName", profile["store_name"],
       "-TimestampUrl", profile["timestamp_url"]]
     # This is the canonical Sub public-release tool as a pinned author-time
     # artifact. No Sub application/module or sibling source is loaded here.
     output = SnakeBridge.Observer.Command.capture!(profile["powershell"], args,
-      timeout: 600_000, max_output: 1_048_576).output
+      timeout: 600_000, max_output: 1_048_576, expected_sha256: profile["powershell_sha256"]).output
     for {path, digest} <- [{profile["powershell"], profile["powershell_sha256"]},
         {profile["signtool"], profile["signtool_sha256"]},
-        {profile["release_script"], profile["release_script_sha256"]}] do
+        {profile["release_script"], profile["release_script_sha256"]} | sources] do
       true = digest == fingerprint!(path)
     end
     receipt = output |> String.split("\n", trim: true) |> List.last() |> JSON.decode!()
-    validate_receipt!(receipt, executable, profile, SnakeBridge.Observer.NativeTarget.target!(profile["powershell"]))
+    validate_receipt!(receipt, executable, profile, SnakeBridge.Observer.NativeTarget.target!(profile["powershell"], profile["powershell_sha256"]))
     {:ok, receipt}
   end
 
@@ -69,10 +78,16 @@ defmodule SnakeBridge.Observer.Signing do
       document["schema"] == "snakebridge.windows-signing/1" and is_map(document["profiles"]) and
       Enum.sort(Map.keys(document["profiles"])) == ~w(python rust) and language in ~w(python rust),
       do: raise(ArgumentError, "explicit Python and Rust release-signing profiles required")
-    profile = document["profiles"][language]
+    # Both named profiles belong to this one closed document. An unused legacy
+    # shape must not pass parsing before another language later selects it.
+    Enum.each(Map.values(document["profiles"]), &profile!/1)
+    document["profiles"][language]
+  end
+
+  defp profile!(profile) do
     unless is_map(profile) and Enum.sort(Map.keys(profile)) == @keys and
       Enum.all?(~w(powershell signtool release_script), &(absolute?(profile[&1]))) and
-      Enum.all?(~w(powershell_sha256 signtool_sha256 release_script_sha256), &(digest?(profile[&1]))) and
+      Enum.all?(~w(powershell_sha256 signtool_sha256 release_script_sha256 native_scope_sha256 native_scope_shell_sha256 native_scope_powershell_sha256), &(digest?(profile[&1]))) and
       is_binary(profile["publisher_thumbprint"]) and Regex.match?(~r/\A[0-9A-F]{40}\z/, profile["publisher_thumbprint"]) and
       is_binary(profile["policy_id"]) and Regex.match?(~r/\A[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}\z/, profile["policy_id"]) and
       profile["store_location"] in ~w(CurrentUser LocalMachine) and is_binary(profile["store_name"]) and

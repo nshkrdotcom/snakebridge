@@ -5,11 +5,11 @@ defmodule SnakeBridge.Foundation.Suite do
   @project Path.expand("../..", __DIR__)
   @root Path.expand("../..", @project)
   @compiler ~w(compiler_test.exs review_contract_test.exs unified_ir_test.exs structural_ffi_test.exs slice1_ffi_regressions_test.exs slice4_discovery_quality_test.exs)
-  @observer ~w(build_test.exs publication_test.exs sealing_test.exs command_test.exs command_lane_test.exs)
+  @observer ~w(build_test.exs publication_test.exs sealing_test.exs command_test.exs command_lane_test.exs command_retirement_test.exs authoring_environment_test.exs operation_admission_test.exs)
 
   def run(case_id, host, output) do
     true = Path.type(output) == :absolute and not File.exists?(output)
-    [coordinate] = Enum.filter(Registry.select!(case_id, host), &(&1["owner"] in ~w(authoring semantics reflection consumers)))
+    [coordinate] = Enum.filter(Registry.select!(case_id, host), &(&1["owner"] in ~w(authoring semantics reflection consumers diagnostics)))
     Command.audit_root!(Path.join(Path.dirname(output), "commands"))
     directory = Path.join(Path.dirname(output), "suite")
     File.mkdir!(directory)
@@ -23,10 +23,41 @@ defmodule SnakeBridge.Foundation.Suite do
   end
 
   defp execute("Q-21", host, directory) do
+    tools = Host.input!(host, "authoring")
+    true = tools["host_id"] == host["host_id"] and tools["target"] == host["target"]
+    SnakeBridge.Observer.Command.configure_receipt!(host["inputs"]["authoring"]["path"], Path.join(directory, "authoring-audit"))
     compiler = exunit!(host, Path.join(@root, "core/snakebridge_compiler"), @compiler, Path.join(directory, "compiler"))
     observer = exunit!(host, Path.join(@root, "tools/snakebridge_observer"), @observer, Path.join(directory, "observer"))
-    {%{"compiler" => compiler, "observer" => observer, "scope" => "actual fixed source suites; package and native release qualification are separate"},
-      ["reviewed plan refusal and canonical emission assertions completed", "publication races and seal drift assertions completed"]}
+    output = Path.join(directory, "python-authoring.json")
+    source = Path.join(@project, "fixtures/foundation/python_tools.py")
+    author = tools["tools"]["observer_python"]
+    {program, environment} = SnakeBridge.Observer.PythonImage.launch!(author["executable"], author["image"], [])
+    command = command_path!(program, ["-I", "-B", source, "--bridge", @root, "--output", output, "--selection", "full"],
+      @project, directory, "python-authoring", environment, host["watchdogs"]["tool_ms"])
+    python = Manifest.json!(output)
+    true = python["schema"] == "snakebridge.foundation.python-tools/1" and python["state"] == "executed_passed"
+    true = python["failures"] == 0 and python["skipped"] == 0 and python["source_unchanged"] == true
+    true = python["selection"] == "full" and python["python_executable_sha256"] == author["sha256"]
+    expected = ~w(tools/snakebridge_observer/test/python/test_observer.py tools/snakebridge_observer/test/python/test_reviewed_observer.py tools/snakebridge_observer/test/python/test_etf.py tools/snakebridge_observer/test/python/test_native_owner.py tools/snakebridge_observer/test/python/test_native_scope_cli.py integration/contracts/test/development_prepare_test.py integration/contracts/test/capture_command_test.py tools/snakebridge_observer/test/python/test_static_analysis.py tools/snakebridge_observer/test/python/test_installation.py)
+    true = Enum.sort(Enum.map(python["files"], & &1["path"])) == Enum.sort(expected)
+    true = python["test_count"] == Enum.sum(Enum.map(python["files"], & &1["tests"]))
+    true = length(python["tests"]) == python["test_count"] and Enum.all?(python["tests"], &(&1["state"] == "passed"))
+    true = length(Enum.uniq_by(python["tests"], & &1["id"])) == python["test_count"]
+    for file <- python["source_inventory"] do
+      bytes = Manifest.bytes!(Path.join(@root, file["path"]))
+      true = byte_size(bytes) == file["bytes"] and Manifest.hash(bytes) == file["sha256"]
+    end
+    native = Enum.filter(python["tests"], &String.contains?(&1["id"], ".NativeOwnerTests."))
+    true = length(native) == 7 and Enum.all?(native, &is_map(&1["observations"]))
+    scopes = Enum.filter(python["tests"], &String.contains?(&1["id"], ".NativeScopeCliTests."))
+    true = length(scopes) == 2 and Enum.all?(scopes, &is_map(&1["observations"]))
+    {%{"compiler" => compiler, "observer" => observer, "python_authoring" => python,
+      "python_command" => command, "scope" => "actual fixed source suites; package and native release qualification are separate"},
+      ["reviewed plan refusal and canonical emission assertions completed", "publication races and seal drift assertions completed",
+       "actual native process wait and independently held original EOF reader retained admission",
+       "failed termination request retained the original live child until external release",
+       "acquired receipt failure prevented target activation and original disposal was observed",
+       "actual copied virtual environment preserved the selected interpreter and environment"]}
   end
 
   defp execute("Q-22", host, directory) do
@@ -56,9 +87,40 @@ defmodule SnakeBridge.Foundation.Suite do
     for file <- python["files"] do
       true = file["tests"] > 0 and file["sha256"] == Manifest.hash(Manifest.bytes!(Path.join(@root, file["path"])))
     end
+    support = ~w(integration/contracts/fixtures/python/reflection_fixture.py integration/contracts/fixtures/foundation/native_reflection.py integration/contracts/fixtures/foundation/effect_ledger.py)
+    true = Enum.sort(Enum.map(python["fixture_inventory"], & &1["path"])) == Enum.sort(expected ++ support)
+    for file <- python["fixture_inventory"] do
+      true = file["sha256"] == Manifest.hash(Manifest.bytes!(Path.join(@root, file["path"])))
+    end
     {%{"exunit" => reports, "native_foreign_model_histories" => histories, "python" => python,
       "python_command" => command, "scope" => "source semantic suites; no installed-package qualification inferred"},
-      ["rich values and ordered omission compared with independent native calls", "terminal cursor close observed once", "staging, conversion, finalizer, one-use and application factory assertions executed"]}
+      ["rich values and ordered omission compared with independent native calls", "terminal cursor close observed once",
+       "external fixture journal fsync preceded actual process loss without a terminal result",
+       "explicit new idempotent and non-idempotent attempts retained application effect semantics",
+       "known copied result and independently live sibling remained valid while original foreign finalizer was held",
+       "controller connection close did not reclaim independently owned native process",
+       "staging, conversion, finalizer, one-use and application factory assertions executed"]}
+  end
+
+  defp execute("Q-28", host, directory) do
+    tests = exunit!(host, @project, ~w(diagnostics_histories_test.exs), Path.join(directory, "diagnostics"))
+    expected = ~w(Q28.redaction Q28.nonauthority Q28.bounded_subscribers)
+    true = Enum.sort(Enum.map(tests["assertions"]["tests"], & &1["witness"])) == Enum.sort(expected)
+    histories = for name <- ~w(redaction nonauthority bounded-subscribers) do
+      path = Path.join([directory, "diagnostics/history", "diagnostics-" <> name <> ".json"])
+      history = Manifest.json!(path)
+      Manifest.exact!(history, ~w(schema state history seed observations source_identity))
+      true = history["schema"] == "snakebridge.diagnostics.history/1" and history["state"] == "executed_passed"
+      true = history["history"] == name and history["seed"] == host["seed"]
+      true = history["source_identity"] == Map.new(host["repositories"], fn {repo, spec} -> {repo, spec["source_sha256"]} end)
+      %{"receipt" => Manifest.commitment!(path), "observations" => history["observations"]}
+    end
+    {%{"exunit" => tests, "histories" => histories},
+      ["actual native and binding exceptions observed without default-log sentinel disclosure",
+       "original invocation and independent sibling observed while diagnostic callback remained held",
+       "diagnostic owner DOWN did not release its live callback or the original invocation",
+       "64 original subscriber owners and 64 held inlet wakes refused the next admission",
+       "actual subscriber monitor removal preceded replacement subscription"]}
   end
 
   defp execute("Q-32", host, directory) do
@@ -152,7 +214,10 @@ defmodule SnakeBridge.Foundation.Suite do
   end
 
   defp command!(host, tool, argv, cwd, directory, name, environment) do
-    receipt = Command.run(Host.tool!(host, tool), argv, cwd, host["watchdogs"]["tool_ms"], 16_777_216, environment)
+    command_path!(Host.tool!(host, tool), argv, cwd, directory, name, environment, host["watchdogs"]["tool_ms"])
+  end
+  defp command_path!(executable, argv, cwd, directory, name, environment, timeout) do
+    receipt = Command.run(executable, argv, cwd, timeout, 16_777_216, environment)
     path = Path.join(directory, name <> ".log")
     File.write!(path, receipt.output, [:exclusive])
     record = receipt |> Map.delete(:output) |> Map.new(fn {key, value} -> {to_string(key), value} end)

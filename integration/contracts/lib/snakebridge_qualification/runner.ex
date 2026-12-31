@@ -49,12 +49,14 @@ defmodule SnakeBridge.Qualification.Runner do
     true = Path.type(tool_pin["path"]) == :absolute
     Manifest.verify!(tool_pin)
     tools = Manifest.json!(tool_pin["path"])
-    Manifest.exact!(tools, ~w(schema state host target host_id elixir otp tools python_environment rust_observer))
+    Manifest.exact!(tools, ~w(schema state host target host_id elixir otp tools python_environment observer_environment rust_observer))
     true = tools["schema"] == "snakebridge.ffi.tools/1" and tools["state"] == "executed_passed"
     true = tools["host"] == native_host and tools["target"] == Manifest.target!()
     true = tools["elixir"] == "1.20.5" and tools["otp"] == "29.1.2"
     frozen_tools = %{"toolchains" => %{native_host => tools}}
     host = Map.merge(input["host_inputs"][native_host], Map.take(input, ~w(package_artifacts package_results)))
+      |> Map.put("observer_environment_sha256", tools["observer_environment"]["sha256"])
+      |> Map.put("toolchain", tools)
     integrity = fn ->
       Manifest.verify!(tool_pin)
       :ok = Freeze.verify_host!(frozen_tools, host)
@@ -91,7 +93,19 @@ defmodule SnakeBridge.Qualification.Runner do
     host = Map.merge(host, %{"package_artifacts" => frozen["package_artifacts"]["path"], "package_results" => frozen["package_results"]["path"]})
     :ok = Freeze.verify_host!(frozen, host)
     package_receipt!(host)
-    host
+    tools = frozen["toolchains"][Manifest.host!()]
+    tools = tools |> Map.update!("tools", fn records ->
+      Map.new(records, fn {name, tool} ->
+        tool = Map.put(tool, "executable", host[name])
+        tool = if name in ~w(python observer_python),
+          do: Map.put(tool, "image", SnakeBridge.Observer.PythonImage.capture!(host[name])), else: tool
+        {name, tool}
+      end)
+    end) |> put_in(["rust_observer", "path"], host["rust_observer"])
+      |> put_in(["python_environment", "root"], host["python_environment"])
+      |> put_in(["observer_environment", "root"], host["observer_environment"])
+    host |> Map.put("observer_environment_sha256", tools["observer_environment"]["sha256"])
+      |> Map.put("toolchain", tools)
   end
 
   defp package_receipt!(host) do

@@ -152,15 +152,22 @@ defmodule ContractWitness do
       platform = if match?({:win32, _}, :os.type()), do: [:overlapped_io], else: []
       port = Port.open({:spawn_executable, String.to_charlist(executable)}, platform ++
         [:binary, :hide, :use_stdio, :exit_status, :eof, {:line, limit}, {:args, Enum.map(args, &String.to_charlist/1)}])
-      os_pid = case Port.info(port, :os_pid) do {:os_pid, pid} -> pid; _ -> nil end
-      CommandLane.acquired(Process.get({__MODULE__, :lease}), os_pid)
-      send(caller, {token, :acquired, os_pid})
-      record!(audit, "acquired", Map.merge(base, %{state: "acquired", os_pid: os_pid}))
+      Process.put({__MODULE__, :os_pid}, nil)
       result = try do
+        os_pid = case Port.info(port, :os_pid) do {:os_pid, pid} -> pid; _ -> nil end
+        Process.put({__MODULE__, :os_pid}, os_pid)
+        CommandLane.acquired(Process.get({__MODULE__, :lease}), os_pid)
+        send(caller, {token, :acquired, os_pid})
+        record!(audit, "acquired", Map.merge(base, %{state: "acquired", os_pid: os_pid}))
         collect(port, caller, monitor, token, ending, limit, 0, 0, nil, false)
+      catch
+        _kind, _reason -> retire(port, caller, monitor, token, nil, false, "owner_io_failed")
       after
+        # Every acquired branch waits for both original root exit and EOF.
+        # Port.close is only descriptor disposal after those observations.
         try do Port.close(port) rescue ArgumentError -> :ok end
       end
+      os_pid = Process.get({__MODULE__, :os_pid})
       record!(audit, "final", Map.merge(base, Map.put(result, :os_pid, os_pid)))
       CommandLane.completed(Process.get({__MODULE__, :lease}),
         result.root_exit_observed and result.output_complete, Map.put(result, :os_pid, os_pid))
@@ -168,7 +175,7 @@ defmodule ContractWitness do
       if result.state != "exited", do: send(caller, {token, :failed, result.state})
     end
   rescue
-    error -> send(caller, {token, :failed, Exception.message(error)})
+    _error -> send(caller, {token, :failed, "owner_failed"})
   end
 
   defp collect(_port, _caller, _monitor, _token, ending, _limit, _count, _bytes, code, true) when is_integer(code) do
@@ -177,7 +184,7 @@ defmodule ContractWitness do
   end
   defp collect(port, caller, monitor, token, ending, limit, count, bytes, code, eof) do
     if System.monotonic_time(:millisecond) >= ending do
-      %{state: "deadline", root_exit_observed: is_integer(code), exit_status: code, output_complete: eof}
+      retire(port, caller, monitor, token, code, eof, "deadline")
     else
       receive do
         {^port, {:data, {:eol, line}}} when count < 32 and byte_size(line) <= limit and bytes + byte_size(line) <= 8192 ->
@@ -193,16 +200,37 @@ defmodule ContractWitness do
             send(caller, {query, :accepted})
             collect(port, caller, monitor, token, ending, limit, count, bytes, code, eof)
           else
-            %{state: "input_busy_or_expired", root_exit_observed: is_integer(code), exit_status: code, output_complete: eof}
+            retire(port, caller, monitor, token, code, eof, "input_busy_or_expired")
           end
-        {^token, :cancel} -> %{state: "cancelled", root_exit_observed: is_integer(code), exit_status: code, output_complete: eof}
-        {:DOWN, ^monitor, :process, ^caller, _} -> %{state: "caller_down", root_exit_observed: is_integer(code), exit_status: code, output_complete: eof}
-        {^port, _} -> %{state: "invalid_or_over_limit", root_exit_observed: is_integer(code), exit_status: code, output_complete: eof}
-        {:EXIT, ^port, _} -> %{state: "port_failed", root_exit_observed: is_integer(code), exit_status: code, output_complete: eof}
+        {^token, :cancel} -> retire(port, caller, monitor, token, code, eof, "cancelled")
+        {:DOWN, ^monitor, :process, ^caller, _} -> retire(port, caller, monitor, token, code, eof, "caller_down")
+        {^port, _} -> retire(port, caller, monitor, token, code, eof, "invalid_or_over_limit")
+        {:EXIT, ^port, _} -> retire(port, caller, monitor, token, code, eof, "port_failed")
       after
         max(ending - System.monotonic_time(:millisecond), 0) ->
-          %{state: "deadline", root_exit_observed: is_integer(code), exit_status: code, output_complete: eof}
+          retire(port, caller, monitor, token, code, eof, "deadline")
       end
+    end
+  end
+
+  defp retire(port, caller, monitor, token, code, eof, state) do
+    send(caller, {token, :failed, state})
+    drain_original(port, monitor, token, code, eof, state)
+  end
+
+  defp drain_original(_port, _monitor, _token, code, true, state) when is_integer(code), do:
+    %{state: state, root_exit_observed: true, exit_status: code, output_complete: true}
+  defp drain_original(port, monitor, token, code, eof, state) do
+    receive do
+      {^port, {:exit_status, status}} -> drain_original(port, monitor, token, status, eof, state)
+      {^port, :eof} -> drain_original(port, monitor, token, code, true, state)
+      {^port, _} -> drain_original(port, monitor, token, code, eof, state)
+      {:EXIT, ^port, _} -> drain_original(port, monitor, token, code, eof, state)
+      {:DOWN, ^monitor, :process, _, _} -> drain_original(port, monitor, token, code, eof, state)
+      {^token, :cancel} -> drain_original(port, monitor, token, code, eof, state)
+      {^token, :acknowledge, sender, query, _} ->
+        send(sender, {query, :refused})
+        drain_original(port, monitor, token, code, eof, state)
     end
   end
 

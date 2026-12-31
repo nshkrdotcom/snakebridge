@@ -1,7 +1,7 @@
 Mix.Task.run("app.config")
 alias SnakeBridge.Foundation.{Host, Registry, Report}
 alias SnakeBridge.Qualification.{Command, Manifest, NativeTarget}
-{options, []} = OptionParser.parse!(System.argv(), strict: [case: :string, coordinate: :string, host: :string, output: :string])
+{options, []} = OptionParser.parse!(System.argv(), strict: [case: [:string, :keep], coordinate: [:string, :keep], host: [:string, :keep], output: [:string, :keep]])
 true = Enum.sort(Keyword.keys(options)) == [:case, :coordinate, :host, :output] and options[:case] == "Q-27"
 Command.audit_root!(Path.join(Path.dirname(Path.expand(options[:output])), "commands"))
 host = Host.read!(options[:host])

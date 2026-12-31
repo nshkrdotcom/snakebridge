@@ -125,11 +125,16 @@ def observe(family, role):
 def main():
     if sys.version_info[:2] != (3, 13):
         raise RuntimeError("this development cycle is pinned to CPython 3.13")
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("family", choices=sorted(VERSIONS))
     parser.add_argument("role", choices=("selection_only", "declared", "negative"))
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    words = sys.argv[1:]
+    words = words[:words.index("--")] if "--" in words else words
+    singletons = [word.partition("=")[0] for word in words if word.startswith("--")]
+    if len(singletons) != len(set(singletons)):
+        parser.error("duplicate singleton option")
     args = parser.parse_args()
     root = args.root.absolute()
     if root.is_symlink() or not root.is_dir() or any(root.iterdir()):

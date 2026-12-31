@@ -110,7 +110,7 @@ def _pairs(pairs):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Convert bounded JSON data to uncompressed ETF")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Convert bounded JSON data to uncompressed ETF")
     parser.add_argument("input")
     parser.add_argument("output")
     options = parser.parse_args()

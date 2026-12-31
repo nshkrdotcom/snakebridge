@@ -4,7 +4,7 @@ defmodule SnakeBridge.Foundation.Host do
   alias SnakeBridge.Foundation.{Registry, Source}
   @keys ~w(schema host_id controller_host_id target os architecture native emulated wsl seed tools repositories inputs cells watchdogs)
   @tools ~w(mix elixir python cargo rustc openssl git)
-  @inputs ~w(pit_host sub_host artifact_inputs delivery_inputs packages ffi_results release diagnostics saturation experiments reflection platform)
+  @inputs ~w(pit_host sub_host artifact_inputs delivery_inputs packages ffi_results release diagnostics saturation experiments reflection platform authoring)
   def read!(path) do
     host = Manifest.json!(path)
     Manifest.exact!(host, @keys)

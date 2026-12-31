@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import platform
+import re
 import secrets
 import stat
 import struct
@@ -488,23 +489,44 @@ def complete_tree(root):
 def verify_toolchain(pin, environment, host, target):
     record = data(verify(pin))
     require(set(record) == {"schema", "state", "host", "target", "host_id", "elixir", "otp", "tools",
-                            "python_environment", "rust_observer"}, "closed actual tool receipt required")
+                            "python_environment", "observer_environment", "rust_observer"}, "closed actual tool receipt required")
     require(record["schema"] == "snakebridge.ffi.tools/1" and record["state"] == "executed_passed" and
             record["host"] == host and record["target"] == target == environment["target"] and
             record["host_id"] == environment["host_id"] and record["elixir"] == "1.20.5" and record["otp"] == "29.1.2",
             "actual matching native tool receipt required")
-    require(set(record["tools"]) == {"cargo", "elixir", "mix", "python", "rustc"}, "exact tool inventory required")
+    require(set(record["tools"]) == {"cargo", "elixir", "mix", "observer_python", "python", "rustc", "rustdoc"}, "exact tool inventory required")
     for name, tool in record["tools"].items():
-        require(set(tool) == {"executable", "sha256", "argv", "observation"}, "closed tool observation required")
+        fields = {"executable", "sha256", "argv", "observation"}
+        if name in ("python", "observer_python"):
+            fields.add("image")
+        require(set(tool) == fields, "closed tool observation required")
         require(tool["executable"] == environment[name] and tool["argv"] == ["--version"],
                 "native tool route/canonical version invocation differs from its actual receipt")
         observation = tool["observation"]
         require(isinstance(observation, str) and 0 < len(observation.encode()) <= 65536,
                 "bounded actual version observation required")
         expected = {"cargo": "cargo 1.98.0", "rustc": "rustc 1.98.0", "elixir": "Elixir 1.20.5",
-                    "mix": "Mix 1.20.5", "python": "Python 3.13."}[name]
+                    "mix": "Mix 1.20.5", "python": "Python 3.13.", "observer_python": "Python 3.13.",
+                    "rustdoc": "rustdoc 1.98.0"}[name]
         require(expected in observation, "recorded actual toolchain is not the selected qualification version")
         verify({"path": environment[name], "sha256": tool["sha256"]})
+        if name in ("python", "observer_python"):
+            launcher = route(environment[name])
+            image = tool["image"]
+            require(set(image) == {"path", "sha256", "pyvenv_cfg"}, "closed native Python image required")
+            if os.name == "nt" and launcher.parent.name.lower() == "scripts":
+                config = launcher.parent.parent / "pyvenv.cfg"
+                raw = read(config, 65536)
+                homes = re.findall(r"^[\t ]*home[\t ]*=[\t ]*([^\r\n]*)", raw.decode(), re.MULTILINE)
+                sites = re.findall(r"^[\t ]*include-system-site-packages[\t ]*=[\t ]*([^\r\n]*)", raw.decode().lower(), re.MULTILINE)
+                require(len(homes) == 1 and sites == ["false"], "private native Python environment required")
+                program = route(Path(homes[0].strip()) / "python.exe")
+                require(image["pyvenv_cfg"] == {"path": str(config), "sha256": digest(raw)}, "native Python environment configuration differs")
+            else:
+                program = launcher
+                require(image["pyvenv_cfg"] is None, "unexpected native Python redirection")
+            require(image["path"] == str(program), "native Python image route differs")
+            verify({"path": str(program), "sha256": image["sha256"]})
     require(set(record["rust_observer"]) == {"path", "sha256"} and
             record["rust_observer"]["path"] == environment["rust_observer"], "native observer route differs")
     verify({"path": environment["rust_observer"], "sha256": record["rust_observer"]["sha256"]})
@@ -512,6 +534,17 @@ def verify_toolchain(pin, environment, host, target):
             record["python_environment"]["root"] == environment["python_environment"] and
             complete_tree(environment["python_environment"]) == record["python_environment"]["inventory"],
             "complete private Python environment differs from actual tool capture")
+    observer = record["observer_environment"]
+    require(set(observer) == {"root", "inventory", "sha256"} and
+            observer["root"] == environment["observer_environment"], "closed authoring environment route")
+    authoring_root, runtime_root = route(observer["root"]), route(environment["python_environment"])
+    require(not authoring_root.is_relative_to(runtime_root) and not runtime_root.is_relative_to(authoring_root),
+            "authoring and execution environments must be distinct")
+    require(route(environment["observer_python"]).is_relative_to(authoring_root), "authoring interpreter is not in its environment")
+    require(complete_tree(authoring_root) == observer["inventory"], "complete authoring environment changed")
+    identity = {"executable_sha256": record["tools"]["observer_python"]["sha256"], "inventory": observer["inventory"]}
+    encoded = json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+    require(digest(encoded) == observer["sha256"], "authoring environment identity differs")
     return record
 
 
@@ -698,17 +731,26 @@ def assemble(linux, windows, output):
                    "package_artifacts": own["package_artifacts"]["path"], "package_results": own["package_results"]["path"]})
 
 
-def main():
-    parser = argparse.ArgumentParser()
+def parse_cli(argv=None):
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     sub = parser.add_subparsers(dest="action", required=True)
-    prepare_parser = sub.add_parser("prepare")
+    prepare_parser = sub.add_parser("prepare", allow_abbrev=False)
     prepare_parser.add_argument("--configuration", required=True, type=Path)
     prepare_parser.add_argument("--output", required=True, type=Path)
-    assembly = sub.add_parser("assemble")
+    assembly = sub.add_parser("assemble", allow_abbrev=False)
     assembly.add_argument("--linux", required=True, type=Path)
     assembly.add_argument("--windows", required=True, type=Path)
     assembly.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    words = argv[:argv.index("--")] if "--" in argv else argv
+    singletons = [word.partition("=")[0] for word in words if word.startswith("--")]
+    if len(singletons) != len(set(singletons)):
+        parser.error("duplicate singleton option")
+    return parser.parse_args(argv)
+
+
+def main():
+    args = parse_cli()
     if args.action == "prepare":
         asyncio.run(prepare(args.configuration, args.output))
     else:

@@ -2,7 +2,7 @@ Mix.Task.run("app.config")
 Code.require_file("../../paths.exs", __DIR__)
 alias SnakeBridge.Foundation.{Host, PublicSlice, SemanticHistory}
 alias SnakeBridge.Qualification.Manifest
-{options, []} = OptionParser.parse!(System.argv(), strict: [host: :string, coordinate: :string, output: :string])
+{options, []} = OptionParser.parse!(System.argv(), strict: [host: [:string, :keep], coordinate: [:string, :keep], output: [:string, :keep]])
 true = Enum.sort(Keyword.keys(options)) == [:coordinate, :host, :output]
 host = Host.read!(Keyword.fetch!(options, :host))
 coordinate = Manifest.json!(Keyword.fetch!(options, :coordinate))

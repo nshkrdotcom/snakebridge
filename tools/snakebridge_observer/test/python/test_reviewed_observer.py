@@ -14,8 +14,8 @@ class ReviewedObserverTests(unittest.TestCase):
     def run_linked(self, source, *options):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "reviewed_fixture.py").write_text(source)
-            env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), directory]))
-            return subprocess.run([sys.executable, "-m", "snakebridge_observe",
+            env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=os.pathsep.join([str(ROOT), directory]))
+            return subprocess.run([sys.executable, "-m", "snakebridge_observe", "--owner-receipt", str(Path(directory, "owner.json")),
                                    "--module", "reviewed_fixture", "--surface", "linked",
                                    "--symbol", "echo", *options],
                                   env=env, encoding="utf-8", capture_output=True, timeout=5)
@@ -41,6 +41,7 @@ class ReviewedObserverTests(unittest.TestCase):
             source = ("import subprocess,sys\nfrom pathlib import Path\n"
                       "child=subprocess.Popen([sys.executable,'-c','import threading;threading.Event().wait(30)'])\n"
                       f"Path({str(marker)!r}).write_text(str(child.pid))\n"
+                      "import threading; threading.Event().wait()\n"
                       "def echo(value):\n return value\n")
             result = self.run_linked(source,
                                      "--timeout-ms", "1000")
@@ -78,8 +79,8 @@ class ReviewedObserverTests(unittest.TestCase):
             package.mkdir()
             (package / "__init__.py").write_text("")
             (package / "submodule.py").write_text("def echo(v):\n return v\nalias = echo\n")
-            env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), directory]))
-            result = subprocess.run([sys.executable, "-m", "snakebridge_observe", "--module",
+            env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=os.pathsep.join([str(ROOT), directory]))
+            result = subprocess.run([sys.executable, "-m", "snakebridge_observe", "--owner-receipt", str(Path(directory, "owner.json")), "--module",
                                      "package.submodule", "--symbol", "alias"], env=env,
                                     encoding="utf-8", capture_output=True, timeout=5)
             self.assertEqual(result.returncode, 0, result.stderr)

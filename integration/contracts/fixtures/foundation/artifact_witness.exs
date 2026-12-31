@@ -1,8 +1,8 @@
 # Strict artifact-capsule loader. Both this script and its sole module source
 # are copied and pinned by the DIST-C05 coordinator; no live-source fallback.
 Mix.Task.run("app.config")
-{options, []} = OptionParser.parse!(System.argv(), strict: [graph: :string, inputs: :string,
-  public_slice: :string, public_slice_sha256: :string])
+{options, []} = OptionParser.parse!(System.argv(), strict: [graph: [:string, :keep], inputs: [:string, :keep],
+  public_slice: [:string, :keep], public_slice_sha256: [:string, :keep]])
 true = Enum.sort(Keyword.keys(options)) == [:graph, :inputs, :public_slice, :public_slice_sha256]
 source = Keyword.fetch!(options, :public_slice)
 true = Path.type(source) == :absolute

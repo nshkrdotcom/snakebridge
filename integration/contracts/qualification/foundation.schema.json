@@ -3889,7 +3889,10 @@
         "Q15.effects.runtime_topology_restart",
         "Q15.effects.runtime_root_restart",
         "Q15.effects.runtime_cross_lane",
-        "Q15.effects.lifecycle_root_authority"
+        "Q15.effects.lifecycle_root_authority",
+        "Q15.effects.endpoint_generation_retirement",
+        "Q15.effects.endpoint_generation_disposal",
+        "Q15.effects.runtime_connection_generation"
       ],
       "target": "aarch64-pc-windows-msvc",
       "language": null,
@@ -3930,7 +3933,10 @@
         "Q15.effects.runtime_topology_restart",
         "Q15.effects.runtime_root_restart",
         "Q15.effects.runtime_cross_lane",
-        "Q15.effects.lifecycle_root_authority"
+        "Q15.effects.lifecycle_root_authority",
+        "Q15.effects.endpoint_generation_retirement",
+        "Q15.effects.endpoint_generation_disposal",
+        "Q15.effects.runtime_connection_generation"
       ],
       "target": "aarch64-unknown-linux-gnu",
       "language": null,
@@ -3971,7 +3977,10 @@
         "Q15.effects.runtime_topology_restart",
         "Q15.effects.runtime_root_restart",
         "Q15.effects.runtime_cross_lane",
-        "Q15.effects.lifecycle_root_authority"
+        "Q15.effects.lifecycle_root_authority",
+        "Q15.effects.endpoint_generation_retirement",
+        "Q15.effects.endpoint_generation_disposal",
+        "Q15.effects.runtime_connection_generation"
       ],
       "target": "x86_64-pc-windows-msvc",
       "language": null,
@@ -4012,7 +4021,10 @@
         "Q15.effects.runtime_topology_restart",
         "Q15.effects.runtime_root_restart",
         "Q15.effects.runtime_cross_lane",
-        "Q15.effects.lifecycle_root_authority"
+        "Q15.effects.lifecycle_root_authority",
+        "Q15.effects.endpoint_generation_retirement",
+        "Q15.effects.endpoint_generation_disposal",
+        "Q15.effects.runtime_connection_generation"
       ],
       "target": "x86_64-unknown-linux-gnu",
       "language": null,
@@ -4118,7 +4130,21 @@
         "Q17.transport.mtls",
         "Q17.transport.identity",
         "Q17.transport.deadline",
-        "Q17.transport.local"
+        "Q17.transport.local",
+        "Q17.rust.mtls_buffered",
+        "Q17.rust.identity_alpn_chain",
+        "Q17.rust.candidate_capacity",
+        "Q17.rust.partial_write_deadline",
+        "Q17.rust.preexpired",
+        "Q17.rust.stale_sibling",
+        "Q17.rust.role_before_acquisition",
+        "Q17.otp.prebind",
+        "Q17.otp.alpn_version_certificate",
+        "Q17.otp.handshake_deadline",
+        "Q17.local.cancellation_cuts",
+        "Q17.local.independent_sibling",
+        "Q17.local.frame_bounds",
+        "Q17.otp.frame_admission"
       ],
       "target": "aarch64-pc-windows-msvc",
       "language": null,
@@ -4140,7 +4166,21 @@
         "Q17.transport.mtls",
         "Q17.transport.identity",
         "Q17.transport.deadline",
-        "Q17.transport.local"
+        "Q17.transport.local",
+        "Q17.rust.mtls_buffered",
+        "Q17.rust.identity_alpn_chain",
+        "Q17.rust.candidate_capacity",
+        "Q17.rust.partial_write_deadline",
+        "Q17.rust.preexpired",
+        "Q17.rust.stale_sibling",
+        "Q17.rust.role_before_acquisition",
+        "Q17.otp.prebind",
+        "Q17.otp.alpn_version_certificate",
+        "Q17.otp.handshake_deadline",
+        "Q17.local.cancellation_cuts",
+        "Q17.local.independent_sibling",
+        "Q17.local.frame_bounds",
+        "Q17.otp.frame_admission"
       ],
       "target": "aarch64-unknown-linux-gnu",
       "language": null,
@@ -4162,7 +4202,21 @@
         "Q17.transport.mtls",
         "Q17.transport.identity",
         "Q17.transport.deadline",
-        "Q17.transport.local"
+        "Q17.transport.local",
+        "Q17.rust.mtls_buffered",
+        "Q17.rust.identity_alpn_chain",
+        "Q17.rust.candidate_capacity",
+        "Q17.rust.partial_write_deadline",
+        "Q17.rust.preexpired",
+        "Q17.rust.stale_sibling",
+        "Q17.rust.role_before_acquisition",
+        "Q17.otp.prebind",
+        "Q17.otp.alpn_version_certificate",
+        "Q17.otp.handshake_deadline",
+        "Q17.local.cancellation_cuts",
+        "Q17.local.independent_sibling",
+        "Q17.local.frame_bounds",
+        "Q17.otp.frame_admission"
       ],
       "target": "x86_64-pc-windows-msvc",
       "language": null,
@@ -4184,7 +4238,21 @@
         "Q17.transport.mtls",
         "Q17.transport.identity",
         "Q17.transport.deadline",
-        "Q17.transport.local"
+        "Q17.transport.local",
+        "Q17.rust.mtls_buffered",
+        "Q17.rust.identity_alpn_chain",
+        "Q17.rust.candidate_capacity",
+        "Q17.rust.partial_write_deadline",
+        "Q17.rust.preexpired",
+        "Q17.rust.stale_sibling",
+        "Q17.rust.role_before_acquisition",
+        "Q17.otp.prebind",
+        "Q17.otp.alpn_version_certificate",
+        "Q17.otp.handshake_deadline",
+        "Q17.local.cancellation_cuts",
+        "Q17.local.independent_sibling",
+        "Q17.local.frame_bounds",
+        "Q17.otp.frame_admission"
       ],
       "target": "x86_64-unknown-linux-gnu",
       "language": null,
@@ -4471,7 +4539,8 @@
         "Q21.review",
         "Q21.generation",
         "Q21.provenance",
-        "Q21.seal"
+        "Q21.seal",
+        "Q21.original_native_ownership"
       ],
       "target": "aarch64-pc-windows-msvc",
       "language": null,
@@ -4494,7 +4563,8 @@
         "Q21.review",
         "Q21.generation",
         "Q21.provenance",
-        "Q21.seal"
+        "Q21.seal",
+        "Q21.original_native_ownership"
       ],
       "target": "aarch64-unknown-linux-gnu",
       "language": null,
@@ -4517,7 +4587,8 @@
         "Q21.review",
         "Q21.generation",
         "Q21.provenance",
-        "Q21.seal"
+        "Q21.seal",
+        "Q21.original_native_ownership"
       ],
       "target": "x86_64-pc-windows-msvc",
       "language": null,
@@ -4540,7 +4611,8 @@
         "Q21.review",
         "Q21.generation",
         "Q21.provenance",
-        "Q21.seal"
+        "Q21.seal",
+        "Q21.original_native_ownership"
       ],
       "target": "x86_64-unknown-linux-gnu",
       "language": null,

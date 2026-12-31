@@ -27,6 +27,8 @@ defmodule SnakeBridge.Observer.Linked do
 
   @doc "Resolve a single manifest selector for planning and local preparation."
   def executable(%{"language" => language} = entry, root) do
+    if Map.has_key?(entry, "cargo_target"),
+      do: raise(ArgumentError, "cargo_target cannot identify an observer executable; select its actual tool receipt")
     case {language, Map.to_list(Map.take(entry, ~w(executable environment cargo_target)))} do
       {_, [{"executable", path}]} when is_binary(path) and path != "" ->
         Path.expand(path, root)
@@ -34,19 +36,8 @@ defmodule SnakeBridge.Observer.Linked do
       {"python", [{"environment", dir}]} when is_binary(dir) and dir != "" ->
         SnakeBridge.Env.Providers.Venv.executable(Path.expand(dir, root))
 
-      {"rust", [{"cargo_target", dir}]} when is_binary(dir) and dir != "" ->
-        suffix = if match?({:win32, _}, :os.type()), do: ".exe", else: ""
-        target = System.get_env("CARGO_TARGET_DIR") || Path.expand(dir, root)
-        Path.expand("debug/snakebridge-rust-observer" <> suffix, target)
-
-      {_, []} ->
-        tool =
-          case language do
-            "python" -> if match?({:win32, _}, :os.type()), do: "python.exe", else: "python3"
-            "rust" -> "snakebridge-rust-observer"
-          end
-
-        System.find_executable(tool) || raise ArgumentError, "missing observer tool #{tool}"
+      {"rust", []} -> Command.selected!(:rust_observer)
+      {"python", []} -> Command.selected!(:python)
 
       _ ->
         raise ArgumentError, "expected one compatible tool selector for #{language}"
@@ -171,19 +162,8 @@ defmodule SnakeBridge.Observer.Linked do
   defp acquire(_, _, _),
     do: raise(ArgumentError, "invalid linked library or missing runtime observation approval")
 
-  @observer_root Path.expand("..", __DIR__)
-
-  @doc "Locate the author-time Python observer venv (griffe + mypy), isolated from target runtime venvs."
-  def observer_python do
-    case System.get_env("SNAKEBRIDGE_OBSERVER_PYTHON") do
-      path when is_binary(path) and path != "" ->
-        Path.expand(path)
-
-      _ ->
-        cand = SnakeBridge.Env.Providers.Venv.executable(Path.join(@observer_root, ".venv"))
-        if File.regular?(cand), do: cand, else: nil
-    end
-  end
+  @doc "Return the explicitly selected and fully pinned authoring Python interpreter."
+  def observer_python, do: Command.observer_environment!()["executable"]["path"]
 
   def python_inventory(
         exe,
@@ -194,13 +174,11 @@ defmodule SnakeBridge.Observer.Linked do
         extra_symbols \\ %{}
       ) do
     {:ok, root} = SnakeBridge.Observer.python_path()
-    obs_py = observer_python()
+    authoring = Command.observer_environment!()
+    obs_py = authoring["executable"]["path"]
 
-    unless obs_py && File.regular?(obs_py),
-      do: observation_error(:static_analysis, hd(modules), exe, :missing_observer_environment)
-
-    {paths, 0} =
-      command(exe, ["-I", "-B", "-c", "import json,sys;print(json.dumps(sys.path))"], hd(modules))
+    paths = Command.python_probe!(exe,
+      ["-I", "-B", "-c", "import json,sys;print(json.dumps(sys.path))"]).output
 
     paths = JSON.decode!(paths)
 
@@ -247,7 +225,10 @@ defmodule SnakeBridge.Observer.Linked do
             observation_error(:observe, module, exe, {:exit_or_limit, status})
         end
 
-      observed = Map.put(observed, "static_analysis", static)
+      true = Command.observer_environment!() == authoring
+      observed = observed |> Map.put("static_analysis", static)
+        |> Map.put("authoring_environment", %{"sha256" => authoring["sha256"],
+          "interpreter_sha256" => authoring["executable"]["sha256"]})
 
       if static["griffe"]["stub_sha256"],
         do: put_in(observed, ["environment", "stubs"], "observed"),
@@ -274,7 +255,8 @@ defmodule SnakeBridge.Observer.Linked do
 
     env = [{"PYTHONPATH", py_root}]
 
-    case capture(obs_py, args, env: env) do
+    case {Command.python_observer!(obs_py, args, env: env,
+        native_tools: [obs_py, target_exe], minimum_commands: 0).output, 0} do
       {data, 0} when byte_size(data) <= 16_777_216 ->
         JSON.decode!(data)
 
@@ -395,7 +377,7 @@ defmodule SnakeBridge.Observer.Linked do
   defp py_type_expr(_, _), do: "Any"
 
   defp command(exe, args, module) do
-    capture(exe, args)
+    {Command.python_observer!(exe, args).output, 0}
   rescue
     error in ErlangError -> observation_error(:start, module, exe, error.original)
   end
@@ -409,23 +391,28 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   @doc "Resolve public namespaces, aliases, globs, macros, and cross-crate re-exports via rustdoc JSON + trustfall_rustdoc."
-  def rust_inventory(observer, manifest, modules, toolchain \\ nil) do
+  def rust_inventory(observer, manifest, modules) do
     manifest = Path.expand(manifest)
-    toolchain = toolchain || System.get_env("SNAKEBRIDGE_RUST_TOOLCHAIN")
-
+    ending = System.monotonic_time(:millisecond) + 600_000
+    tools = Command.native_tools!()
     for namespace <- Enum.sort(modules) do
-      args =
-        ["--inspect", "--manifest", manifest, "--namespace", namespace] ++
-          if(is_binary(toolchain) and toolchain != "", do: ["--toolchain", toolchain], else: [])
-
-      {json, 0} = capture(observer, args, timeout: 600_000)
-
-      %{"sources" => sources} = inventory = JSON.decode!(json)
-
-      Map.merge(inventory, %{
-        "namespace" => namespace,
-        "source_sha256" => digest(SnakeBridge.Compiler.Identity.ordered_json(sources))
-      })
+      timeout = max(ending - System.monotonic_time(:millisecond), 0)
+      true = timeout in 1..600_000
+      receipt = Command.receipt_path!("native-observer")
+      routes = Enum.flat_map(~w(cargo rustc rustdoc python native-owner), fn name ->
+        ["--" <> name, tools[name]["path"], "--" <> name <> "-sha256", tools[name]["sha256"]]
+      end)
+      args = ["--inspect", "--manifest", manifest, "--namespace", namespace,
+        "--timeout-ms", Integer.to_string(timeout), "--owner-receipt", receipt] ++ routes
+      result = Command.machine!(observer, args, timeout: timeout, deadline: ending,
+        retirement_check: fn child ->
+          SnakeBridge.Observer.NativeOwnership.verify!(receipt, child["os_pid"], tools, timeout)
+        end)
+      %{"sources" => sources, "resolution" => resolution} = inventory = JSON.decode!(result.output)
+      true = Command.native_tools!() == tools
+      Map.merge(inventory, %{"namespace" => namespace,
+        "resolution" => Map.put(resolution, "native_tool_sha256", Map.new(tools, fn {name, tool} -> {name, tool["sha256"]} end)),
+        "source_sha256" => digest(SnakeBridge.Compiler.Identity.ordered_json(sources))})
     end
   end
 
@@ -448,7 +435,8 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   defp cargo_project(manifest) do
-    {rustc, 0} = capture("rustc", ["-vV"], timeout: 30_000)
+    tools = Command.native_tools!()
+    {rustc, 0} = capture(tools["rustc"]["path"], ["-vV"], timeout: 30_000)
     [_, host] = Regex.run(~r/^host: (\S+)/m, rustc)
     true = host == SnakeBridge.Observer.NativeTarget.target!()
 
@@ -466,7 +454,7 @@ defmodule SnakeBridge.Observer.Linked do
       manifest
     ]
 
-    case {Command.machine!("cargo", args, timeout: 600_000).output, 0} do
+    case {Command.machine!(Command.native_tools!()["cargo"]["path"], args, timeout: 600_000).output, 0} do
       {data, 0} -> {rustc, host, JSON.decode!(data)}
       _ -> raise ArgumentError, "cannot resolve locked Cargo project #{manifest}"
     end
@@ -510,7 +498,7 @@ defmodule SnakeBridge.Observer.Linked do
       "--message-format=json-render-diagnostics"
     ]
 
-    case {Command.machine!("cargo", args, timeout: 600_000).output, 0} do
+    case {Command.machine!(Command.native_tools!()["cargo"]["path"], args, timeout: 600_000).output, 0} do
       {messages, 0} ->
         artifacts =
           for line <- String.split(messages, "\n", trim: true),
@@ -690,7 +678,7 @@ defmodule SnakeBridge.Observer.Linked do
     script = Path.join(root, "installation.py")
 
     data =
-      case capture(launcher, ["-I", "-B", script, launcher], timeout: 30_000) do
+      case {Command.python_probe!(launcher, ["-I", "-B", script, launcher], timeout: 30_000).output, 0} do
         {bytes, 0} -> bytes
         {_, code} -> raise ArgumentError, "Python installation inventory failed (exit #{code})"
       end

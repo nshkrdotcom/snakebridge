@@ -245,7 +245,6 @@
       "serde_json::from_str",
       "serde_json::from_slice"
     ],
-    "cargo_target": "../native/target",
     "module": "RustExamples",
     "profile": "linked",
     "manifest": "rust/Cargo.toml",

@@ -465,7 +465,8 @@
         "saturation",
         "experiments",
         "reflection",
-        "platform"
+        "platform",
+        "authoring"
       ],
       "properties": {
         "pit_host": {
@@ -755,6 +756,32 @@
           ]
         },
         "platform": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "sha256"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            }
+          ]
+        },
+        "authoring": {
           "anyOf": [
             {
               "type": "null"

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import redirect_stderr
 import gzip
 import hashlib
 import importlib.util
@@ -37,6 +38,19 @@ def temporary_directory(prefix):
 
 
 class ProducerInputs(unittest.TestCase):
+    def test_cli_retains_no_last_wins_ambiguity_and_refuses_abbreviated_pins(self):
+        selected = producer.parse_cli(["prepare", "--configuration", "/actual/input", "--output", "/actual/output"])
+        self.assertEqual(selected.configuration, Path("/actual/input"))
+        for args in [
+            ["prepare", "--configuration", "/one", "--configuration", "/two", "--output", "/out"],
+            ["assemble", "--linux", "/one", "--windows", "/two", "--output", "/out", "--output=/replacement"],
+            ["prepare", "--config", "/one", "--output", "/out"],
+            ["prepare", "--configuration", "/one", "--output", "/out", "--linux", "/other-action"]
+        ]:
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as refused:
+                producer.parse_cli(args)
+            self.assertEqual(refused.exception.code, 2)
+
     def setUp(self):
         self.temporary = temporary_directory("ffi-producer-")
         self.addCleanup(self.temporary.cleanup)

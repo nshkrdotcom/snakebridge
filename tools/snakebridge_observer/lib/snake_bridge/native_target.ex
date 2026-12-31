@@ -4,10 +4,10 @@ defmodule SnakeBridge.Observer.NativeTarget do
   @script Path.expand("../../priv/commands/native_target.ps1", __DIR__)
   @external_resource @script
 
-  def target!(powershell \\ nil) do
+  def target!(powershell \\ nil, powershell_sha256 \\ nil) do
     case :os.type() do
       {:unix, :linux} -> linux!()
-      {:win32, _} -> windows!(powershell)
+      {:win32, _} -> windows!(powershell, powershell_sha256)
       _ -> raise ArgumentError, "unsupported native authoring host"
     end
   end
@@ -33,14 +33,14 @@ defmodule SnakeBridge.Observer.NativeTarget do
 
   def classify!(_), do: raise(ArgumentError, "emulated or unsupported native authoring process")
 
-  defp windows!(powershell) do
+  defp windows!(powershell, expected) do
     tool = powershell || System.find_executable("powershell.exe") ||
       raise(ArgumentError, "native Windows PowerShell required")
     pid = System.pid() |> String.to_integer()
     script = File.read!(@script)
     true = byte_size(script) <= 16_384
     output = Command.capture!(tool, ["-NoProfile", "-NonInteractive", "-File", @script,
-      "-OwnerPid", Integer.to_string(pid)], timeout: 10_000, max_output: 16_384).output
+      "-OwnerPid", Integer.to_string(pid)], timeout: 10_000, max_output: 16_384, expected_sha256: expected).output
     true = File.read!(@script) == script
     evidence = JSON.decode!(output)
     true = Enum.sort(Map.keys(evidence)) == ~w(native_machine owner_pid process_machine schema)
@@ -51,7 +51,8 @@ defmodule SnakeBridge.Observer.NativeTarget do
   defp linux! do
     <<127, "ELF", class, endian, _::binary-size(10), _type::little-16,
       machine::little-16, _::binary>> = File.open!("/proc/self/exe", [:read, :binary], &IO.binread(&1, 64))
-    kernel = Command.capture!("uname", ["-m"], timeout: 2_000, max_output: 4096).output |> String.trim()
+    kernel = Command.python_probe!(Command.selected!(:python),
+      ["-I", "-B", "-c", "import os;print(os.uname().machine)"], timeout: 2_000, max_output: 4096).output |> String.trim()
     release = File.open!("/proc/sys/kernel/osrelease", [:read, :binary], &IO.binread(&1, 4097))
     true = is_binary(release) and byte_size(release) <= 4096
     classify!(%{"os" => "linux", "kernel" => kernel, "elf_machine" => machine,

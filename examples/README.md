@@ -1,44 +1,44 @@
 # Call Python and Rust from Elixir
 
-This unreleased foundation checkpoint still has ordinary native-agent, Remote Direct and joined qualification-fixture work open. The selected 2.0.0 interfaces are source changes, not a completed release. Remote examples cannot establish the new target until their native owner and actual routed fixtures are completed.
+This unreleased foundation checkpoint retains native agent2 and Remote Direct production source. Complete adverse histories, experiments, cumulative saturation, native matrix joins and development qualification remain open. The selected 2.0.0 interfaces are source changes; these examples do not establish a qualified release.
 
-From the SnakeBridge root on Linux or WSL, run both generated clients against Markdown, JSON, gzip and image libraries with one command.
+From the SnakeBridge root on a prepared native Linux host, run both generated clients against Markdown, JSON, gzip and image libraries with the selected Mix and actual frozen tool receipt.
 
 ```sh
-./examples/run_all.sh
+./examples/run_all.sh /absolute/selected/mix --tool-receipt /absolute/tools.json --command-output /absolute/fresh-example-evidence
 ```
 
-The shell script starts `elixir examples/run.exs`. Elixir checks the tools, installs locked dependencies, generates the clients, builds the guests and runs the examples. The first build needs network access or populated package caches. Later runs reuse local builds. The observer and local relay reuse their owning repositories’ Cargo targets; the Markdown guest uses its own Rust project target. An explicitly configured signed development target takes precedence.
+The shell script enters the prepared examples project and replaces itself with the selected Mix `run --no-compile --no-start run.exs`. The runner verifies the frozen tools, generates clients and runs examples under original native command ownership. Install dependencies, build the observer and freeze both private Python environments before creating the receipt. The runner does not rebuild or modify those frozen tool environments. The observer and local relay reuse their owning repositories’ Cargo targets; the Markdown guest uses its own Rust project target. An explicitly configured signed development target takes precedence.
 
 The locked Python SDK dependencies are installed as non-editable packages in
 `examples/.venv`. Preparation binds every file in the private Python site directory. Editable installations are unsupported. Changes to SDK source invalidate the local wheel cache.
 
 ## Prerequisites
 
-Keep `snakebridge`, `snakepit` and [`sub`](https://github.com/nshkrdotcom/snakepit#start-here) as sibling source checkouts. Use Elixir 1.18 or later built for OTP 28 or later, a compatible OTP runtime with Mix and Hex, a native toolchain (`cc` on Linux or MSVC on Windows), rustup with Rust 1.98.0 and Cargo, and uv for Python. Both languages use Rust to build the Sub guardian. If needed, install Hex with `mix local.hex` and the toolchain with `rustup toolchain install 1.98.0`. uv selects or downloads CPython 3.13 and manages `examples/.venv`.
+Keep `snakebridge`, `snakepit` and `sub` as sibling source checkouts. Required qualification tools are OTP 29.1.2, Elixir 1.20.5 built for OTP 29, Hex 2.8.0, Rust 1.98.0, Python 3.13, the approved TOML adapter, actual offline caches and the native Linux GNU or Windows MSVC toolchain. Prepare non-editable copied Python environments and real locks before freezing their receipt. The runtime and authoring environments have separate complete inventories.
 
-Run `elixir examples/run.exs check` to check the tools and print their versions. Normal runs summarize preparation and show command output on failure. Missing prerequisites, failed builds, unexpected HTML or unconfirmed shutdown make the runner exit nonzero.
+From the prepared `examples` project, the explicit runner prefix is:
 
-On native Windows, use Windows Terminal with the Sub development signing certificate and toolchain described in [Sub](https://github.com/nshkrdotcom/sub). From SnakeBridge run
-
-```powershell
-& ..\sub\scripts\dev.ps1 -Thumbprint $thumbprint -Run { elixir.bat examples/run.exs }
+```sh
+mix run --no-compile --no-start run.exs --tool-receipt /absolute/tools.json --command-output /absolute/fresh-example-evidence
 ```
 
-Use your approved certificate thumbprint. The runner uses the signed Cargo target. A restrictive Windows parent Job can deny Independent placement. Keep the policy enabled and inspect any reservation before retrying.
+Append `check` for actual selected-tool observations, or a selection below. Every execution needs a fresh evidence directory. Missing prerequisites, failed builds, unresolved original ownership or unconfirmed shutdown fail the run and preserve the original evidence.
+
+On native Windows use the selected Mix in the approved signed development session. The canonical Sub development/signing entrypoints now require the actual base Python image/hash, all three native owner source hashes and retained native evidence directory. Supply those six fields exactly as documented in the transferred Sub `docs/signature-fixtures.md`; source or certificate availability is never inferred. Production release preparation uses the separate approved publisher/timestamp policy.
 
 ## Run one example
 
-Each command prepares its own dependencies. No shell activation, environment variables or separate guest launch are needed.
+Append these arguments to the prepared runner prefix above. Dependencies and tool identities are prepared before this execution.
 
-| Command | Guest and work |
+| Selection arguments | Guest and work |
 |---|---|
-| `elixir examples/run.exs python basic` | Python Markdown 3.10.2 renders one heading |
-| `elixir examples/run.exs python concurrent` | Three Python guests each render two documents |
-| `elixir examples/run.exs rust basic` | Rust pulldown-cmark 0.13.6 renders one heading |
-| `elixir examples/run.exs rust concurrent` | Three Rust guests each render two documents |
-| `elixir examples/run.exs python media` | orjson, gzip, Pillow and httpx |
-| `elixir examples/run.exs rust media` | serde_json, flate2, image and regex |
+| `python basic` | Python Markdown 3.10.2 renders one heading |
+| `python concurrent` | Three Python guests each render two documents |
+| `rust basic` | Rust pulldown-cmark 0.13.6 renders one heading |
+| `rust concurrent` | Three Rust guests each render two documents |
+| `python media` | orjson, gzip, Pillow and httpx |
+| `rust media` | serde_json, flate2, image and regex |
 
 ## Use a prepared client
 
@@ -59,8 +59,8 @@ The runner writes each inventory and review to `generated/python.review.json` or
 To review both languages as a single build after preparation, work from `examples`. The CLI and runner resolve `environment` and `cargo_target` from the manifest directory. An explicit `executable` replaces a selector. Combining selectors is rejected. On Linux the default tools live in `.venv/bin` and `../native/target/debug`. Windows uses `.venv/Scripts` and the signed Cargo target’s `debug` directory.
 
 ```sh
-mix snakebridge.bind libraries.json --full --plan
-mix snakebridge.bind libraries.json new_output --full --expect-plan "$REVIEWED_ID"
+mix snakebridge.bind libraries.json --full --plan --tool-receipt /absolute/tools.json --command-output /absolute/fresh-command-evidence
+mix snakebridge.bind libraries.json new_output --full --expect-plan "$REVIEWED_ID" --tool-receipt /absolute/tools.json --command-output /absolute/fresh-command-evidence
 ```
 
 Use the combined plan’s `id` for `REVIEWED_ID`. The destination must be new. It receives Elixir modules, native export tables, the Rust guest entry point and an inventory. Compilation and sealing remain separate. A pin checks drift. Only run observation on trusted packages and tools.
@@ -116,7 +116,7 @@ Use trusted local source and build outputs. The examples run the code you just b
 
 ## Independent custody
 
-Run `elixir examples/run.exs independent /absolute/path/to/config.json` in the same build environment. The runner selects the build before startup. Local placement uses MIX_ENV=independent with `SubInd.Local`, agent placement uses MIX_ENV=agent (`config :sub, native: false`) with `SubIndRemote` and OTP SSL (zero local native binaries or Rust required), and MIX_ENV=both combines Direct (`Sub`) and local Independent (`SubInd.Local`) from the single `apps/sub` (`:sub`) package. The example runner builds guests and needs native authoring tools. A deployed agent controller needs only the BEAM client and approved deployment material. All six cases still call the same generated operations. A failed route or missing credential fails the run.
+Run the prepared runner prefix plus `independent /absolute/path/to/config.json` in the same build environment. The runner selects the build before startup. Local placement uses MIX_ENV=independent with `SubInd.Local`, agent placement uses MIX_ENV=agent (`config :sub, native: false`) with `SubIndRemote` and OTP SSL (zero local native binaries or Rust required), and MIX_ENV=both combines Direct (`Sub`) and local Independent (`SubInd.Local`) from the single `apps/sub` (`:sub`) package. The example runner builds guests and needs native authoring tools. A deployed agent controller needs only the BEAM client and approved deployment material. All six cases still call the same generated operations. A failed route or missing credential fails the run.
 
 On Linux keep the full namespace path plus `/<32-hex-session-id>/socket` below 108 bytes. For local custody, provision a private, persistent directory for exclusive controller records and a separate empty private namespace named with 32 lowercase hex digits. Use mode 0700 on Linux and an owner-only ACL on Windows. Create a separate private audit directory. Use normalized absolute paths outside your checkout. From examples, compile the selected local build first (for example, `MIX_ENV=independent mix compile`). Verify the helper under `_build/independent/lib/sub/priv/native` against the approved installation and record its SHA-256 and package version from `priv/installed-subd_ind.json`. Replace the placeholder below. Combined runs must match the same approval or use a separate namespace.
 
@@ -146,11 +146,11 @@ together to the controller. Generate the API from those target exports. The
 agent profile must approve the exact argv containing that manifest pin. Rebuild
 and reseal target artifacts after changing either SDK, wrapper or executable.
 
-Run `elixir examples/run.exs both CONFIG` with a local Independent configuration for a simultaneous VM-bound and Independent deployment. This composition explicitly selects both adapters and uses the same generated function on each. Provision a separate owner-private namespace directory before starting the local route.
+Run the prepared runner prefix plus `both CONFIG` with a local Independent configuration for a simultaneous VM-bound and Independent deployment. This composition explicitly selects both adapters and uses the same generated function on each. Provision a separate owner-private namespace directory before starting the local route.
 
 ### Direct local guest traffic
 
-Use **elixir examples/run.exs local** for both languages, or **elixir examples/run.exs local independent CONFIG** with a local Independent configuration. Linux uses native OTP Unix sockets with kernel peer credentials. Windows builds the named-pipe relay. For an explicit relay on Linux, pass `channel: {:local, absolute_helper_path}` to Direct. Both channels use the same reviewed exports and serial request semantics. The local channel closes guest stdin after authentication bootstrap. A channel failure ends that client. Remote agents use stdio.
+Use the prepared runner prefix plus **local** for both languages, or the same prefix plus **local independent CONFIG** with a local Independent configuration. Linux uses native OTP Unix sockets with kernel peer credentials. Windows builds the named-pipe relay. For an explicit relay on Linux, pass `channel: {:local, absolute_helper_path}` to Direct. Both channels use the same reviewed exports and serial request semantics. The local channel closes guest stdin after authentication bootstrap. A channel failure ends that client. Remote agents use stdio.
 
 ### Compressed input boundaries
 

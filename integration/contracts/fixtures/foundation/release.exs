@@ -1,7 +1,7 @@
 Mix.Task.run("app.config")
 alias SnakeBridge.Foundation.{Host, PublicSlice, Registry}
 alias SnakeBridge.Qualification.{Command, Manifest}
-{options, []} = OptionParser.parse!(System.argv(), strict: [case: :string, coordinate: :string, host: :string, output: :string])
+{options, []} = OptionParser.parse!(System.argv(), strict: [case: [:string, :keep], coordinate: [:string, :keep], host: [:string, :keep], output: [:string, :keep]])
 true = Enum.sort(Keyword.keys(options)) == [:case, :coordinate, :host, :output] and options[:case] == "Q-25"
 Command.audit_root!(Path.join(Path.dirname(Path.expand(options[:output])), "commands"))
 host = Host.read!(options[:host])
@@ -33,12 +33,23 @@ profiles = for language <- ~w(python rust), into: %{} do
   {language, %{profile: profile, resolved: resolved}}
 end
 signature = if host["os"] == "windows" do
+  tools = Host.input!(host, "authoring")
+  true = tools["host_id"] == host["host_id"] and tools["target"] == host["target"]
+  SnakeBridge.Observer.Command.configure_receipt!(host["inputs"]["authoring"]["path"],
+    Path.join(root, "release-authoring-audit"))
   windows = input["windows"]
   Manifest.exact!(windows, ~w(policy fixture_script fixture_inputs))
   Enum.each(Map.values(windows), &Manifest.verify!/1)
   fixture_source = Path.join(host["repositories"]["sub"]["root"], "scripts/signature-fixtures.ps1")
   true = windows["fixture_script"]["sha256"] == Manifest.hash(Manifest.bytes!(fixture_source))
   policy = Manifest.json!(windows["policy"]["path"])
+  profile = SnakeBridge.Observer.Signing.policy!(policy, "rust")
+  for {relative, field} <- [{"build_support/native_scope.py", "native_scope_sha256"},
+      {"build_support/native_scope_shell.py", "native_scope_shell_sha256"},
+      {"scripts/native-scope.ps1", "native_scope_powershell_sha256"}] do
+    true = Manifest.hash(Manifest.bytes!(Path.join(host["repositories"]["sub"]["root"], relative))) == profile[field]
+  end
+  native_python = SnakeBridge.Observer.Command.native_tools!()["python"]
   receipts = for language <- ~w(python rust), into: %{} do
     installed = profiles[language]
     {:ok, receipt} = SnakeBridge.Observer.Signing.verify(installed.resolved.executable, policy, language)
@@ -49,12 +60,18 @@ signature = if host["os"] == "windows" do
   fixture_inputs = Manifest.json!(windows["fixture_inputs"]["path"])
   true = fixture_inputs["release_script"]["sha256"] == policy["profiles"]["rust"]["release_script_sha256"]
   true = fixture_inputs["powershell"]["sha256"] == policy["profiles"]["rust"]["powershell_sha256"]
+  true = fixture_inputs["signtool"]["sha256"] == profile["signtool_sha256"]
   output = Path.join(root, "native-signature-fixtures")
-  command = Command.run(fixture_inputs["powershell"]["path"], ["-NoProfile", "-NonInteractive", "-File",
-    windows["fixture_script"]["path"], "-Inputs", windows["fixture_inputs"]["path"], "-Output", output], root, 600_000)
-  Manifest.write!(Path.join(root, "signature-command.json"), Map.drop(command, [:output]))
+  command = SnakeBridge.Observer.Command.capture!(fixture_inputs["powershell"]["path"],
+    ["-NoProfile", "-NonInteractive", "-File", windows["fixture_script"]["path"],
+     "-Inputs", windows["fixture_inputs"]["path"], "-Output", output,
+     "-NativePython", native_python["path"], "-NativePythonSha256", native_python["sha256"],
+     "-NativeScopeSha256", profile["native_scope_sha256"], "-NativeScopeShellSha256", profile["native_scope_shell_sha256"],
+     "-NativeScopePowerShellSha256", profile["native_scope_powershell_sha256"]],
+    cd: root, timeout: 600_000, max_output: 8_388_608, expected_sha256: fixture_inputs["powershell"]["sha256"])
+  Manifest.write!(Path.join(root, "signature-command.json"), Map.drop(command, [:output, :stderr]))
   File.write!(Path.join(root, "signature-command.log"), command.output, [:exclusive])
-  true = command.status == "passed" and command.cleanup == "root_exit_observed"
+  true = command.state == "exited" and command.native_retirement_verified and command.owner_down_observed
   result = Manifest.json!(Path.join(output, "results.json"))
   true = result["schema"] == "sub.signature-fixture-results/1" and result["unresolved"] == []
   true = result["input_sha256"] == windows["fixture_inputs"]["sha256"]

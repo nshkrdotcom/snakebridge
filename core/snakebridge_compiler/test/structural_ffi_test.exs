@@ -250,6 +250,10 @@ defmodule SnakeBridge.StructuralFFITest do
 
     # Ambiguous nested Option<Option<T>> is rejected
     assert :error == RustType.lower_input("Option<Option<i32>>")
+    assert {:ok, _, borrowed, nil} = RustType.lower_input("&Vec<i64>")
+    assert {binding, "&a0"} = RustType.emit_decode(borrowed, 0)
+    assert binding =~ "let a0 ="
+    assert :error = RustType.lower_input("&mut Vec<i64>")
     assert :error == RustType.lower_output("Option<Option<i32>>")
   end
 

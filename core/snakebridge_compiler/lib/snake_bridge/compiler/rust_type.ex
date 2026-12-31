@@ -684,7 +684,10 @@ defmodule SnakeBridge.Compiler.RustType do
             {:ok, %{"handle" => kind}, {:handle, kind, :borrow, false}, :borrow}
 
           :error ->
-            :error
+            case do_lower_input(inner, resources, :owned) do
+              {:ok, wire, codec, nil} -> {:ok, wire, {:shared_ref, codec}, nil}
+              _ -> :error
+            end
         end
     end
   end
@@ -949,6 +952,11 @@ defmodule SnakeBridge.Compiler.RustType do
 
     {"let ResourceSlot::#{var}(ref a#{idx}) = *ctx.borrow(args[#{idx}], \"#{kind}\")? else { return Err(\"handle kind\".into()); };",
      expr}
+  end
+
+  def emit_decode({:shared_ref, codec}, idx) do
+    {binding, expr} = emit_decode(codec, idx)
+    {binding, "&" <> expr}
   end
 
   def emit_decode(:json_ref, idx) do

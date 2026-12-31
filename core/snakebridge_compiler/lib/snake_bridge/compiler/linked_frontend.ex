@@ -1968,7 +1968,20 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                   end
                 end)
 
-              if has_receiver, do: [hd(resolved_args) | parsed], else: parsed
+              args = if has_receiver, do: tl(resolved_args), else: resolved_args
+
+              overrides =
+                if mono["borrow_arg"] == true do
+                  Enum.zip_with(args, parsed, fn
+                    {:ref, false, _, _}, {:ref, _, _, _} = explicit -> explicit
+                    {:ref, false, lifetime, _}, owned -> {:ref, false, lifetime, owned}
+                    _, explicit -> explicit
+                  end)
+                else
+                  parsed
+                end
+
+              if has_receiver, do: [hd(resolved_args) | overrides], else: overrides
 
             _ ->
               resolved_args

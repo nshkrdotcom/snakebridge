@@ -7,7 +7,7 @@ defmodule ExampleCustody do
        provider: Snakepit.Sub.Independent,
        client: c,
        namespace: Base.decode16!(Path.basename(s["namespace"]), case: :lower),
-       containment: SubCore.Channel.containment(),
+       containment: Sub.Channel.containment(),
        record: s["records"]
      }}
   end
@@ -16,9 +16,9 @@ defmodule ExampleCustody do
     route = %{
       address: s["address"],
       port: s["port"],
-      data_address: Map.fetch!(s, "data_address"),
-      data_port: Map.fetch!(s, "data_port"),
-      server_name: Map.fetch!(s, "server_name"),
+      data_address: s["data_address"],
+      data_port: s["data_port"],
+      server_name: s["server_name"],
       certfile: s["certfile"],
       keyfile: s["keyfile"],
       cacertfile: s["cacertfile"],

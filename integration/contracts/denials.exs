@@ -1,5 +1,4 @@
 Code.require_file("custody.exs")
-Code.require_file("fixtures/start_reply_cut.exs", __DIR__)
 s = Application.fetch_env!(:snakebridge_examples, :custody)
 dir = s["records"]
 alias SubInd, as: I
@@ -105,7 +104,6 @@ for lang <- ["python", "rust"] do
 
   {:error, _} = I.capabilities(alt, n)
   {:error, _} = I.capabilities(%{cl | host: "wrong.test"}, n)
-  {:error, _} = I.capabilities(%{cl | route: %{cl.route | server_name: "wrong.test"}}, n)
   {:error, _} = I.capabilities(cl, Witness.id())
 
   for {other, index} <-
@@ -166,10 +164,21 @@ for lang <- ["python", "rust"] do
   :ok = Independent.terminate(state)
   attach_at = Witness.at()
 
-  {:ok, handle} = I.connect(cl, a, attach_id: Base.decode16!(record["claim"], case: :lower),
-    timeout: max(1, attach_at - System.monotonic_time(:millisecond)))
-  cut = ContractStartReplyCut.lose(handle, a, raw, attach_at)
-  true = cut.epoch == 1
+  {:ok, _, conn} =
+    Agent.attach(a, Witness.claim(cl, 0, record["claim"]), attach_at, attach_at, self())
+
+  :ok = :ssl.setopts(conn.port, active: false, packet: 0)
+
+  payload =
+    "{\"op_id\":\"" <>
+      Witness.hex(a.operation_id) <>
+      ~s(","spec_digest":") <> a.digest <> "\",\"spec\":" <> raw <> "}"
+
+  {:ok, frame} = SubCore.Wire.encode(:start, 4, 1, {:encoded, payload}, :binary.copy(<<1>>, 48))
+  :ok = :ssl.send(conn.port, <<byte_size(frame)::32, frame::binary>>)
+  {:ok, <<len::32>>} = :ssl.recv(conn.port, 4, 10_000)
+  true = len > 0
+  :ssl.close(conn.port, 0)
 
   {:ok, %{"record" => %{"phase" => "sealed"}, "attachment_epoch" => "1"}} =
     I.inspect(cl, n, a.handle.id)

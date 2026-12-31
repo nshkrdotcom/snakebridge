@@ -1,10 +1,10 @@
 defmodule SnakeBridge.Foundation.Host do
   @moduledoc false
   alias SnakeBridge.Qualification.{Command, Manifest}
-  alias SnakeBridge.Foundation.Registry
+  alias SnakeBridge.Foundation.{Registry, Source}
   @keys ~w(schema host_id controller_host_id target os architecture native emulated wsl seed tools repositories inputs cells watchdogs)
   @tools ~w(mix elixir python cargo rustc openssl git)
-  @inputs ~w(pit_host sub_host artifact_inputs delivery_inputs packages ffi_results release diagnostics saturation experiments reflection)
+  @inputs ~w(pit_host sub_host artifact_inputs delivery_inputs packages ffi_results release diagnostics saturation experiments reflection platform)
   def read!(path) do
     host = Manifest.json!(path)
     Manifest.exact!(host, @keys)
@@ -28,13 +28,10 @@ defmodule SnakeBridge.Foundation.Host do
       true = Manifest.hash(Manifest.bytes!(tool["path"], 536_870_912)) == tool["sha256"]
     end
     Manifest.exact!(host["repositories"], ~w(sub snakepit snakebridge))
-    for {_, repository} <- host["repositories"] do
+    for {name, repository} <- host["repositories"] do
       Manifest.exact!(repository, ~w(root head source_manifest source_sha256))
       true = Path.type(repository["root"]) == :absolute and Manifest.digest?(repository["source_sha256"])
-      Manifest.verify!(repository["source_manifest"])
-      actual = Manifest.tree!(repository["root"])
-      true = actual == Manifest.json!(repository["source_manifest"]["path"])
-      true = Manifest.hash(Manifest.canonical(actual)) == repository["source_sha256"]
+      Source.verify!(name, repository)
       true = is_binary(repository["head"]) and Regex.match?(~r/\A[0-9a-f]{40}\z/, repository["head"])
     end
     Manifest.exact!(host["inputs"], @inputs)
@@ -100,9 +97,10 @@ defmodule SnakeBridge.Foundation.Host do
     end
   end
   def verify_sources!(host) do
-    for {_, repository} <- host["repositories"] do
-      true = Manifest.hash(Manifest.canonical(Manifest.tree!(repository["root"]))) == repository["source_sha256"]
-    end
+    observe_sources!(host)
     :ok
   end
+  def observe_sources!(host), do: Map.new(host["repositories"], fn {name, repository} ->
+    {name, Source.verify!(name, repository)}
+  end)
 end

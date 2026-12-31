@@ -13,7 +13,7 @@ defmodule SnakeBridge.Observer.MixProject do
           "Source" =>
             "https://github.com/nshkrdotcom/snakebridge/tree/main/tools/snakebridge_observer"
         },
-        files: ~w(lib mix.exs priv/python/**/*.py priv/windows/*.ps1 README.md LICENSE)
+        files: ~w(lib mix.exs priv/python/**/*.py priv/commands/*.py priv/commands/*.ps1 README.md LICENSE)
       ],
       version: "2.0.0",
       elixir: "~> 1.20.5",

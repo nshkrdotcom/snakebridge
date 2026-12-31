@@ -1,7 +1,7 @@
 {:ok, _} = Application.ensure_all_started(:snakebridge_contracts)
 Code.require_file("fixtures/live.exs", __DIR__)
 Code.require_file("fixtures/wire.exs", __DIR__)
-scope = SubCore.Channel.containment()
+scope = Sub.Channel.containment()
 
 for lang <- ["rust", "python"], n <- [1, 2, 8] do
   clients = for i <- 1..n, do: Live.start(lang, "client-#{i}")

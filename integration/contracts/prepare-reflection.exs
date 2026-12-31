@@ -3,7 +3,7 @@ alias SnakeBridge.Compiler.{Deployment, Identity, Surface}
 alias SnakeBridge.Observer.Linked
 {options, []} = OptionParser.parse!(System.argv(), strict: [windows_signing: :string])
 python = Path.expand(ContractPaths.python())
-{site, 0} = System.cmd(python, ["-I", "-B", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"])
+site = SnakeBridge.Observer.Command.capture!(python, ["-I", "-B", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], timeout: 30_000, max_output: 4096).output
 site = String.trim(site)
 true = Path.type(site) == :absolute
 source = Path.expand("fixtures/foundation/application/snakebridge_application.py")

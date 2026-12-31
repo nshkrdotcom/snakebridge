@@ -55,8 +55,11 @@ defmodule SnakeBridge.Qualification.Results do
           true = phases == ~w(prerequisite oracle observation review generation build seal launch call cleanup integrity)
           for key <- ~w(native_command guest_command) do
             command = Map.fetch!(observed, key)
-            Manifest.exact!(command, ~w(status reason exit_code cleanup executable_sha256 argv elapsed_ms original_os_pid))
+            Manifest.exact!(command, ~w(status reason exit_code cleanup executable_sha256 argv elapsed_ms original_os_pid original_deadline_ms command_id ownership_directory output_complete root_exit_observed owner_down_observed))
             true = command["status"] == "passed" and command["exit_code"] == 0
+            true = command["output_complete"] == true and command["root_exit_observed"] == true and command["owner_down_observed"] == true
+            true = Manifest.id?(command["command_id"]) and is_integer(command["original_deadline_ms"])
+            true = Path.type(command["ownership_directory"]) == :absolute
             true = command["reason"] == "exit" and is_integer(command["elapsed_ms"]) and command["elapsed_ms"] >= 0
             true = command["cleanup"] == "root_exit_observed" and Manifest.digest?(command["executable_sha256"])
             true = is_list(command["argv"]) and is_integer(command["original_os_pid"]) and command["original_os_pid"] > 0

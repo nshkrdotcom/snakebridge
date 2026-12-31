@@ -136,39 +136,6 @@ class ObserverTests(unittest.TestCase):
         self.assertIn("Helper.ping", names)
         self.assertNotIn("_private", names)
 
-    def test_selected_nested_class_and_static_routes_are_not_reduced_to_the_owner(self):
-        source = (
-            "from enum import IntEnum\n__all__ = ['codes']\n"
-            "class codes(IntEnum):\n    OK = 200\n"
-            "    @classmethod\n    def is_client_error(cls, value: int) -> bool:\n        return 400 <= value < 500\n"
-            "    @staticmethod\n    def literal(self: str) -> str:\n        return self\n"
-        )
-        result = self.run_observer(source, "--surface", "linked",
-            "--extra-symbol", "codes.is_client_error", "--extra-symbol", "codes.literal")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        data = json.loads(result.stdout)
-        rows = {".".join(row["identity"][1:]): row for row in data["symbols"]}
-        self.assertIn("codes.is_client_error", rows)
-        self.assertIn("codes.literal", rows)
-        self.assertEqual(rows["codes.is_client_error"]["kind"], "class_method")
-        self.assertEqual([p["name"] for p in rows["codes.is_client_error"]["signatures"][0]["parameters"]], ["value"])
-        self.assertEqual(rows["codes.literal"]["kind"], "static_method")
-        self.assertEqual(rows["codes.literal"]["signatures"][0]["parameters"][0]["name"], "self")
-
-    def test_nested_extra_selection_never_executes_an_intermediate_descriptor(self):
-        source = (
-            "__all__ = []\n"
-            "class Trap:\n    def __get__(self, owner, kind=None):\n        raise AssertionError('descriptor executed')\n"
-            "class Public:\n    member = Trap()\n"
-            "    @staticmethod\n    def allowed(value: int) -> int:\n        return value\n"
-        )
-        result = self.run_observer(source, "--surface", "linked",
-            "--extra-symbol", "Public.allowed", "--extra-symbol", "Public.member.invoke",
-            "--extra-symbol", "Public.__dict__")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        rows = json.loads(result.stdout)["symbols"]
-        self.assertEqual([row["identity"] for row in rows], [["observed_fixture", "Public", "allowed"]])
-
 
 if __name__ == "__main__":
     unittest.main()

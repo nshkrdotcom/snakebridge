@@ -1,8 +1,9 @@
 Mix.Task.run("app.config")
 alias SnakeBridge.Foundation.{Host, PublicSlice, Registry}
 alias SnakeBridge.Qualification.{Command, Manifest}
-{options, []} = OptionParser.parse!(System.argv(), strict: [case: :string, host: :string, coordinate: :string, output: :string])
+{options, []} = OptionParser.parse!(System.argv(), strict: [case: :string, coordinate: :string, host: :string, output: :string])
 true = Enum.sort(Keyword.keys(options)) == [:case, :coordinate, :host, :output] and options[:case] == "Q-25"
+Command.audit_root!(Path.join(Path.dirname(Path.expand(options[:output])), "commands"))
 host = Host.read!(options[:host])
 coordinate = Manifest.json!(options[:coordinate])
 true = coordinate in Registry.select!("Q-25", host) and coordinate["owner"] == "release"
@@ -35,6 +36,8 @@ signature = if host["os"] == "windows" do
   windows = input["windows"]
   Manifest.exact!(windows, ~w(policy fixture_script fixture_inputs))
   Enum.each(Map.values(windows), &Manifest.verify!/1)
+  fixture_source = Path.join(host["repositories"]["sub"]["root"], "scripts/signature-fixtures.ps1")
+  true = windows["fixture_script"]["sha256"] == Manifest.hash(Manifest.bytes!(fixture_source))
   policy = Manifest.json!(windows["policy"]["path"])
   receipts = for language <- ~w(python rust), into: %{} do
     installed = profiles[language]
@@ -69,6 +72,8 @@ else
 end
 witnesses = if host["os"] == "windows", do: ~w(Q25.target Q25.final_bytes Q25.all_signatures Q25.negative_policy),
   else: ~w(Q25.target Q25.final_bytes Q25.drift_refusal)
+true = Enum.sort(witnesses) == Enum.sort(coordinate["witnesses"])
+Host.verify_sources!(host)
 Manifest.write!(options[:output], %{"schema" => "snakebridge.foundation.assertions/1", "case_id" => "Q-25",
   "target" => host["target"], "state" => "executed_passed", "witnesses" => witnesses,
   "observations" => %{"native" => native, "signatures" => signature,

@@ -20,10 +20,7 @@ defmodule SnakeBridge.ReflectionPropertiesTest do
   property "real ABI2 preserves ordered kwargs, omission, rich values, aliases and cursor retirement against independent native/model histories" do
     seed = ExUnit.configuration()[:seed]
     output = System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") || Path.join(System.tmp_dir!(),"bridge-reflection-" <> Base.encode16(:crypto.strong_rand_bytes(12),case: :lower))
-    identities = Map.new(~w(snakebridge snakepit sub),fn name ->
-      root = if name == "snakebridge",do: Path.expand("../.."),else: Path.expand("../../../" <> name)
-      {name, SnakeBridge.Qualification.Manifest.hash(SnakeBridge.Qualification.Manifest.canonical(SnakeBridge.Qualification.Manifest.tree!(root)))}
-    end)
+    identities = SnakeBridge.Foundation.Source.current_identities!()
     check all tail <- list_of(action(),max_length: 18), max_runs: 100 do
       actions = [%{"kind" => "box","values" => [1]},%{"kind" => "cursor","values" => [2]} | tail]
       :ok = SnakeBridge.Foundation.ReflectionHistory.check!(actions,seed,output,identities)
@@ -54,10 +51,7 @@ defmodule SnakeBridge.ReflectionPropertiesTest do
   defp assert_history(actions) do
     output = System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") ||
       Path.join(System.tmp_dir!(), "bridge-reflection-fixed-" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower))
-    identities = Map.new(~w(snakebridge snakepit sub), fn name ->
-      root = if name == "snakebridge", do: Path.expand("../.."), else: Path.expand("../../../" <> name)
-      {name, SnakeBridge.Qualification.Manifest.hash(SnakeBridge.Qualification.Manifest.canonical(SnakeBridge.Qualification.Manifest.tree!(root)))}
-    end)
+    identities = SnakeBridge.Foundation.Source.current_identities!()
     assert :ok == SnakeBridge.Foundation.ReflectionHistory.check!(actions, ExUnit.configuration()[:seed], output, identities)
   end
 end

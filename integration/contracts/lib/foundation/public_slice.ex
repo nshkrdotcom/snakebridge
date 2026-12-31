@@ -245,24 +245,66 @@ defmodule SnakeBridge.Foundation.PublicSlice do
       hello = %{id: entry["id"], digest: resolved.deployment, release: resolved.release, catalog: catalog,
         handler: resolved.handler, principal: input["principal"], access_profile: resolved.access_profile,
         grant_ms: Map.fetch!(entry,"grant_ms")}
-      {:ok, endpoint} = apply(Snakepit.Worker.Endpoint,:start_link,[[id: entry["id"],authority_id: "artifact-external",
+      options = [id: entry["id"],authority_id: "artifact-external",
         binding: Snakepit.Binding.Guest, binding_options: %{profile: hello,channel: {:carrier, Snakepit.Carrier.TLS, tls},transport_config: transport},
         catalog: catalog, ownership: :attached, admission_mode: :contract_bound,
         principal_resolver: fn _ -> {:ok, principal(input["principal"])} end,
-        admission_policy: policy(resolved, input["principal"], entry["id"])]])
-      try do
-        :ok = apply(Snakepit.Worker.Endpoint, :await_ready, [endpoint, 10_500])
-        target = %Target{authority_id: "artifact-external",selector: {:worker,entry["id"]}}
-        {:ok, options} = apply(Snakepit.Worker.Direct, :pin, [target, endpoint])
-        {:ok,ctx} = SnakeBridge.Context.new(target, options)
+        admission_policy: policy(resolved, input["principal"], entry["id"])]
+      target = %Target{authority_id: "artifact-external",selector: {:worker,entry["id"]}}
+      attached(options, target, fn ctx ->
         %{language: entry["language"], no_sub: true, ownership: "attached_external",
           carrier: %{kind: "tls", role: "dial", protocol: "TLS1.3", authentication: "mutual",
             alpn: "snakepit-guest/4", endpoint_host: numeric_endpoint, port: tls.port, peer_name: tls.peer_name},
           capability_scope: ~w(real_pg3 controller_dial numeric_route independent_certificate_identity copied scoped_resources),
           calls: calls(spec,modules[entry["language"]],ctx)}
-      after
-        GenServer.stop(endpoint)
+      end)
+    end
+  end
+
+  @doc "Attach without process custody and observe actual conversation/owner retirement."
+  def attached(options, %Target{} = target, run) when is_function(run, 1) do
+    true = options[:ownership] == :attached
+    {:ok, endpoint} = apply(Snakepit.Worker.Endpoint, :start_link, [options])
+    monitor = Process.monitor(endpoint)
+    try do
+      {:ok, subscription, ^endpoint, _initial} = apply(Snakepit.Worker.Endpoint, :subscribe, [endpoint, self()])
+      {:ok, pinned} = apply(Snakepit.Worker.Direct, :pin, [target, endpoint])
+      {:ok, context} = SnakeBridge.Context.new(target, pinned)
+      observations = run.(context)
+      end_at = System.monotonic_time(:millisecond) + 8000
+      :ok = apply(Snakepit.Worker.Endpoint, :drain, [endpoint, [scope_policy: :close_scopes, timeout_ms: 8000]])
+      cleanup = drained!(endpoint, subscription, end_at)
+      :ok = apply(Snakepit.Worker.Endpoint, :unsubscribe, [endpoint, subscription])
+      GenServer.stop(endpoint, :normal, max(1, end_at - System.monotonic_time(:millisecond)))
+      receive do
+        {:DOWN, ^monitor, :process, ^endpoint, :normal} -> :ok
+      after max(0, end_at - System.monotonic_time(:millisecond)) ->
+        raise "attached endpoint owner has not retired within its original close end"
       end
+      %{observations: observations, conversation_cleanup: cleanup,
+        process_custody: "external_owner", process_cessation: "not_asserted"}
+    after
+      Process.demonitor(monitor, [:flush])
+      # On a failed history this is local disposal only. It never supplies a
+      # finalizer receipt or claims that an externally owned process ceased.
+      if Process.alive?(endpoint), do: GenServer.stop(endpoint)
+    end
+  end
+
+  defp drained!(endpoint, subscription, end_at) do
+    state = apply(Snakepit.Worker.Endpoint, :status, [endpoint])
+    cond do
+      state.eligibility == :drained and state.cleanup_status == :clean and state.unresolved_cleanup_count == 0 ->
+        true = Enum.all?(state.pending_effects, fn {_, count} -> count == 0 end)
+        %{state: "complete", protocol_cleanup: "complete", local_effect_owners: "actual_down_observed",
+          pending_effects: state.pending_effects, unresolved_cleanup_count: 0}
+      state.eligibility == :quarantined -> raise "attached original conversation cleanup remains unresolved"
+      true ->
+        receive do
+          {:snakepit_eligibility, ^subscription, _} -> drained!(endpoint, subscription, end_at)
+        after max(0, end_at - System.monotonic_time(:millisecond)) ->
+          raise "attached original conversation cleanup deadline; retain original external owner"
+        end
     end
   end
 
@@ -361,7 +403,8 @@ defmodule SnakeBridge.Foundation.PublicSlice do
     selected
   end
 
-  defp profile(p) do
+  @doc false
+  def profile(p) do
     binding=case p["binding"] do %{"kind"=>"local","path"=>path}->{:local,path}; %{"kind"=>"remote","manifest"=>m,"transport"=>t}->{:remote,%{manifest: m,transport: t}} end
     %{language: p["language"],digest: p["digest"],manifest: p["manifest"],manifest_sha256: p["manifest_sha256"],exports: p["exports"],binding: binding}
   end
@@ -385,14 +428,16 @@ defmodule SnakeBridge.Foundation.PublicSlice do
   end
   defp containment("strong"), do: :strong
   defp containment("group"), do: :group
-  defp channel(%{"kind"=>"stdio"}),do: :stdio
-  defp channel(%{"kind"=>"local"}),do: :local
-  defp channel(%{"kind"=>"tls","spec"=>spec}),do: {:carrier,Snakepit.Carrier.TLS,closed_atoms(spec,~w(role bind_address advertised_host endpoint_host port peer_name credential_ref trust_ref connect_timeout_ms handshake_timeout_ms)a)}
+  @doc false
+  def channel(%{"kind"=>"stdio"}),do: :stdio
+  def channel(%{"kind"=>"local"}),do: :local
+  def channel(%{"kind"=>"tls","spec"=>spec}),do: {:carrier,Snakepit.Carrier.TLS,closed_atoms(spec,~w(role bind_address advertised_host endpoint_host port peer_name credential_ref trust_ref connect_timeout_ms handshake_timeout_ms)a)}
   defp interaction("managed"),do: :managed
   defp interaction("custody_only"),do: :custody_only
   defp interaction("hybrid"),do: :hybrid
-  defp credentials(c) when map_size(c) == 0, do: %{}
-  defp credentials(%{"credentials" => credentials, "trust" => trust} = c) do
+  @doc false
+  def credentials(c) when map_size(c) == 0, do: %{}
+  def credentials(%{"credentials" => credentials, "trust" => trust} = c) do
     true = Enum.sort(Map.keys(c)) == ~w(credentials trust)
     true = is_map(credentials) and map_size(credentials) in 1..64 and is_map(trust) and map_size(trust) in 1..64
     %{

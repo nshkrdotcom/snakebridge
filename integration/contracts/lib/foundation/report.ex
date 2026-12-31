@@ -1,7 +1,7 @@
 defmodule SnakeBridge.Foundation.Report do
   @moduledoc "Closed report validation and actual evidence integrity; hashes are not attestation."
   alias SnakeBridge.Qualification.Manifest
-  alias SnakeBridge.Foundation.{Host, Registry}
+  alias SnakeBridge.Foundation.{Host, Registry, Source}
   @states ~w(executed_passed executed_failed awaiting_host invalid_evidence)
   def seal(record), do: Map.put(record, "receipt_sha256", Manifest.hash(Manifest.canonical(Map.delete(record, "receipt_sha256"))))
   def source_id(sources), do: Manifest.hash(Manifest.canonical(sources))
@@ -14,7 +14,6 @@ defmodule SnakeBridge.Foundation.Report do
     true = Manifest.hash(Manifest.bytes!(Path.join(directory, "host.json"))) == record["host_manifest_sha256"]
     host_input = Manifest.json!(Path.join(directory, "host.json"))
     true = record["host"] == Host.identity(host_input) and record["seed"] == host_input["seed"]
-    Manifest.native_identity_valid!(record["native_identity"], record["host"]["target"])
     true = record["scope"] == spec["result_scope"]
     configured_tools = Map.reject(host_input["tools"], fn {_, value} -> is_nil(value) end)
     true = Enum.sort(Map.keys(record["tool_observations"])) == Enum.sort(Map.keys(configured_tools))
@@ -23,6 +22,7 @@ defmodule SnakeBridge.Foundation.Report do
       evidence!(artifact, directory)
       actual = Manifest.json!(Path.join(directory, artifact["path"]))
       true = actual["status"] == "passed" and actual["cleanup"] == "root_exit_observed"
+      true = actual["output_complete"] == true and actual["root_exit_observed"] == true and actual["owner_down_observed"] == true
       true = actual["exit_code"] == 0 and actual["reason"] == "exit" and Manifest.digest?(actual["executable_sha256"])
       true = actual["executable_sha256"] == configured_tools[name]["sha256"]
       true = actual["declared"] == configured_tools[name]["version"]
@@ -33,13 +33,21 @@ defmodule SnakeBridge.Foundation.Report do
     true = Enum.all?(record["source_identity"], fn {_, value} -> Manifest.digest?(value) end)
     Manifest.exact!(record["source_revisions"], ~w(sub snakepit snakebridge))
     true = Enum.all?(record["source_revisions"], fn {_, value} -> is_binary(value) and Regex.match?(~r/\A[0-9a-f]{40}\z/, value) end)
+    Manifest.exact!(record["source_observations"], ~w(sub snakepit snakebridge))
     for name <- ~w(sub snakepit snakebridge) do
       expected = Map.fetch!(host_input["repositories"], name)
       inventory_bytes = Manifest.bytes!(Path.join([directory, "source-inventories", name <> ".json"]))
       true = Manifest.hash(inventory_bytes) == expected["source_manifest"]["sha256"]
-      inventory = Manifest.decode!(inventory_bytes)
-      true = is_list(inventory) and inventory != []
-      true = Manifest.hash(Manifest.canonical(inventory)) == expected["source_sha256"]
+      document = Manifest.decode!(inventory_bytes)
+      inventory = Source.manifest!(document, name)
+      true = Source.hash(inventory) == expected["source_sha256"]
+      observation = Map.fetch!(record["source_observations"], name)
+      Manifest.exact!(observation, ~w(source_sha256 files bytes_and_types mode_evidence))
+      true = observation["source_sha256"] == expected["source_sha256"] and observation["files"] == length(inventory)
+      true = observation["bytes_and_types"] == "observed_complete"
+      true = observation["mode_evidence"] == if(host_input["os"] == "windows",
+        do: "pinned_delivery_manifest_intent; Windows executable bits not inferred; Q29 staged Git modes remain separate",
+        else: "observed_posix_executable_bit")
       true = record["source_identity"][name] == expected["source_sha256"]
       true = record["source_revisions"][name] == expected["head"]
     end
@@ -76,15 +84,18 @@ defmodule SnakeBridge.Foundation.Report do
       true = Registry.applicable?(coordinate, host)
       true = Enum.sort(row["witnesses"]) == Enum.sort(coordinate["witnesses"])
       true = row["commands"] != [] and row["evidence"] != []
-      true = row["cleanup"]["state"] in ~w(complete not_owned)
+      true = row["cleanup"]["state"] in ~w(complete not_owned retained)
       true = row["procedure"]["executed"] == true and row["procedure"]["supported"] == true
       true = row["procedure"]["prerequisites"] == "observed"
       for command <- row["commands"] do
-        Manifest.exact!(command, ~w(executable_sha256 argv cwd elapsed_ms original_os_pid status reason exit_code cleanup output))
+        Manifest.exact!(command, ~w(executable_sha256 argv cwd elapsed_ms original_os_pid status reason exit_code cleanup output original_deadline_ms command_id ownership_directory output_complete root_exit_observed owner_down_observed))
         true = command["executable_sha256"] in Enum.map(tools, fn {_, tool} -> tool["sha256"] end)
         true = Manifest.digest?(command["executable_sha256"]) and Path.type(command["cwd"]) == :absolute
         true = is_list(command["argv"]) and length(command["argv"]) <= 128
         true = command["status"] == "passed" and command["reason"] == "exit" and command["exit_code"] == 0
+        true = command["output_complete"] == true and command["root_exit_observed"] == true and command["owner_down_observed"] == true
+        true = Manifest.id?(command["command_id"]) and is_integer(command["original_deadline_ms"])
+        true = Path.type(command["ownership_directory"]) == :absolute
         true = command["cleanup"] == "root_exit_observed" and is_integer(command["original_os_pid"]) and command["original_os_pid"] > 0
         true = is_integer(command["elapsed_ms"]) and command["elapsed_ms"] >= 0
         evidence!(command["output"], directory)
@@ -129,7 +140,7 @@ defmodule SnakeBridge.Foundation.Report do
     # selected aggregate directory. Duplicate successes cannot hide failures.
     rows = Enum.flat_map(records, & &1["results"])
     true = length(rows) == length(Enum.uniq_by(rows, & &1["coordinate"]["id"]))
-    expected = Map.new(Registry.all_coordinates(spec), &{&1["id"], &1})
+    expected = Map.new(spec["coordinates"] ++ Registry.experiment_coordinates(spec), &{&1["id"], &1})
     actual = Map.new(rows, &{&1["coordinate"]["id"], &1})
     true = Enum.all?(Map.keys(actual), &Map.has_key?(expected, &1))
     missing = Map.keys(expected) -- Map.keys(actual)

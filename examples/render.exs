@@ -12,4 +12,13 @@ channel =
     "local" -> if ExamplePaths.windows?(), do: {:local, ExamplePaths.relay()}, else: :local
   end
 
-Render.main(cases, channel)
+observations = Render.main(cases, channel)
+
+if output = System.get_env("SNAKEBRIDGE_FOUNDATION_EXAMPLE_OUTPUT") do
+  true = Path.type(output) == :absolute
+  File.open!(output, [:write, :binary, :exclusive], fn io ->
+    :ok = IO.binwrite(io, JSON.encode!(%{schema: "snakebridge.examples.assertions/1",
+      state: "executed_passed", route: route, examples: observations}))
+    :ok = :file.sync(io)
+  end)
+end

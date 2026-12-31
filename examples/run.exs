@@ -1,4 +1,7 @@
 Code.require_file("paths.exs", __DIR__)
+Code.require_file("../tools/snakebridge_observer/lib/snake_bridge/command_lane.ex", __DIR__)
+Code.require_file("../tools/snakebridge_observer/lib/snake_bridge/command_owner.ex", __DIR__)
+Code.require_file("../tools/snakebridge_observer/lib/snake_bridge/command.ex", __DIR__)
 
 defmodule Examples do
   @languages ~w(python rust)
@@ -126,16 +129,13 @@ defmodule Examples do
         | @env
       ] ++ if(opts[:uv_env], do: [{"UV_PROJECT_ENVIRONMENT", opts[:uv_env]}], else: [])
 
-    sink = if opts[:stream], do: IO.stream(:stdio, :line), else: ""
-
-    case System.cmd(tool, args, env: env, stderr_to_stdout: true, into: sink) do
-      {_, 0} ->
-        :ok
-
-      {output, code} ->
-        if is_binary(output), do: IO.write(:stderr, output)
-        fail("#{tool} #{Enum.join(args, " ")} exited #{code}. See examples/README.md")
+    result = if tool == "cargo" do
+      SnakeBridge.Observer.Command.machine!(tool, args, env: env, cd: __DIR__, timeout: 600_000)
+    else
+      SnakeBridge.Observer.Command.capture!(tool, args, env: env, cd: __DIR__, timeout: 600_000)
     end
+    if opts[:stream], do: IO.binwrite(result.output)
+    :ok
   end
 
   defp fail(reason) do

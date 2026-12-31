@@ -3,6 +3,7 @@ defmodule SnakeBridge.Qualification.Pipeline do
   alias SnakeBridge.Qualification.{Manifest,Command}
   def run(case_input,family,host_input,work,stage) do
     File.mkdir_p!(work)
+    Command.audit_root!(Path.join(work, "commands"))
     native=Path.join(work,"native-oracle")
     guest=Path.join(work,"guest-effects")
     File.mkdir!(native)
@@ -22,7 +23,7 @@ defmodule SnakeBridge.Qualification.Pipeline do
     Manifest.write!(entry_path,[entry])
     mix=Path.expand(host_input["mix"])
     stage.("observation")
-    planned=Command.run(mix,["snakebridge.bind",entry_path,"--plan"],File.cwd!(),180_000,16_777_216)
+    planned=Command.run(mix,["snakebridge.bind",entry_path,"--plan"] ++ authoring(host_input, work, "observation"),File.cwd!(),180_000,16_777_216)
     if planned.status!="passed",do: throw({:pipeline_failure,"observation",planned.reason})
     review=last_json!(planned.output)
     plan=Map.fetch!(review,"id")
@@ -36,10 +37,10 @@ defmodule SnakeBridge.Qualification.Pipeline do
     else
       output=Path.join(work,"generated")
       stage.("generation")
-      generated=Command.run(mix,["snakebridge.bind",entry_path,output,"--expect-plan",plan],File.cwd!(),180_000)
+      generated=Command.run(mix,["snakebridge.bind",entry_path,output,"--expect-plan",plan] ++ authoring(host_input, work, "generation"),File.cwd!(),180_000)
       true=generated.status=="passed"
       stage.("build")
-      prepared=Command.run(mix,["snakebridge.bind",entry_path,output,"--expect-plan",plan,"--prepare"],File.cwd!(),600_000,16_777_216)
+      prepared=Command.run(mix,["snakebridge.bind",entry_path,output,"--expect-plan",plan,"--prepare"] ++ authoring(host_input, work, "preparation"),File.cwd!(),600_000,16_777_216)
       if prepared.status!="passed",do: throw({:pipeline_failure,"build",prepared.reason})
       identities=last_json!(prepared.output)
       stage.("seal")
@@ -99,9 +100,9 @@ defmodule SnakeBridge.Qualification.Pipeline do
     true=Path.type(main)==:relative and not String.contains?(main,"..")
     File.write!(project,"[package]\nname = \"qualified-guest\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n[[bin]]\nname = \"qualified-guest\"\npath = #{toml("generated/native/"<>main)}\n[dependencies]\n#{dependency}\n#{sdk}\n[patch.crates-io]\n#{patch}\n",[:exclusive])
     cargo=Path.expand(host["cargo"])
-    locked=Command.run(cargo,["generate-lockfile","--offline","--manifest-path",project],work,60_000)
+    locked=Command.machine(cargo,["generate-lockfile","--offline","--manifest-path",project],work,60_000,8_388_608,[],Path.expand(host["python"]))
     true=locked.status=="passed"
-    metadata=Command.run(cargo,["metadata","--frozen","--format-version","1","--manifest-path",project],work,60_000)
+    metadata=Command.machine(cargo,["metadata","--frozen","--format-version","1","--manifest-path",project],work,60_000,8_388_608,[],Path.expand(host["python"]))
     true=metadata.status=="passed"
     meta=Manifest.decode!(metadata.output)
     for package<-meta["packages"] do
@@ -114,6 +115,9 @@ defmodule SnakeBridge.Qualification.Pipeline do
     entry |> Map.drop(~w(dependency_alias features default_features generated_main)) |> Map.put("manifest",project) |> Map.drop(~w(environment cargo_target)) |> Map.put("executable",host["rust_observer"])
   end
   defdelegate verify_inventory!(root, inventory), to: SnakeBridge.Qualification.PackageInputs
+  defp authoring(host, work, stage), do: ["--command-output", Path.join([work, "authoring-commands", stage]),
+    "--python-tool", Path.expand(host["python"]), "--cargo-tool", Path.expand(host["cargo"]),
+    "--rustc-tool", Path.expand(host["rustc"])]
   defp toml(value),do: JSON.encode!(value)
   defp last_json!(text),do: text |> String.split("\n",trim: true) |> List.last() |> Manifest.decode!()
 end

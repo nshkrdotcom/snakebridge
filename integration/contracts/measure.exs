@@ -1,10 +1,13 @@
 Code.require_file("fixtures/live.exs", __DIR__)
 Code.require_file("fixtures/barrier.exs", __DIR__)
+Code.require_file("../../tools/snakebridge_observer/lib/snake_bridge/command_lane.ex", __DIR__)
+Code.require_file("../../tools/snakebridge_observer/lib/snake_bridge/command_owner.ex", __DIR__)
+Code.require_file("../../tools/snakebridge_observer/lib/snake_bridge/command.ex", __DIR__)
 
 defmodule Measure do
   alias Snakepit.Core.Settlement
   alias Snakepit.Core.Value.Bytes
-  @scope SubCore.Channel.containment()
+  @scope Sub.Channel.containment()
   def log(row), do: IO.puts(JSON.encode!(row))
 
   def host(label) do
@@ -21,9 +24,10 @@ defmodule Measure do
   end
 
   def facts({pid, ctx}, lang) do
-    {:monitors, [{:process, session}]} = Process.info(pid, :monitors)
-    {:links, links} = Process.info(session, :links)
-    [port] = Enum.filter(links, &is_port/1)
+    %{custody: %{original_handle: handle}} = :sys.get_state(pid)
+    [{session, {^handle, _slots}}] = Registry.lookup(Sub.Runtime.Registry, Sub.Contract.Handle.key(handle))
+    %{client: %{handle: ^handle}, conn: %{port: port} = connection} = :sys.get_state(session)
+    true = is_port(port) and Map.get(connection, :adapter) != :tls
     {:os_pid, guardian} = Port.info(port, :os_pid)
 
     api = if lang == "rust", do: RustExample, else: PyExample
@@ -41,13 +45,13 @@ defmodule Measure do
 
   if @scope == :strong do
     defp windows_values(command) do
-      {result, 0} =
-        System.cmd("powershell.exe", [
+      result =
+        SnakeBridge.Observer.Command.capture!("powershell.exe", [
           "-NoProfile",
           "-NonInteractive",
           "-Command",
           "$ErrorActionPreference='Stop'; " <> command
-        ])
+        ], timeout: 10_000, max_output: 65_536).output
 
       String.split(result) |> Enum.map(&String.to_integer/1)
     end
@@ -314,10 +318,10 @@ defmodule Measure do
 
     for mfa <- [
           {SnakeBridge.Launch, :resolve, 1},
-          {SubCore.Channel, :bind, 2},
+          {Sub.Channel, :bind, 2},
           {Snakepit.Core.Frame, :encode, 1},
           {Snakepit.Core.Frame, :decode, 2},
-          {SubCore.Channel, :submit, 4}
+          {Sub.Channel, :submit, 4}
         ],
         do: 1 = :trace.function(t, mfa, true, [:local])
 

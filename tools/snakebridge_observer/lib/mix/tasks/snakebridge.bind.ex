@@ -10,8 +10,13 @@ defmodule Mix.Tasks.Snakebridge.Bind do
 
     {flags, paths} =
       OptionParser.parse!(args,
-        strict: [full: :boolean, prepare: :boolean, plan: :boolean, expect_plan: :string]
+        strict: [full: :boolean, prepare: :boolean, plan: :boolean, expect_plan: :string,
+          command_output: :string, python_tool: :string, cargo_tool: :string, rustc_tool: :string]
       )
+
+    command_options = for {flag, key} <- [command_output: :audit, python_tool: :python,
+      cargo_tool: :cargo, rustc_tool: :rustc], flags[flag], do: {key, Path.expand(flags[flag])}
+    SnakeBridge.Observer.Command.configure!(command_options)
 
     mode = if flags[:full], do: :full, else: :preferred
 
@@ -224,14 +229,22 @@ defmodule Mix.Tasks.Snakebridge.Bind do
     do: System.find_executable(name) || Mix.raise("Missing tool #{name}")
 
   defp run_observer(executable, args) do
-    case System.cmd(executable, args) do
+    case {SnakeBridge.Observer.Command.capture!(executable, args, timeout: 600_000).output, 0} do
       {data, 0} when byte_size(data) <= 16_777_216 -> JSON.decode!(data)
       _ -> Mix.raise("Observer failed or exceeded output limit")
     end
   end
 
   defp read_json(path) do
-    if File.stat!(path).size > 16_777_216, do: Mix.raise("Input limit")
-    path |> File.read!() |> JSON.decode!()
+    %{type: :regular, size: size} = File.lstat!(path)
+    if size > 16_777_216, do: Mix.raise("Input limit")
+    File.open!(path, [:read, :binary], fn io ->
+      bytes = IO.binread(io, 16_777_217)
+      unless is_binary(bytes) and byte_size(bytes) == size, do: Mix.raise("Input changed during bounded read")
+      {value, _, ""} = :json.decode(bytes, nil, %{null: nil, object_start: fn _ -> %{} end,
+        object_push: fn key, value, acc -> false = Map.has_key?(acc, key); Map.put(acc, key, value) end,
+        object_finish: fn object, acc -> {object, acc} end})
+      value
+    end)
   end
 end

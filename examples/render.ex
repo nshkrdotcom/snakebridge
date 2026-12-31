@@ -13,19 +13,9 @@ defmodule Render do
       %{"route" => "agent", "host" => host} -> IO.puts("Direct · Independent on #{host}")
     end
 
-    Enum.each(Enum.chunk_every(args, 2), fn [lang, sample] ->
+    Enum.map(Enum.chunk_every(args, 2), fn [lang, sample] ->
       run(lang, sample, settings, channel)
     end)
-  end
-
-  # The qualification consumer executes these same six preserved workflows.
-  # It consumes original cleanup receipts from with_clients, not printed PASS
-  # text, and never substitutes a simpler application for the media cases.
-  def qualify(channel) do
-    nil = Application.get_env(:snakebridge_examples, :custody)
-    for language <- ["python", "rust"], sample <- ["basic", "concurrent", "media"] do
-      run(language, sample, nil, channel)
-    end
   end
 
   defp run(lang, sample, settings, channel) do
@@ -44,7 +34,7 @@ defmodule Render do
     {deployment, custody} = deployment(settings, profile, lang, api)
     profile = {deployment, custody, channel}
 
-    {_value, cleanups} = case sample do
+    result = case sample do
       "both" ->
         {^deployment, %{client: %{route: :local}}, ^channel} = profile
         both(profile, api, name)
@@ -75,8 +65,7 @@ defmodule Render do
     end
 
     IO.puts("PASS · results checked and guest cleanup confirmed")
-    %{language: lang, sample: sample, release_id: api.digest(),
-      status: "executed_passed", cleanup: cleanups}
+    %{language: lang, sample: sample, status: "executed_passed", cleanup: result.cleanup}
   end
 
   defp media("python", api, ctx) do
@@ -507,7 +496,7 @@ defmodule Render do
   end
 
   defp both({deployment, _, channel} = profile, api, name) do
-    {{value, independent_receipts}, linked_receipts} = with_clients({deployment, :linked, channel}, 1, fn [linked] ->
+    with_clients({deployment, :linked, channel}, 1, fn [linked] ->
       with_clients(profile, 1, fn [independent] ->
         {:ok, html} = api.render(linked, "# One")
         {:ok, ^html} = api.render(independent, "# One")
@@ -515,7 +504,6 @@ defmodule Render do
         IO.puts("#{name} · same VM, both providers checked")
       end)
     end)
-    {value, linked_receipts ++ independent_receipts}
   end
 
   defp concurrent(clients, api) do
@@ -579,11 +567,15 @@ defmodule Render do
   end
 
   defp with_clients(profile, count, run, contexts \\ [])
-  defp with_clients(_, 0, run, contexts), do: {run.(contexts), []}
+  defp with_clients(_, 0, run, contexts) do
+    # Nested provider-composition examples retain their inner original cleanup.
+    value = run.(contexts)
+    %{cleanup: if(is_map(value) and Map.has_key?(value, :cleanup), do: value.cleanup, else: [])}
+  end
 
   defp with_clients(profile, count, run, contexts) do
     {deployment, custody, channel} = profile
-    id = "#{deployment.language}-#{count}-" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
+    id = "#{deployment.language}-#{count}"
     linked = custody == :linked
 
     opts =
@@ -606,19 +598,16 @@ defmodule Render do
 
         :erlang.raise(kind, reason, __STACKTRACE__)
     else
-      {value, receipts} ->
-        scope = if linked, do: SubCore.Channel.containment(), else: custody.containment
-        %{state: %{facts: facts}, custody: %{original_handle: original}} = :sys.get_state(pid)
+      value ->
+        scope = if linked, do: Sub.Channel.containment(), else: custody.containment
 
         {:ok, %{cleanup: {:confirmed, ^scope}, termination_reason: :natural, root_exit: exit}} =
           Direct.stop(pid)
 
         true = exit in [{:code, 0}, {:windows_code, 0}]
-        receipt = %{id: id, original_session: Base.encode16(original.id, case: :lower),
-          original_incarnation: Base.encode16(original.incarnation, case: :lower),
-          original_pid: facts.os_pid, containment: Atom.to_string(scope),
-          cleanup: "confirmed", root_exit: case exit do {:code, n} -> n; {:windows_code, n} -> n end}
-        {value, [receipt | receipts]}
+        observation = %{id: id, state: "confirmed", containment: to_string(scope),
+          termination_reason: "natural", root_exit: inspect(exit)}
+        %{value | cleanup: [observation | value.cleanup]}
     end
   end
 end

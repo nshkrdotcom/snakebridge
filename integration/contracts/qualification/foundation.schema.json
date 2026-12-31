@@ -3872,7 +3872,24 @@
         "Q15.debt.independent",
         "Q15.debt.reclamation_authority",
         "Q15.debt.exact_release",
-        "Q15.debt.blocked_verifier"
+        "Q15.debt.blocked_verifier",
+        "Q15.effects.preparation",
+        "Q15.effects.diagnostic",
+        "Q15.effects.close",
+        "Q15.effects.startup",
+        "Q15.effects.reconnect",
+        "Q15.effects.runtime_reconciliation",
+        "Q15.effects.lifecycle_startup",
+        "Q15.effects.lifecycle_shutdown",
+        "Q15.effects.lifecycle_authority",
+        "Q15.effects.pool_subscription",
+        "Q15.effects.pool_subscription_retirement",
+        "Q15.effects.pool_invalid_peer",
+        "Q15.effects.startup_validation",
+        "Q15.effects.runtime_topology_restart",
+        "Q15.effects.runtime_root_restart",
+        "Q15.effects.runtime_cross_lane",
+        "Q15.effects.lifecycle_root_authority"
       ],
       "target": "aarch64-pc-windows-msvc",
       "language": null,
@@ -3896,7 +3913,24 @@
         "Q15.debt.independent",
         "Q15.debt.reclamation_authority",
         "Q15.debt.exact_release",
-        "Q15.debt.blocked_verifier"
+        "Q15.debt.blocked_verifier",
+        "Q15.effects.preparation",
+        "Q15.effects.diagnostic",
+        "Q15.effects.close",
+        "Q15.effects.startup",
+        "Q15.effects.reconnect",
+        "Q15.effects.runtime_reconciliation",
+        "Q15.effects.lifecycle_startup",
+        "Q15.effects.lifecycle_shutdown",
+        "Q15.effects.lifecycle_authority",
+        "Q15.effects.pool_subscription",
+        "Q15.effects.pool_subscription_retirement",
+        "Q15.effects.pool_invalid_peer",
+        "Q15.effects.startup_validation",
+        "Q15.effects.runtime_topology_restart",
+        "Q15.effects.runtime_root_restart",
+        "Q15.effects.runtime_cross_lane",
+        "Q15.effects.lifecycle_root_authority"
       ],
       "target": "aarch64-unknown-linux-gnu",
       "language": null,
@@ -3920,7 +3954,24 @@
         "Q15.debt.independent",
         "Q15.debt.reclamation_authority",
         "Q15.debt.exact_release",
-        "Q15.debt.blocked_verifier"
+        "Q15.debt.blocked_verifier",
+        "Q15.effects.preparation",
+        "Q15.effects.diagnostic",
+        "Q15.effects.close",
+        "Q15.effects.startup",
+        "Q15.effects.reconnect",
+        "Q15.effects.runtime_reconciliation",
+        "Q15.effects.lifecycle_startup",
+        "Q15.effects.lifecycle_shutdown",
+        "Q15.effects.lifecycle_authority",
+        "Q15.effects.pool_subscription",
+        "Q15.effects.pool_subscription_retirement",
+        "Q15.effects.pool_invalid_peer",
+        "Q15.effects.startup_validation",
+        "Q15.effects.runtime_topology_restart",
+        "Q15.effects.runtime_root_restart",
+        "Q15.effects.runtime_cross_lane",
+        "Q15.effects.lifecycle_root_authority"
       ],
       "target": "x86_64-pc-windows-msvc",
       "language": null,
@@ -3944,7 +3995,24 @@
         "Q15.debt.independent",
         "Q15.debt.reclamation_authority",
         "Q15.debt.exact_release",
-        "Q15.debt.blocked_verifier"
+        "Q15.debt.blocked_verifier",
+        "Q15.effects.preparation",
+        "Q15.effects.diagnostic",
+        "Q15.effects.close",
+        "Q15.effects.startup",
+        "Q15.effects.reconnect",
+        "Q15.effects.runtime_reconciliation",
+        "Q15.effects.lifecycle_startup",
+        "Q15.effects.lifecycle_shutdown",
+        "Q15.effects.lifecycle_authority",
+        "Q15.effects.pool_subscription",
+        "Q15.effects.pool_subscription_retirement",
+        "Q15.effects.pool_invalid_peer",
+        "Q15.effects.startup_validation",
+        "Q15.effects.runtime_topology_restart",
+        "Q15.effects.runtime_root_restart",
+        "Q15.effects.runtime_cross_lane",
+        "Q15.effects.lifecycle_root_authority"
       ],
       "target": "x86_64-unknown-linux-gnu",
       "language": null,
@@ -4221,7 +4289,9 @@
       "witnesses": [
         "Q19.renewal.original",
         "Q19.renewal.serial",
-        "Q19.renewal.separate_native"
+        "Q19.renewal.separate_native",
+        "Q19.native.python",
+        "Q19.native.rust"
       ],
       "target": "aarch64-pc-windows-msvc",
       "language": null,
@@ -4242,7 +4312,9 @@
       "witnesses": [
         "Q19.renewal.original",
         "Q19.renewal.serial",
-        "Q19.renewal.separate_native"
+        "Q19.renewal.separate_native",
+        "Q19.native.python",
+        "Q19.native.rust"
       ],
       "target": "aarch64-unknown-linux-gnu",
       "language": null,
@@ -4263,7 +4335,9 @@
       "witnesses": [
         "Q19.renewal.original",
         "Q19.renewal.serial",
-        "Q19.renewal.separate_native"
+        "Q19.renewal.separate_native",
+        "Q19.native.python",
+        "Q19.native.rust"
       ],
       "target": "x86_64-pc-windows-msvc",
       "language": null,
@@ -4284,7 +4358,9 @@
       "witnesses": [
         "Q19.renewal.original",
         "Q19.renewal.serial",
-        "Q19.renewal.separate_native"
+        "Q19.renewal.separate_native",
+        "Q19.native.python",
+        "Q19.native.rust"
       ],
       "target": "x86_64-unknown-linux-gnu",
       "language": null,
@@ -11706,7 +11782,7 @@
     "results",
     "state",
     "scope",
-    "native_identity"
+    "source_observations"
   ],
   "result_fields": [
     "coordinate",
@@ -11726,5 +11802,5 @@
     "awaiting_host",
     "invalid_evidence"
   ],
-  "result_scope": "Listed exact source, artifact, coordinate and asserted capability only; no inferred programme qualification."
+  "result_scope": "The finite Q-01 through Q-32 coordinate set plus all EXP-A through EXP-E native-target histories. No source closure, review closure, publication authorization or blind success is inferred beyond the validated records."
 }

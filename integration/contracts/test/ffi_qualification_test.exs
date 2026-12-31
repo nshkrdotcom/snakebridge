@@ -6,7 +6,9 @@ defmodule SnakeBridge.FFIQualificationTest do
   # execution evidence or accepted as a native/foreign campaign result.
   defp digest(value), do: Manifest.hash(value)
   defp command, do: %{"status" => "passed", "exit_code" => 0, "cleanup" => "root_exit_observed",
-    "reason" => "exit", "elapsed_ms" => 1,
+    "reason" => "exit", "elapsed_ms" => 1, "original_deadline_ms" => 10,
+    "command_id" => "synthetic-verifier", "ownership_directory" => Path.expand(System.tmp_dir!()),
+    "output_complete" => true, "root_exit_observed" => true, "owner_down_observed" => true,
     "executable_sha256" => digest("test-tool"), "argv" => ["--case", "verifier-fixture"], "original_os_pid" => 123}
   defp family(language, batch, index) do
     name = "#{language}-#{batch}-#{index}"
@@ -65,7 +67,9 @@ defmodule SnakeBridge.FFIQualificationTest do
     for patch <- [fn c -> Map.put(c, "stages", []) end,
         fn c -> put_in(c, ["observed", "cleanup"], "unsupported") end,
         fn c -> put_in(c, ["observed", "guest_command", "exit_code"], 127) end,
-        fn c -> put_in(c, ["observed", "native_command", "cleanup"], "unresolved") end] do
+        fn c -> put_in(c, ["observed", "native_command", "cleanup"], "unresolved") end,
+        fn c -> put_in(c, ["observed", "native_command", "owner_down_observed"], false) end,
+        fn c -> put_in(c, ["observed", "guest_command", "output_complete"], false) end] do
       assert_raise MatchError, fn -> Results.valid!(change_case(record("linux", 1), 0, 0, patch)) end
     end
   end

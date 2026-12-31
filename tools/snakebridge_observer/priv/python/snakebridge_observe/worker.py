@@ -264,18 +264,8 @@ def main():
                     names.extend(name + "." + part for part in sorted(vars(item))
                                  if not part.startswith("_"))
             for extra in sorted(set(options.extra_symbol)):
-                parts = extra.split(".")
-                if (0 < len(parts) <= 31 and all(part.isidentifier() and not part.startswith("_")
-                                                and len(part.encode("utf-8")) <= 1024 for part in parts)
-                        and extra not in names):
-                    # An explicitly selected public nested route may be a
-                    # class/static method even when its class is not a resource
-                    # receiver. Static traversal never evaluates a descriptor.
-                    item = module
-                    for part in parts:
-                        item = inspect.getattr_static(item, part, _MISSING)
-                        if item is _MISSING:
-                            break
+                if extra.isidentifier() and not extra.startswith("_") and extra not in names:
+                    item = inspect.getattr_static(module, extra, _MISSING)
                     if item is not _MISSING:
                         names.append(extra)
         for name in options.receiver:

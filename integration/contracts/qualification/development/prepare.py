@@ -428,9 +428,18 @@ def tar_metadata(path, language, magic):
 
 
 def native_host():
-    require(sys.version_info[:2] == (3, 13), "CPython 3.13 preparation required")
+    require(sys.implementation.name == "cpython" and sys.version_info[:2] == (3, 13), "CPython 3.13 preparation required")
     host = {"Linux": "linux", "Windows": "windows"}.get(platform.system())
     arch = {"x86_64": "x86_64", "AMD64": "x86_64", "aarch64": "aarch64", "ARM64": "aarch64"}.get(platform.machine())
+    if host == "linux":
+        require("microsoft" not in platform.release().lower(), "WSL cannot fill a native Linux cell")
+        with Path(sys.executable).open("rb") as stream:
+            header = stream.read(64)
+        require(header[:6] == b"\x7fELF\x02\x01", "actual 64-bit little-endian ELF interpreter required")
+        machine, = struct.unpack_from("<H", header, 18)
+        actual = {62: "x86_64", 183: "aarch64"}.get(machine)
+        require(actual is not None and actual == arch == os.uname().machine,
+                "interpreter/kernel machine differs; emulation cannot fill a native cell")
     if host == "windows":
         import ctypes
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -478,38 +487,29 @@ def complete_tree(root):
 
 def verify_toolchain(pin, environment, host, target):
     record = data(verify(pin))
-    require(set(record) == {"schema", "state", "host", "target", "native_identity", "host_id", "elixir", "otp", "tools",
+    require(set(record) == {"schema", "state", "host", "target", "host_id", "elixir", "otp", "tools",
                             "python_environment", "rust_observer"}, "closed actual tool receipt required")
     require(record["schema"] == "snakebridge.ffi.tools/1" and record["state"] == "executed_passed" and
             record["host"] == host and record["target"] == target == environment["target"] and
             record["host_id"] == environment["host_id"] and record["elixir"] == "1.20.5" and record["otp"] == "29.1.2",
             "actual matching native tool receipt required")
-    native = record["native_identity"]
-    require(set(native) == {"schema", "os", "target", "architecture", "beam_architecture", "wordsize",
-                            "native", "emulated", "observation", "probe"}, "closed native machine receipt required")
-    require(native["schema"] == "snakebridge.native-host/1" and native["os"] == host and
-            native["target"] == target and native["native"] is True and native["emulated"] is False and
-            native["wordsize"] == 8 and target.startswith(native["architecture"] + "-"),
-            "native machine evidence differs from selected host")
-    require(native["probe"]["status"] == "passed" and native["probe"]["cleanup"] == "root_exit_observed" and
-            native["probe"]["exit_code"] == 0, "native machine query did not complete")
-    observed = native["observation"]
-    if host == "windows":
-        require(observed["schema"] == "snakebridge.native-machine/1" and observed["process_machine"] == 0 and
-                observed["emulated"] is False and observed["architecture"] == native["architecture"] and
-                observed["native_machine"] == {"x86_64": 0x8664, "aarch64": 0xAA64}[native["architecture"]],
-                "emulated or mismatched Windows process")
-        require(native["probe"]["source_sha256"] == digest(read(CONTRACTS / "qualification/native-host.ps1")),
-                "native Windows query source changed")
-    else:
-        require(observed["elf_machine"] == {"x86_64": 62, "aarch64": 183}[native["architecture"]] and
-                observed["kernel_machine"] == native["architecture"], "ELF and native kernel machine differ")
     require(set(record["tools"]) == {"cargo", "elixir", "mix", "python", "rustc"}, "exact tool inventory required")
     for name, tool in record["tools"].items():
         require(set(tool) == {"executable", "sha256", "argv", "observation"}, "closed tool observation required")
+        require(tool["executable"] == environment[name] and tool["argv"] == ["--version"],
+                "native tool route/canonical version invocation differs from its actual receipt")
+        observation = tool["observation"]
+        require(isinstance(observation, str) and 0 < len(observation.encode()) <= 65536,
+                "bounded actual version observation required")
+        expected = {"cargo": "cargo 1.98.0", "rustc": "rustc 1.98.0", "elixir": "Elixir 1.20.5",
+                    "mix": "Mix 1.20.5", "python": "Python 3.13."}[name]
+        require(expected in observation, "recorded actual toolchain is not the selected qualification version")
         verify({"path": environment[name], "sha256": tool["sha256"]})
+    require(set(record["rust_observer"]) == {"path", "sha256"} and
+            record["rust_observer"]["path"] == environment["rust_observer"], "native observer route differs")
     verify({"path": environment["rust_observer"], "sha256": record["rust_observer"]["sha256"]})
     require(set(record["python_environment"]) == {"root", "inventory"} and
+            record["python_environment"]["root"] == environment["python_environment"] and
             complete_tree(environment["python_environment"]) == record["python_environment"]["inventory"],
             "complete private Python environment differs from actual tool capture")
     return record
@@ -525,11 +525,12 @@ def current_source_pins():
 def complete_packages(artifact_pin, result_pin):
     artifact_path, result_path = verify(artifact_pin), verify(result_pin)
     artifact, result = data(artifact_path), data(result_path)
-    require(artifact["schema"] == "snake.packages.artifacts/1" and
+    require(artifact["schema"] == "snake.packages.artifacts/1" and artifact["state"] == "packaged_not_verified" and
             result["schema"] == "snake.packages.results/1" and result["state"] == "executed_passed" and
-            result["selection"] == "all" and result["artifacts_sha256"] == artifact_pin["sha256"],
+            result["selection"] == "all" and result["artifacts_sha256"] == artifact_pin["sha256"] and
+            result["native"] == artifact["native"] and result["native"]["target"] == native_host()[1],
             "actual complete verified extracted-package gate required")
-    require(sorted(row["graph"] for row in result["results"]) == sorted(PACKAGE_GRAPHS) and
+    require(len(result["results"]) == len(PACKAGE_GRAPHS) and sorted(row["graph"] for row in result["results"]) == sorted(PACKAGE_GRAPHS) and
             all(row["state"] == "executed_passed" for row in result["results"]), "missing/duplicate/failed package graph")
     for original in artifact["source_roots"] + artifact["staging_roots"]:
         require(not Path(original).exists(), "package preparation source is still accessible")

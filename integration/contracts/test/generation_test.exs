@@ -12,7 +12,9 @@ defmodule Reference.GenerationTest do
         )
 
       File.mkdir!(dir)
-      on_exit(fn -> File.rm_rf!(dir) end)
+      # Native tool acquisition can outlive a failed caller. Preserve that
+      # test's exact workspace and command receipts for original-scope cleanup.
+      unless context[:native_tool_owner], do: on_exit(fn -> File.rm_rf!(dir) end)
       %{tmp_dir: dir}
     else
       :ok
@@ -20,7 +22,7 @@ defmodule Reference.GenerationTest do
   end
 
   @root Path.expand("../fixtures", __DIR__)
-  @sdk Path.expand("../../../native/crates/guest/src/lib.rs", __DIR__)
+  @sdk Path.expand("../../../native/crates/guest", __DIR__)
 
   defp specs do
     for {language, name} <- [python: "Preview.Python", rust: "Preview.Rust"] do
@@ -297,63 +299,66 @@ defmodule Reference.GenerationTest do
 
   @tag :scratch
   @tag :slow
-  @tag timeout: 120_000
+  @tag :native_tool_owner
+  @tag timeout: 600_000
   test "B1 compile and exercise the actual Rust output with its public SDK", %{tmp_dir: dir} do
     path = Path.join(dir, "release")
     assert {:ok, %{files: files}} = SnakeBridge.Build.libraries(specs(), path, :full)
     [guest] = for %{path: file} <- files, Path.extname(file) == ".rs", do: file
     File.cp!(Path.join(path, guest), Path.join(dir, "generated.rs"))
 
-    libs =
-      for {name, src} <- [
-            {"snakebridge_guest", @sdk},
-            {"reference_guest", Path.join(@root, "reference_guest.rs")}
-          ] do
-        out = Path.join(dir, "lib#{name}.rlib")
-
-        run!(
-          "rustc",
-          ["--edition=2021", "--crate-type=rlib", "--crate-name", name, src, "-o", out],
-          dir
-        )
-
-        ["--extern", "#{name}=#{out}"]
-      end
-
     File.cp!(Path.join(@root, "dispatch.rs"), Path.join(dir, "dispatch.rs"))
-
-    args = ["--edition=2021", "--test", "dispatch.rs"] ++ List.flatten(libs)
-
-    bin =
-      if System.get_env("SUB_DEV_SIGNING") == "required" do
-        bin = Path.join(System.fetch_env!("CARGO_TARGET_DIR"), Path.basename(dir) <> ".exe")
-        on_exit(fn -> File.rm(bin) end)
-
-        run!(
-          System.fetch_env!("RUSTC_WRAPPER"),
-          [System.find_executable("rustc"), "--error-format=json", "--json=artifacts", "-o", bin] ++
-            args,
-          dir
-        )
-
-        bin
-      else
-        bin =
-          Path.join(
-            dir,
-            if(match?({:win32, _}, :os.type()), do: "dispatch.exe", else: "dispatch")
-          )
-
-        run!("rustc", ["-o", bin] ++ args, dir)
-        bin
-      end
-
-    run!(bin, [], dir)
+    reference = Path.join(dir, "reference")
+    File.mkdir!(reference)
+    File.cp!(Path.join(@root, "reference_guest.rs"), Path.join(reference, "lib.rs"))
+    File.write!(Path.join(reference, "Cargo.toml"), """
+    [package]
+    name = "reference_guest"
+    version = "0.0.0"
+    edition = "2021"
+    publish = false
+    [lib]
+    path = "lib.rs"
+    """)
+    File.write!(Path.join(dir, "Cargo.toml"), """
+    [package]
+    name = "snakebridge-generated-source-consumer"
+    version = "0.0.0"
+    edition = "2021"
+    publish = false
+    [workspace]
+    [dependencies]
+    snakebridge-guest = { version = "=2.0.0", path = #{JSON.encode!(@sdk)} }
+    reference_guest = { version = "=0.0.0", path = "reference" }
+    [[test]]
+    name = "dispatch"
+    path = "dispatch.rs"
+    """)
+    # SDK2 has real transitive dependencies and workspace metadata. Compile the
+    # public crate through Cargo; a naked rustc rlib bypasses that contract.
+    # Cargo owns the lock and its registry checksums. This is a source consumer;
+    # the isolated extracted-package counterpart remains DIST-C05.
+    run!("cargo", ["generate-lockfile", "--offline"], dir)
+    if output = System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") do
+      lock = Path.join(output, "generated-source-consumer.Cargo.lock")
+      File.write!(lock, File.read!(Path.join(dir, "Cargo.lock")), [:exclusive])
+    end
+    run!("cargo", ["test", "--frozen", "--test", "dispatch"], dir)
   end
 
   defp run!(exe, args, dir) do
-    {output, status} = System.cmd(exe, args, cd: dir, stderr_to_stdout: true)
-    assert status == 0, output
+    executable = System.get_env("SNAKEBRIDGE_TOOL_" <> String.upcase(exe)) ||
+      System.find_executable(exe) || flunk("missing actual #{exe} tool")
+    python = System.get_env("SNAKEBRIDGE_TOOL_PYTHON") || Path.expand(ContractPaths.python())
+    audit = System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") || dir
+    SnakeBridge.Qualification.Command.audit_root!(Path.join(audit, "generation-commands"))
+    receipt = SnakeBridge.Qualification.Command.machine(executable, args, dir, 240_000, 4_194_304, [], python)
+    if output = System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") do
+      name = "generated-source-consumer-" <> hd(args)
+      File.write!(Path.join(output, name <> ".log"), receipt.output, [:exclusive])
+      SnakeBridge.Qualification.Manifest.write!(Path.join(output, name <> ".json"), Map.drop(receipt, [:output, :stderr]))
+    end
+    assert receipt.status == "passed" and receipt.cleanup == "root_exit_observed", receipt.output
   end
 
   test "B1 declared records and scoped streams preserve meaning through review" do

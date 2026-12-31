@@ -26,7 +26,8 @@ defmodule SnakeBridge.Foundation.ReflectionHistory do
     end
   end
   def policy(resolved, principal) do
-    expected = %Principal{kind: :local_host, subject: principal["subject"], tenant: principal["tenant"], delegation_id: principal["delegation_id"]}
+    kind = Map.fetch!(%{"local_host" => :local_host, "authenticated" => :authenticated}, principal["kind"])
+    expected = %Principal{kind: kind, subject: principal["subject"], tenant: principal["tenant"], delegation_id: principal["delegation_id"]}
     namespace = if resolved.access_profile == "trusted_dynamic", do: "snakebridge.python/2", else: "app.foundation/1"
     fn request, authority, access ->
       operation = access.dispatch
@@ -41,12 +42,47 @@ defmodule SnakeBridge.Foundation.ReflectionHistory do
       end
     end
   end
+  def check_context!(context, actions, seed, output, source_identity, python) do
+    true = Path.type(output) == :absolute and not File.exists?(output)
+    File.mkdir_p!(output)
+    Command.audit_root!(Path.join(output, "commands"))
+    expected = ReflectionModel.run(actions)
+    input = %{"schema" => "snakebridge.reflection.history/1", "actions" => actions}
+    path = Manifest.write!(Path.join(output, "input.json"), input)
+    oracle = Path.expand("fixtures/foundation/native_reflection.py")
+    library = Path.expand("fixtures/python/reflection_fixture.py")
+    native_path = Path.join(output, "native.json")
+    command = Command.run(python, ["-I", "-B", oracle, "--library", library, "--input", path, "--output", native_path], File.cwd!(), 30_000)
+    File.write!(Path.join(output, "native.log"), command.output, [:exclusive])
+    record = %{"schema" => "snakebridge.reflection.context-result/1", "seed" => seed,
+      "source_identity" => source_identity, "input_sha256" => Manifest.hash(Manifest.bytes!(path)),
+      "oracle_sha256" => Manifest.hash(Manifest.bytes!(oracle)), "foreign_source_sha256" => Manifest.hash(Manifest.bytes!(library)),
+      "native_command" => Map.delete(command, :output), "expected" => expected,
+      "session_ownership" => "original_caller_retains_session_and_cleanup"}
+    Manifest.write!(Path.join(output, "native-command.json"), Map.delete(command, :output))
+    try do
+      true = command.status == "passed" and command.cleanup == "root_exit_observed"
+      native = Manifest.json!(native_path)
+      actual = execute(context, actions)
+      state = if native == expected and actual == expected, do: "executed_passed", else: "executed_failed"
+      result = Map.merge(record, %{"native" => native, "actual" => actual, "state" => state})
+      Manifest.write!(Path.join(output, if(state == "executed_passed", do: "result.json", else: "failure.json")), result)
+      true = state == "executed_passed"
+      result
+    rescue
+      error ->
+        unless File.exists?(Path.join(output, "failure.json")), do:
+          Manifest.write!(Path.join(output, "failure.json"), Map.merge(record, %{"state" => "executed_failed", "failure" => String.slice(Exception.message(error), 0, 512)}))
+        reraise error, __STACKTRACE__
+    end
+  end
   def check!(actions, seed, output, source_identity) do
     expected = ReflectionModel.run(actions)
     input = %{"schema" => "snakebridge.reflection.history/1", "actions" => actions}
     digest = Manifest.hash(Manifest.canonical(input))
     directory = Path.join(output,"reflection-" <> digest <> "-" <> Base.encode16(:crypto.strong_rand_bytes(5),case: :lower))
     File.mkdir_p!(directory)
+    Command.audit_root!(Path.join(directory, "commands"))
     path = Manifest.write!(Path.join(directory,"input.json"),input)
     native_path = Path.join(directory,"native.json")
     oracle = Path.expand("fixtures/foundation/native_reflection.py")

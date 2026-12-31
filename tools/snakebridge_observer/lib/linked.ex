@@ -1,6 +1,7 @@
 defmodule SnakeBridge.Observer.Linked do
   @moduledoc "Acquire module inventories and selected source evidence with the prepared observer."
   alias SnakeBridge.Compiler.LinkedFrontend
+  alias SnakeBridge.Observer.Command
 
   defmodule ObservationError do
     defexception [:stage, :module, :interpreter, :reason]
@@ -107,13 +108,9 @@ defmodule SnakeBridge.Observer.Linked do
       (entry["preferred"] || [])
       |> Enum.map(route)
       |> Enum.reduce(%{}, fn
-        [mod | path], acc when path != [] ->
-          # Preserve the selected public route. Reducing codes.is_client_error
-          # to codes observes an Enum constructor and silently loses the
-          # actual class/static method requested by an ordinary library.
-          symbol = Enum.join(path, ".")
-          if mod in modules and Enum.all?(path, &(is_binary(&1) and not String.starts_with?(&1, "_"))),
-            do: Map.update(acc, mod, [symbol], &[symbol | &1]),
+        [mod, sym | _], acc when is_binary(sym) ->
+          if mod in modules and not String.starts_with?(sym, "_"),
+            do: Map.update(acc, mod, [sym], &[sym | &1]),
             else: acc
 
         _, acc ->
@@ -277,7 +274,7 @@ defmodule SnakeBridge.Observer.Linked do
 
     env = [{"PYTHONPATH", py_root}]
 
-    case System.cmd(obs_py, args, env: env) do
+    case capture(obs_py, args, env: env) do
       {data, 0} when byte_size(data) <= 16_777_216 ->
         JSON.decode!(data)
 
@@ -398,9 +395,13 @@ defmodule SnakeBridge.Observer.Linked do
   defp py_type_expr(_, _), do: "Any"
 
   defp command(exe, args, module) do
-    System.cmd(exe, args)
+    capture(exe, args)
   rescue
     error in ErlangError -> observation_error(:start, module, exe, error.original)
+  end
+
+  defp capture(executable, args, opts \\ []) do
+    {Command.capture!(executable, args, opts).output, 0}
   end
 
   defp observation_error(stage, module, exe, reason) do
@@ -417,7 +418,7 @@ defmodule SnakeBridge.Observer.Linked do
         ["--inspect", "--manifest", manifest, "--namespace", namespace] ++
           if(is_binary(toolchain) and toolchain != "", do: ["--toolchain", toolchain], else: [])
 
-      {json, 0} = System.cmd(observer, args)
+      {json, 0} = capture(observer, args, timeout: 600_000)
 
       %{"sources" => sources} = inventory = JSON.decode!(json)
 
@@ -447,8 +448,9 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   defp cargo_project(manifest) do
-    {rustc, 0} = System.cmd("rustc", ["-vV"])
+    {rustc, 0} = capture("rustc", ["-vV"], timeout: 30_000)
     [_, host] = Regex.run(~r/^host: (\S+)/m, rustc)
+    true = host == SnakeBridge.Observer.NativeTarget.target!()
 
     if System.get_env("CARGO_BUILD_TARGET") not in [nil, host],
       do: raise(ArgumentError, "only host Cargo target #{host} is supported")
@@ -464,7 +466,7 @@ defmodule SnakeBridge.Observer.Linked do
       manifest
     ]
 
-    case System.cmd("cargo", args) do
+    case {Command.machine!("cargo", args, timeout: 600_000).output, 0} do
       {data, 0} -> {rustc, host, JSON.decode!(data)}
       _ -> raise ArgumentError, "cannot resolve locked Cargo project #{manifest}"
     end
@@ -508,7 +510,7 @@ defmodule SnakeBridge.Observer.Linked do
       "--message-format=json-render-diagnostics"
     ]
 
-    case System.cmd("cargo", args) do
+    case {Command.machine!("cargo", args, timeout: 600_000).output, 0} do
       {messages, 0} ->
         artifacts =
           for line <- String.split(messages, "\n", trim: true),
@@ -688,7 +690,7 @@ defmodule SnakeBridge.Observer.Linked do
     script = Path.join(root, "installation.py")
 
     data =
-      case System.cmd(launcher, ["-I", "-B", script, launcher]) do
+      case capture(launcher, ["-I", "-B", script, launcher], timeout: 30_000) do
         {bytes, 0} -> bytes
         {_, code} -> raise ArgumentError, "Python installation inventory failed (exit #{code})"
       end

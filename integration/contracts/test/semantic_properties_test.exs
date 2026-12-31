@@ -21,11 +21,7 @@ defmodule SnakeBridge.SemanticPropertiesTest do
       seed = ExUnit.configuration()[:seed]
       output = System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") ||
         Path.join(System.tmp_dir!(), "snakebridge-semantic-" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower))
-      sources = Map.new(~w(snakebridge snakepit sub), fn name ->
-        root = if name == "snakebridge", do: Path.expand("../.."), else: Path.expand("../../../" <> name)
-        {name, SnakeBridge.Qualification.Manifest.tree!(root)}
-      end)
-      source_identity = sources |> SnakeBridge.Qualification.Manifest.canonical() |> SnakeBridge.Qualification.Manifest.hash()
+      source_identity = SnakeBridge.Foundation.Source.current_identities!()
       check all tail <- list_of(action(), max_length: 19), max_runs: 100 do
         actions = [%{"kind" => "retain", "bytes_hex" => "00ff"} | tail]
         assert :ok == SemanticHistory.check!(@language, actions, seed, output, source_identity)

@@ -9,6 +9,7 @@ defmodule SnakeBridge.Foundation.SemanticHistory do
     input = %{"schema" => "snakebridge.semantic.history/1", "actions" => actions}
     identity = Manifest.hash(Manifest.canonical(input))
     File.mkdir_p!(output)
+    Command.audit_root!(Path.join(output, "commands"))
     input_path = Manifest.write!(Path.join(output, "input.json"), input)
     native_output = Path.join(output, "native.json")
     {executable, args, source} = native(language, input_path, native_output)
@@ -33,6 +34,7 @@ defmodule SnakeBridge.Foundation.SemanticHistory do
     identity = Manifest.hash(Manifest.canonical(input))
     root = Path.join(output, language <> "-" <> identity <> "-" <> Base.encode16(:crypto.strong_rand_bytes(6), case: :lower))
     File.mkdir_p!(root)
+    Command.audit_root!(Path.join(root, "commands"))
     input_path = Manifest.write!(Path.join(root, "input.json"), input)
     native_output = Path.join(root, "native.json")
     {executable, args, oracle_source} = native(language, input_path, native_output)

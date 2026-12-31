@@ -1,6 +1,6 @@
 defmodule SnakeBridge.FoundationContractTest do
   use ExUnit.Case, async: true
-  alias SnakeBridge.Foundation.{Host, Registry, Report, Runner}
+  alias SnakeBridge.Foundation.{Host, Registry, Report}
   alias SnakeBridge.Qualification.Manifest
 
   @tag :tmp_dir
@@ -19,7 +19,8 @@ defmodule SnakeBridge.FoundationContractTest do
     combined = Enum.concat(partitions)
     assert length(combined) == 474
     assert length(Enum.uniq_by(combined, & &1["id"])) == 474
-    assert Enum.sort(Enum.map(combined, & &1["id"])) == Enum.sort(Enum.map(Registry.all_coordinates(required), & &1["id"]))
+    assert Enum.sort(Enum.map(combined, & &1["id"])) ==
+      Enum.sort(Enum.map(required["coordinates"] ++ Registry.experiment_coordinates(required), & &1["id"]))
     assert Enum.count(combined, &(&1["owner"] == "experiment")) == 20
     path = Manifest.write!(Path.join(root, "reduced.json"), Map.update!(required, "coordinates", &tl/1))
     assert_raise MatchError, fn -> Registry.required!(path) end
@@ -57,25 +58,6 @@ defmodule SnakeBridge.FoundationContractTest do
     assert_raise MatchError, fn -> Report.valid!(Report.seal(retained), spec, root) end
   end
 
-  test "a returned fixture cannot turn retained original cleanup into a clean parent cell" do
-    host = %{"target" => hd(Registry.targets()), "os" => "linux", "seed" => 19}
-    [row] = Registry.select!("Q-01", host)
-    identity = Map.new(~w(sub snakepit snakebridge), &{&1, Manifest.hash(&1)})
-    context = %{host: host, source_identity: identity}
-    report = %{"schema" => "snakebridge.foundation.assertions/1", "case_id" => row["case_id"],
-      "target" => host["target"], "state" => "executed_passed", "seed" => host["seed"],
-      "source_identity" => identity, "witnesses" => row["witnesses"],
-      "observations" => %{"scope" => "isolated receipt-validation unit input"},
-      "barriers" => ["actual_owned_retirement"], "cleanup" => "complete"}
-    assert Runner.validate_fixture!(report, row, context) == report
-    assert Runner.validate_fixture!(%{report | "cleanup" => "not_owned"}, row, context)
-    for retained <- ~w(retained unresolved closing) do
-      assert_raise MatchError, fn ->
-        Runner.validate_fixture!(%{report | "cleanup" => retained}, row, context)
-      end
-    end
-  end
-
   @tag :tmp_dir
   test "an extracted SDK inventory never inherits checkout cache exclusions", %{tmp_dir: root} do
     path = Path.join(root, "Cargo.toml")
@@ -110,42 +92,42 @@ defmodule SnakeBridge.FoundationContractTest do
     tool_hash = Manifest.hash("synthetic verifier test executable")
     tool = %{"path" => Path.join(root, "unit-tool"), "sha256" => tool_hash, "version" => "unit-1"}
     repos = Map.new(~w(sub snakepit snakebridge), fn name ->
-      inventory = [%{"path" => "unit-fixture", "bytes" => 0, "sha256" => Manifest.hash("")}]
-      path = Manifest.write!(Path.join([root, "source-inventories", name <> ".json"]), inventory)
+      # The immutable original inventory is real historical metadata. Only the
+      # one-file target and the report are synthetic verifier unit inputs.
+      baseline = Manifest.json!(Path.expand("../fixtures/foundation/original-source-baselines.json", __DIR__))[name]
+      inventory = [%{"path" => "unit-fixture", "type" => "file", "mode" => "0o644", "bytes" => 0, "sha256" => Manifest.hash("")}]
+      changes = Enum.map(baseline["baseline"], &%{"path" => &1["path"], "action" => "delete", "old" => &1, "new" => nil})
+        |> Enum.sort_by(&{-length(String.split(&1["path"], "/")), &1["path"]})
+      changes = changes ++ [%{"path" => "unit-fixture", "action" => "add", "old" => nil, "new" => hd(inventory)}]
+      document = Map.merge(baseline, %{"schema" => "snake.foundation.source/1", "repository" => name,
+        "target" => inventory, "target_source_sha256" => SnakeBridge.Foundation.Source.hash(inventory), "delta" => changes})
+      path = Manifest.write!(Path.join([root, "source-inventories", name <> ".json"]), document)
       {name, %{"root" => Path.join(root, name), "head" => String.duplicate("1", 40),
-        "source_manifest" => Manifest.commitment!(path), "source_sha256" => Manifest.hash(Manifest.canonical(inventory))}}
+        "source_manifest" => Manifest.commitment!(path), "source_sha256" => document["target_source_sha256"]}}
     end)
     host = %{"host_id" => "unit-validator", "controller_host_id" => "unit-controller", "target" => hd(Registry.targets()),
       "os" => "linux", "architecture" => "x86_64", "native" => true, "emulated" => false, "wsl" => false,
       "seed" => 17, "tools" => %{"python" => tool}, "repositories" => repos}
     host_path = Manifest.write!(Path.join(root, "host.json"), host)
     tool_path = Manifest.write!(Path.join(root, "tool-python.json"), %{"status" => "passed", "cleanup" => "root_exit_observed",
-      "reason" => "exit", "exit_code" => 0, "executable_sha256" => tool_hash, "argv" => ["--version"], "declared" => "unit-1", "identity" => "unit-1"})
+      "reason" => "exit", "exit_code" => 0, "output_complete" => true, "root_exit_observed" => true, "owner_down_observed" => true, "executable_sha256" => tool_hash, "argv" => ["--version"], "declared" => "unit-1", "identity" => "unit-1"})
     log = Path.join(root, "command.log")
     File.write!(log, "synthetic validator unit input", [:exclusive])
     artifact = Report.artifact(log, root)
     [coordinate] = Registry.select!("Q-01", host, spec)
     command = %{"executable_sha256" => tool_hash, "argv" => ["unit-fixture"], "cwd" => root, "elapsed_ms" => 1,
-      "original_os_pid" => 1, "status" => "passed", "reason" => "exit", "exit_code" => 0, "cleanup" => "root_exit_observed", "output" => artifact}
+      "original_os_pid" => 1, "original_deadline_ms" => 10, "command_id" => "synthetic-verifier",
+      "ownership_directory" => root, "output_complete" => true, "root_exit_observed" => true, "owner_down_observed" => true, "status" => "passed", "reason" => "exit", "exit_code" => 0, "cleanup" => "root_exit_observed", "output" => artifact}
     row = %{"coordinate" => coordinate, "status" => "executed_passed", "reason" => "", "witnesses" => coordinate["witnesses"],
       "commands" => [command], "evidence" => [artifact], "procedure" => %{"executed" => true, "supported" => true, "prerequisites" => "observed"},
       "observations" => %{"scope" => "synthetic validator unit data"}, "cleanup" => %{"state" => "not_owned", "original_obligations" => []},
       "timing" => %{"started_monotonic_ms" => 1, "finished_monotonic_ms" => 2}}
     record = %{"schema" => "snakebridge.foundation.results/1", "selection" => "Q-01", "required_sha256" => Registry.digest(),
       "host_manifest_sha256" => Manifest.hash(Manifest.bytes!(host_path)), "source_identity" => Map.new(repos, fn {k,r} -> {k,r["source_sha256"]} end),
-      "source_revisions" => Map.new(repos, fn {k,r} -> {k,r["head"]} end), "host" => Host.identity(host), "seed" => host["seed"],
+      "source_revisions" => Map.new(repos, fn {k,r} -> {k,r["head"]} end),
+      "source_observations" => Map.new(repos, fn {k,r} -> {k, %{"source_sha256" => r["source_sha256"], "files" => 1,
+        "bytes_and_types" => "observed_complete", "mode_evidence" => "observed_posix_executable_bit"}} end), "host" => Host.identity(host), "seed" => host["seed"],
       "tool_observations" => %{"python" => Report.artifact(tool_path, root)}, "results" => [row], "state" => "executed_passed", "scope" => spec["result_scope"]}
-    # Deliberately synthetic validator input; this is never executed or offered
-    # as native-machine evidence. Actual runs obtain the independent OS query.
-    native = %{"schema" => "snakebridge.native-host/1", "os" => "linux", "target" => host["target"],
-      "architecture" => "x86_64", "beam_architecture" => "x86_64-pc-linux-gnu", "wordsize" => 8,
-      "native" => true, "emulated" => false,
-      "observation" => %{"elf_machine" => 62, "kernel_machine" => "x86_64",
-        "kernel_release" => "synthetic-validator-only", "header_sha256" => tool_hash},
-      "probe" => %{"status" => "passed", "cleanup" => "root_exit_observed", "exit_code" => 0,
-        "executable_sha256" => tool_hash, "argv" => ["-m"], "elapsed_ms" => 0,
-        "original_os_pid" => 1, "reason" => "exit"}}
-    record = Map.put(record, "native_identity", native)
     {Report.seal(record), spec}
   end
 end

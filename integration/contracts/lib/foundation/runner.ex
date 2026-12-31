@@ -1,18 +1,22 @@
 defmodule SnakeBridge.Foundation.Runner do
   @moduledoc "Execute fixed owners and validate their concrete receipts without unsupported-positive substitution."
   alias SnakeBridge.Foundation.{Host, Registry, Report}
-  alias SnakeBridge.Qualification.{Command, Manifest}
+  alias SnakeBridge.Qualification.{Command, CommandLane, Manifest}
   @project Path.expand("../..", __DIR__)
   @root Path.expand("../..", @project)
   @input_names %{"release" => "release", "diagnostics" => "diagnostics", "saturation" => "saturation",
-    "experiment" => "experiments", "reflection_vertical" => "reflection"}
+    "experiment" => "experiments", "reflection_vertical" => "reflection", "platform" => "platform"}
 
   def run(selection, host_path, output) do
+    true = Path.type(output) == :absolute and not File.exists?(output)
+    routed = Manifest.json!(host_path)
+    output = Manifest.outside!(output, Enum.map(routed["repositories"], fn {_, r} -> r["root"] end))
+    Command.audit_root!(Path.join(Path.expand(output), "commands"))
     host = Host.read!(host_path)
     Host.verify_history!(host)
     spec = Registry.required!()
     rows = Registry.select!(selection, host, spec)
-    true = rows != [] and not File.exists?(output)
+    true = rows != []
     output = Manifest.outside!(output, Enum.map(host["repositories"], fn {_, r} -> r["root"] end))
     File.mkdir_p!(output)
     File.write!(Path.join(output, "host.json"), Manifest.bytes!(host_path), [:exclusive])
@@ -25,12 +29,16 @@ defmodule SnakeBridge.Foundation.Runner do
     sources = Map.new(host["repositories"], fn {name, r} -> {name, r["source_sha256"]} end)
     revisions = Map.new(host["repositories"], fn {name, r} -> {name, r["head"]} end)
     context = %{host: host, host_path: Path.expand(host_path), output: output, source_identity: sources}
-    {results, _cache} = Enum.map_reduce(rows, %{}, fn row, cache -> execute(row, context, cache) end)
-    Host.verify_sources!(host)
+    {results, _cache} = Enum.map_reduce(rows, %{}, fn row, cache ->
+      {result, next} = execute(row, context, cache)
+      if get_in(result, ["cleanup", "state"]) in ~w(retained unresolved),
+        do: CommandLane.halt!("original fixture obligations retained for " <> row["id"])
+      {result, next}
+    end)
+    source_observations = Host.observe_sources!(host)
     report = Report.seal(%{"schema" => "snakebridge.foundation.results/1", "selection" => selection,
       "required_sha256" => Registry.digest(), "host_manifest_sha256" => Manifest.hash(Manifest.bytes!(host_path)),
-      "source_identity" => sources, "source_revisions" => revisions, "host" => Host.identity(host),
-      "native_identity" => Manifest.native_identity!(),
+      "source_identity" => sources, "source_revisions" => revisions, "source_observations" => source_observations, "host" => Host.identity(host),
       "seed" => host["seed"], "tool_observations" => tool_observations,
       "results" => results, "state" => Report.state(results), "scope" => spec["result_scope"]})
     Report.valid!(report, spec, output)
@@ -44,7 +52,10 @@ defmodule SnakeBridge.Foundation.Runner do
       "witnesses" => [], "commands" => [], "evidence" => [], "procedure" => %{}, "observations" => %{},
       "cleanup" => %{"state" => "not_started", "original_obligations" => []},
       "timing" => %{"started_monotonic_ms" => started, "finished_monotonic_ms" => started}}
-    if not Registry.applicable?(row, context.host) do
+    if CommandLane.snapshot().fenced do
+      {Map.merge(base, %{"reason" => "not executed: original command or fixture obligation fenced this VM generation"}), cache}
+    else
+      if not Registry.applicable?(row, context.host) do
       {Map.merge(base, %{"status" => "awaiting_host", "reason" => "requires its actual native target and declared two-host routes"}), cache}
     else
       try do
@@ -62,6 +73,7 @@ defmodule SnakeBridge.Foundation.Runner do
           status = if state == :awaiting_host, do: "awaiting_host", else: "executed_failed"
           {Map.merge(base, %{"status" => status, "reason" => to_string(state) <> ": " <> reason,
             "timing" => %{"started_monotonic_ms" => started, "finished_monotonic_ms" => System.monotonic_time(:millisecond)}}), cache}
+      end
       end
     end
   end
@@ -86,14 +98,21 @@ defmodule SnakeBridge.Foundation.Runner do
     true = manifest["target"] == ctx.host["target"] and manifest["seed"] == ctx.host["seed"]
     cwd = Path.join(ctx.host["repositories"]["snakepit"]["root"], "integration/contracts")
     root = directory(ctx, row["id"])
+    repository = ctx.host["repositories"]["snakepit"]
+      |> Map.update!("source_manifest", fn pin ->
+        Map.put(pin, "bytes", byte_size(Manifest.bytes!(pin["path"])))
+      end)
+    true = Map.get(manifest, "repository", repository) == repository
+    owner_host = Manifest.write!(Path.join(root, "owner-host.json"), Map.put(manifest, "repository", repository))
     child = Path.join(root, "owner")
     {command, _} = command!(ctx, "mix", ["snakepit.qualify", "run", "--case", row["case_id"],
-      "--host-manifest", input["path"], "--output", child], cwd, root)
+      "--host-manifest", owner_host, "--output", child], cwd, root)
     report_path = Path.join(child, "results.json")
     report = Manifest.json!(report_path)
     true = report["schema"] == "snakepit.foundation.results/1" and report["state"] == "executed_passed"
     true = report["selection"] == row["case_id"] and report["target"] == ctx.host["target"]
-    true = report["qualified"] == true and report["host_manifest_sha256"] == input["sha256"]
+    true = report["qualified"] == true and report["host_manifest_sha256"] == Manifest.hash(Manifest.bytes!(owner_host))
+    true = report["source_identity"] == ctx.source_identity["snakepit"]
     [result] = report["results"]
     true = result["case_id"] == row["case_id"] and result["state"] == "executed_passed"
     true = Enum.sort(result["witnesses"]) == Enum.sort(row["witnesses"])
@@ -102,8 +121,11 @@ defmodule SnakeBridge.Foundation.Runner do
       bytes = Manifest.bytes!(artifact["path"])
       true = Manifest.hash(bytes) == artifact["sha256"]
       assertions = Manifest.decode!(bytes)
-      Manifest.exact!(assertions, ~w(schema tests failures skipped witnesses case_ids properties seed))
+      Manifest.exact!(assertions, ~w(schema tests failures skipped witnesses case_ids properties seed resource_ownership))
       true = assertions["schema"] == "snakepit.foundation.assertions/1" and assertions["failures"] == 0 and assertions["skipped"] == 0
+      ownership = assertions["resource_ownership"]
+      Manifest.exact!(ownership, ~w(state capacity charged records))
+      true = ownership == %{"state" => "clear", "capacity" => 4, "charged" => 0, "records" => []}
       true = assertions["seed"] == ctx.host["seed"] and is_integer(assertions["tests"]) and assertions["tests"] > 0
       true = length(assertions["case_ids"]) == assertions["tests"] and Enum.uniq(assertions["case_ids"]) == assertions["case_ids"]
       true = Enum.sort(assertions["witnesses"]) == Enum.sort(row["witnesses"])
@@ -112,7 +134,9 @@ defmodule SnakeBridge.Foundation.Runner do
         %{"family" => "Pit.P2", "max_runs" => 20, "contenders_min" => 1, "contenders_max" => 4}], else: []
       true = Enum.sort(assertions["properties"]) == Enum.sort(properties)
     end
-    {passed(row, [command], [Report.artifact(report_path, ctx.output)], report, "not_owned"), cache}
+    observations = %{"owner_report" => report, "original_owner_host" => input,
+      "effective_owner_host" => Report.artifact(owner_host, ctx.output)}
+    {passed(row, [command], [Report.artifact(report_path, ctx.output), Report.artifact(owner_host, ctx.output)], observations, "not_owned"), cache}
   end
 
   defp owner(%{"owner" => "vertical"} = row, ctx, cache) do
@@ -134,8 +158,7 @@ defmodule SnakeBridge.Foundation.Runner do
           "--coordinate", selected, "--output", result_path], @project, root)
         result = Manifest.json!(result_path)
         validate_fixture!(result, row, ctx)
-        value = passed(row, [command], [Report.artifact(result_path, ctx.output)], result["observations"], result["cleanup"])
-        value = Map.put(value, "procedure", Map.merge(value["procedure"], %{"barriers" => result["barriers"], "seed" => ctx.host["seed"]}))
+        value = fixture_passed(row, command, result_path, result, ctx)
         {value, Map.put(cache, key, value)}
     end
   end
@@ -146,23 +169,35 @@ defmodule SnakeBridge.Foundation.Runner do
       %{^key => {report, command, path}} -> {report, command, path, cache}
       _ ->
         input = Host.input!(ctx.host, "packages")
-        Manifest.exact!(input, ~w(artifacts))
+        Manifest.exact!(input, ~w(artifacts results repositories))
         Manifest.verify!(input["artifacts"])
+        Manifest.verify!(input["results"])
+        true = Path.type(input["repositories"]) == :absolute
+        for {name, repository} <- ctx.host["repositories"] do
+          true = Path.expand(Path.join(input["repositories"], name)) == Path.expand(repository["root"])
+        end
         root = directory(ctx, key)
-        child = Path.join(root, "verification")
         cwd = Path.join(ctx.host["repositories"]["snakepit"]["root"], "integration/contracts")
-        {command, _} = command!(ctx, "mix", ["snakepit.packages", "verify", "--artifacts", input["artifacts"]["path"],
-          "--graph", "all", "--output", child], cwd, root)
-        path = Path.join(child, "results.json")
+        {command, output} = command!(ctx, "mix", ["snakepit.packages", "check-result", "--artifacts", input["artifacts"]["path"],
+          "--results", input["results"]["path"], "--repositories", input["repositories"]], cwd, root)
+        joined = last_json!(output)
+        true = joined["schema"] == "snake.packages.result-check/1" and joined["state"] == "recorded_execution_verified"
+        path = Path.join(root, "worker-results.json")
+        File.write!(path, Manifest.bytes!(input["results"]["path"]), [:exclusive])
+        artifacts = Manifest.json!(input["artifacts"]["path"])
+        true = artifacts["state"] == "packaged_not_verified"
+        true = Map.new(artifacts["source_identities"], fn {name, source} -> {name, source["source_sha256"]} end) == ctx.source_identity
         report = Manifest.json!(path)
         true = report["schema"] == "snake.packages.results/1" and report["state"] == "executed_passed"
         true = report["artifacts_sha256"] == input["artifacts"]["sha256"]
+        true = report["native"]["target"] == ctx.host["target"]
         {report, command, path, Map.put(cache, key, {report, command, path})}
     end
     selected = Enum.filter(report["results"], &(&1["graph"] == row["graph"]))
     [graph] = selected
     true = graph["state"] == "executed_passed"
-    {passed(row, [command], [Report.artifact(report_path, ctx.output)], graph, "not_owned"), cache}
+    observations = %{"recorded_worker_graph" => graph, "source_revalidated" => true, "worker_reexecuted" => false}
+    {passed(row, [command], [Report.artifact(report_path, ctx.output)], observations, "not_owned"), cache}
   end
 
   defp owner(%{"owner" => "ffi"} = row, ctx, cache) do
@@ -208,7 +243,7 @@ defmodule SnakeBridge.Foundation.Runner do
       "--host", ctx.host_path, "--output", result_path], @project, root)
     report = Manifest.json!(result_path)
     validate_fixture!(report, row, ctx)
-    {passed(row, [command], [Report.artifact(result_path, ctx.output)], report["observations"], report["cleanup"]), cache}
+    {fixture_passed(row, command, result_path, report, ctx), cache}
   end
 
   defp owner(%{"owner" => "sub"} = row, ctx, cache) do
@@ -224,7 +259,7 @@ defmodule SnakeBridge.Foundation.Runner do
       "--host", input["path"], "--output", result_path], ctx.host["repositories"]["sub"]["root"], root)
     report = Manifest.json!(result_path)
     validate_fixture!(report, row, ctx)
-    {passed(row, [command], [Report.artifact(result_path, ctx.output)], report["observations"], report["cleanup"]), cache}
+    {fixture_passed(row, command, result_path, report, ctx), cache}
   end
 
   defp owner(row, ctx, cache) do
@@ -237,10 +272,10 @@ defmodule SnakeBridge.Foundation.Runner do
     result_path = Path.join(root, "assertions.json")
     coordinate = Manifest.write!(Path.join(root, "coordinate.json"), row)
     {command, _} = command!(ctx, "mix", ["run", "--no-start", source, "--case", row["case_id"],
-      "--host", ctx.host_path, "--coordinate", coordinate, "--output", result_path], @project, root)
+      "--coordinate", coordinate, "--host", ctx.host_path, "--output", result_path], @project, root)
     report = Manifest.json!(result_path)
     validate_fixture!(report, row, ctx)
-    {passed(row, [command], [Report.artifact(result_path, ctx.output)], report["observations"], report["cleanup"]), cache}
+    {fixture_passed(row, command, result_path, report, ctx), cache}
   end
 
   def validate_fixture!(report, row, ctx) do
@@ -250,13 +285,17 @@ defmodule SnakeBridge.Foundation.Runner do
     true = report["source_identity"] == ctx.source_identity
     true = Enum.sort(report["witnesses"]) == Enum.sort(row["witnesses"])
     true = Enum.uniq(report["witnesses"]) == report["witnesses"]
-    # A negative history may retain an original obligation while it is running.
-    # A successful fixture must either observe that obligation's actual release
-    # or establish that it never owned it. Retained debt cannot become a clean
-    # parent result merely because the assertion process returned.
-    true = report["cleanup"] in ~w(complete not_owned) and is_map(report["observations"])
+    true = report["cleanup"] in ~w(complete not_owned retained) and is_map(report["observations"])
+    obligations = Map.get(report["observations"], "original_obligations", [])
+    true = is_list(obligations) and length(obligations) <= 128
+    true = if report["cleanup"] == "retained", do: obligations != [], else: obligations == []
     true = is_list(report["barriers"]) and length(report["barriers"]) <= 128
     report
+  end
+  defp fixture_passed(row, command, path, report, ctx) do
+    value = passed(row, [command], [Report.artifact(path, ctx.output)], report["observations"], report["cleanup"])
+    value = put_in(value, ["cleanup", "original_obligations"], Map.get(report["observations"], "original_obligations", []))
+    put_in(value, ["procedure", "barriers"], report["barriers"])
   end
   defp passed(row, commands, evidence, observations, cleanup) do
     %{"status" => "executed_passed", "reason" => "", "witnesses" => row["witnesses"], "commands" => commands,
@@ -293,8 +332,10 @@ defmodule SnakeBridge.Foundation.Runner do
     record = receipt |> Map.delete(:output) |> Map.new(fn {key, value} -> {to_string(key), value} end)
       |> Map.put("cwd", Path.expand(cwd)) |> Map.put("output", Report.artifact(path, ctx.output))
     Manifest.write!(Path.join(directory, "command-" <> suffix <> ".json"), record)
-    if receipt.status != "passed" or receipt.cleanup != "root_exit_observed", do:
+    if receipt.status != "passed" or receipt.cleanup != "root_exit_observed" do
+      CommandLane.halt!("fixture command failed; original child obligations require inspection")
       raise(ArgumentError, "owner command failed; bounded log and original tool ownership receipt retained")
+    end
     {record, receipt.output}
   end
   defp last_json!(output), do: output |> String.split("\n", trim: true) |> List.last() |> Manifest.decode!()

@@ -2,7 +2,7 @@ Code.require_file("../fixtures/barrier.exs", __DIR__)
 
 defmodule LinkedTest do
   use ExUnit.Case, async: true
-  @scope SubCore.Channel.containment()
+  @scope Sub.Channel.containment()
 
   for {lang, api} <- [{"python", PyExample}, {"rust", RustExample}] do
     @lang lang
@@ -206,9 +206,12 @@ defmodule LinkedTest do
 
             {pid, ctx} = Live.ready(opts, 10_000)
             Live.check(@lang, ctx)
-            # Bootstrap is a separate inherited one-shot pipe. No SP2/stdin
-            # prefix is written to establish the local application carrier.
-            assert %{state: %{available: %{stdout: 0}, offset: 0}} = :sys.get_state(pid)
+            # SP3 bootstrap is inherited launch data. The local application
+            # carrier must be the actual ready owner; a historical stdout
+            # prefix length is neither a bootstrap nor an acquisition proof.
+            assert %{state: %{available: %{stdout: 0}, output: "", local_phase: :ready},
+              carrier: {Snakepit.Carrier.LocalPort, %{port: carrier_port}}} = :sys.get_state(pid)
+            assert is_port(carrier_port)
             {pid, ctx}
           else
             Live.start(@lang, "failure")
@@ -217,9 +220,7 @@ defmodule LinkedTest do
         Process.unlink(pid)
         ref = Process.monitor(pid)
         {task, witness} = block(pid, @api, ctx)
-        %{custody: %{original_handle: original}} = :sys.get_state(pid)
-        key = {original.host, original.mode, original.namespace, original.incarnation, original.id}
-        [{session, _}] = Registry.lookup(Sub.Runtime.Registry, key)
+        session = original_session!(pid)
 
         case @fault do
           :endpoint ->
@@ -229,15 +230,13 @@ defmodule LinkedTest do
             Process.exit(session, :kill)
 
           :relay ->
-            %{carrier: {Snakepit.Carrier.Owner, %{owner: owner}}} = :sys.get_state(pid)
-            {:links, links} = Process.info(owner, :links)
-            [port] = Enum.filter(links, &is_port/1)
-            kill_port(port, "snakepit-local")
+            %{carrier: {Snakepit.Carrier.LocalPort, %{port: port}}} = :sys.get_state(pid)
+            kill_native_owner!(port)
 
           _ ->
-            {:links, links} = Process.info(session, :links)
-            [port] = Enum.filter(links, &is_port/1)
-            kill_port(port, "subd")
+            %{conn: %{port: port}} = :sys.get_state(session)
+            assert is_port(port)
+            kill_native_owner!(port)
         end
 
         assert %{status: :unknown} = Task.await(task, 10_000)
@@ -282,21 +281,26 @@ defmodule LinkedTest do
     end
   end
 
-  defp kill_port(port, prefix) do
-    {:os_pid, os} = Port.info(port, :os_pid)
-    unless @scope == :strong do
-      assert String.starts_with?(Path.basename(File.read_link!("/proc/#{os}/exe")), prefix)
-    end
-    # The fixed native witness pins the original process handle before its
-    # kill acknowledgement; no unbounded shell command or PID-only later kill.
-    witness = ContractWitness.open(ContractPaths.startup_fixture(), ["kill", Integer.to_string(os)], 64)
+  defp original_session!(guest) do
+    %{custody: %{original_handle: handle}} = :sys.get_state(guest)
+    [{session, {^handle, _slots}}] = Registry.lookup(Sub.Runtime.Registry, Sub.Contract.Handle.key(handle))
+    %{client: %{handle: ^handle}} = :sys.get_state(session)
+    session
+  end
+
+  defp kill_native_owner!(port) do
+    {:os_pid, os_pid} = Port.info(port, :os_pid)
+    {:ok, helper} = Sub.Transport.artifact()
+    original = ContractWitness.identity!(helper, os_pid)
+    witness = ContractWitness.open(ContractPaths.startup_fixture(), ["kill", to_string(os_pid)], 64)
     try do
-      assert "ready" == ContractWitness.line!(witness, 5000)
-      assert {:os_pid, ^os} = Port.info(port, :os_pid)
+      "ready" = ContractWitness.line!(witness, 5_000)
+      ^original = ContractWitness.identity!(helper, os_pid)
       :ok = ContractWitness.acknowledge!(witness)
-      assert "exited" == ContractWitness.line!(witness, 10_000)
-      :ok = ContractWitness.acknowledge!(witness)
-      :ok = ContractWitness.exit!(witness, 5000)
+      # The helper holds the original pidfd/Windows process handle and records
+      # its actual wait result. A process name or disappeared numeric PID does
+      # not establish either identity or physical retirement.
+      :ok = ContractBarrier.exited!(witness)
     after
       ContractWitness.close(witness)
     end

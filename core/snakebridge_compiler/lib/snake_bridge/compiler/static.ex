@@ -232,12 +232,12 @@ defmodule SnakeBridge.Compiler.Static do
             prev_types = Enum.map_join(taken_prev, "", &(", " <> opt_typespec(&1)))
             k_pairs = prev_pairs ++ [{last_rule.name, "opt#{k - 1}"}]
             rem_kw = Enum.map(Enum.drop(opt_pos, k - 1) ++ opt_kw, & &1.name)
-            guard = options_guard("options", last_rule.type)
+            {pattern, guard, option_type} = options_clause(last_rule.type)
             raw = Compiler.outcome_name(e["name"])
 
             spec_types =
               "SnakeBridge.Context.t()" <>
-                fixed_types <> prev_types <> ", #{opt_typespec(last_rule)} | map() | list()"
+                fixed_types <> prev_types <> ", #{opt_typespec(last_rule)} | #{option_type}"
 
             """
               @doc #{inspect(doc_str, printable_limit: :infinity)}
@@ -246,7 +246,7 @@ defmodule SnakeBridge.Compiler.Static do
 
               @doc "Attempt the operation once and return its full settlement."
               @spec #{raw}(#{spec_types}) :: Snakepit.Core.Outcome.t()
-              def #{raw}(ctx#{fixed_params}#{prev_params}, options) when #{guard}, do: SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots_expr.(fixed_pairs ++ prev_pairs)}, #{inspect(result)}, options, #{inspect(rem_kw)})
+              def #{raw}(ctx#{fixed_params}#{prev_params}, #{pattern}) when #{guard}, do: SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots_expr.(fixed_pairs ++ prev_pairs)}, #{inspect(result)}, options, #{inspect(rem_kw)})
               def #{raw}(ctx#{fixed_params}#{prev_params}, opt#{k - 1}), do: SnakeBridge.Runtime.call(ctx, #{inspect(e["ref"])}, #{slots_expr.(fixed_pairs ++ k_pairs)}, #{inspect(result)})
             """
         end
@@ -265,22 +265,24 @@ defmodule SnakeBridge.Compiler.Static do
   defp opt_typespec(%{nullable: true, type: t}), do: "#{typespec(t)} | nil"
   defp opt_typespec(%{type: t}), do: typespec(t)
 
-  defp options_guard(var, type) do
-    map_ok =
-      not match?(%{"map" => _}, type) and not match?(%{"record" => _}, type) and
-        not match?(%{"variant" => _}, type) and type not in ["json", "dynamic"]
+  # At an overlapping arity never interpret valid positional data as options.
+  defp options_clause(%{"option" => inner}), do: options_clause(inner)
 
-    list_ok =
-      not match?(%{"list" => _}, type) and not match?(%{"tuple" => _}, type) and
-        type not in ["json", "dynamic"]
+  defp options_clause(type) when type in ["dynamic", "json"],
+    do:
+      {"{:options, options}", "is_map(options) or is_list(options)", "{:options, map() | list()}"}
 
-    cond do
-      map_ok and list_ok -> "(is_map(#{var}) and not is_struct(#{var})) or is_list(#{var})"
-      map_ok -> "is_map(#{var}) and not is_struct(#{var})"
-      list_ok -> "is_list(#{var})"
-      true -> "is_map(#{var}) and not is_struct(#{var})"
-    end
-  end
+  defp options_clause(type)
+       when is_map_key(type, "map") or is_map_key(type, "record") or is_map_key(type, "variant"),
+       do: {"options", "is_list(options)", "list()"}
+
+  defp options_clause(type) when is_map_key(type, "list") or is_map_key(type, "tuple"),
+    do: {"options", "is_map(options) and not is_struct(options)", "map()"}
+
+  defp options_clause(_),
+    do:
+      {"options", "(is_map(options) and not is_struct(options)) or is_list(options)",
+       "map() | list()"}
 
   @doc false
   def emit_plan(module, rows, evidence_id) do

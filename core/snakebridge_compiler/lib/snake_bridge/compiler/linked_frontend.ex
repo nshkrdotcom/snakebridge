@@ -958,6 +958,24 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end
   end
 
+  @int_ranges %{
+    "i8" => {-128, 127},
+    "i16" => {-32_768, 32_767},
+    "i32" => {-2_147_483_648, 2_147_483_647},
+    "i64" => {-9_223_372_036_854_775_808, 9_223_372_036_854_775_807},
+    "u8" => {0, 255},
+    "u16" => {0, 65_535},
+    "u32" => {0, 4_294_967_295},
+    "u64" => {0, 18_446_744_073_709_551_615}
+  }
+
+  defp fits_integer?(type, value) do
+    case Map.fetch(@int_ranges, type) do
+      {:ok, {lo, hi}} -> is_integer(value) and value in lo..hi
+      :error -> false
+    end
+  end
+
   defp valid_wire_type?(t), do: valid_wire_type?(t, 32)
 
   defp valid_wire_type?(_, depth) when depth < 0, do: false
@@ -984,29 +1002,33 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     do: valid_wire_type?(inner, d - 1)
 
   defp valid_wire_type?(%{"tuple" => elems} = m, d)
-       when map_size(m) == 1 and is_list(elems) and elems != [] and length(elems) <= 64,
+       when map_size(m) == 1 and is_list(elems) and elems != [] and length(elems) <= 32,
        do: Enum.all?(elems, &valid_wire_type?(&1, d - 1))
 
   defp valid_wire_type?(%{"record" => fields} = m, d)
        when map_size(m) == 1 and is_list(fields) and fields != [] and length(fields) <= 64 do
     Enum.all?(fields, fn
-      %{"name" => name, "type" => t} = f when map_size(f) == 2 and is_binary(name) ->
+      %{"name" => name, "type" => t, "required" => req} = f
+      when map_size(f) == 3 and is_binary(name) and is_boolean(req) ->
         Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/, name) and valid_wire_type?(t, d - 1)
 
       _ ->
         false
-    end)
+    end) and Enum.uniq_by(fields, & &1["name"]) == fields
   end
 
-  defp valid_wire_type?(%{"enum" => %{"repr" => repr, "values" => values}} = m, _)
-       when map_size(m) == 1 and is_list(values) and values != [] do
-    repr in ~w(string i8 i16 i32 i64 u8 u16 u32 u64)
+  defp valid_wire_type?(%{"enum" => %{"repr" => repr, "values" => values} = e} = m, _)
+       when map_size(m) == 1 and map_size(e) == 2 and is_list(values) and length(values) in 1..256 do
+    Enum.uniq(values) == values and
+      case repr do
+        "i64" -> Enum.all?(values, &fits_integer?("i64", &1))
+        "string" -> Enum.all?(values, &(is_binary(&1) and String.valid?(&1)))
+        _ -> false
+      end
   end
 
-  defp valid_wire_type?(%{"flags" => %{"repr" => repr, "mask" => mask}} = m, _)
-       when map_size(m) == 1 and is_integer(mask) and mask >= 0 do
-    repr in ~w(u8 u16 u32 u64)
-  end
+  defp valid_wire_type?(%{"flags" => mask} = m, _) when map_size(m) == 1,
+    do: fits_integer?("u64", mask)
 
   defp valid_wire_type?(%{"variant" => cases} = m, d)
        when map_size(m) == 1 and is_map(cases) and map_size(cases) in 1..64 do
@@ -1515,18 +1537,20 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     nullable = Map.get(spec, "nullable", false)
 
-    unless is_boolean(nullable),
+    unless is_boolean(nullable) and Map.keys(spec) -- ~w(type nullable min max) == [],
       do: raise(ArgumentError, "invalid nullable flag for #{key}")
 
     base = %{name: key, type: type, required: false, nullable: nullable}
 
     case spec do
       %{"min" => lo, "max" => hi} ->
-        unless type in ~w(i8 i16 i32 i64 u8 u16 u32 u64) and is_integer(lo) and is_integer(hi) and
-                 lo <= hi,
-               do: raise(ArgumentError, "invalid bounds for #{key}")
+        unless fits_integer?(type, lo) and fits_integer?(type, hi) and lo <= hi,
+          do: raise(ArgumentError, "invalid bounds for #{key}")
 
         Map.merge(base, %{min: lo, max: hi})
+
+      partial when is_map_key(partial, "min") or is_map_key(partial, "max") ->
+        raise ArgumentError, "incomplete bounds for #{key}"
 
       _ ->
         base
@@ -1575,6 +1599,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     }
 
     case plan do
+      %{parameters: parameters} when length(parameters) > 64 ->
+        Map.merge(base, %{reason: "too_many_parameters", projection: nil})
+
       %{call_kind: call_kind, parameters: parameters, output: output, keywords: keywords} ->
         if Compiler.name?(name) and byte_size(lib) <= 256 and byte_size(symbol_path) <= 256 do
           true = Regex.match?(~r/\A[0-9a-f]{64}\z/, digest)
@@ -1808,8 +1835,14 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
        ) do
     owner_canon = item["owner_canon"]
     owner_res = RustType.lookup_owner_resource(owner_name, owner_canon, resources)
+    raw_arg_asts = extract_arg_asts(item)
+    expected = length(raw_arg_asts) - if(has_receiver, do: 1, else: 0)
 
     cond do
+      match?(%{"arg_types" => _}, mono) and
+          (not is_list(mono["arg_types"]) or length(mono["arg_types"]) != expected) ->
+        {:error, "invalid_override_arity"}
+
       item["generic"] == true and is_nil(mono) ->
         {:error, "generic_requires_monomorphization"}
 
@@ -1850,7 +1883,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           borrow_method_arg: mono != nil and Map.get(mono, "borrow_arg") == true
         }
 
-        raw_arg_asts = extract_arg_asts(item)
         raw_res_ast = extract_result_ast(item)
 
         resolved_args = Enum.map(raw_arg_asts, &RustType.substitute(&1, subst_env))
@@ -1878,12 +1910,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                   end
                 end)
 
-              if has_receiver and length(resolved_args) > 0 and
-                   length(parsed) == length(resolved_args) - 1 do
-                [hd(resolved_args) | parsed]
-              else
-                parsed
-              end
+              if has_receiver, do: [hd(resolved_args) | parsed], else: parsed
 
             _ ->
               resolved_args

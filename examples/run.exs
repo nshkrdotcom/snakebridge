@@ -87,7 +87,7 @@ defmodule Examples do
 
     cases = for lang <- languages, sample <- samples, do: [lang, sample]
 
-    if channel == :local do
+    if channel == :local and ExamplePaths.windows?() do
       command(
         "cargo",
         ~w(build --locked --release --manifest-path ../../snakepit/native/Cargo.toml -p snakepit-local)

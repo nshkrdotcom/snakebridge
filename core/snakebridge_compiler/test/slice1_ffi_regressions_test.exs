@@ -164,6 +164,7 @@ defmodule SnakeBridge.Slice1FFIRegressionsTest do
     assert {"blake2b", 1} in wrapper.exports
     assert {"blake2b", 2} in wrapper.exports
     assert {"blake2b", 3} in wrapper.exports
+    assert wrapper.source =~ "{:options, options}"
 
     # Generated Elixir parses cleanly and exports satisfy runtime schema
     assert {:ok, _ast} = Code.string_to_quoted(wrapper.source)
@@ -216,6 +217,23 @@ defmodule SnakeBridge.Slice1FFIRegressionsTest do
         |> Map.put(:preferred, [["kw_demo", "fmt"]])
 
       Surface.plan([spec_nested], :preferred)
+    end
+
+    for rule <- [
+          %{"type" => "u8", "min" => 0},
+          %{"type" => "u8", "min" => 0, "max" => 256},
+          %{"type" => %{"tuple" => List.duplicate("string", 33)}},
+          %{"type" => %{"record" => [%{"name" => "x", "type" => "string"}]}},
+          %{"type" => %{"enum" => %{"repr" => "string", "values" => ["a", "a"]}}},
+          %{"type" => %{"flags" => -1}}
+        ] do
+      assert_raise ArgumentError, fn ->
+        LinkedFrontend.library(:python, "KwDemo", [obs], %{
+          keywords: %{["kw_demo", "fmt"] => %{"newline" => rule}}
+        })
+        |> Map.put(:preferred, [["kw_demo", "fmt"]])
+        |> then(&Surface.plan([&1], :preferred))
+      end
     end
 
     # Valid "boolean" succeeds
@@ -289,6 +307,17 @@ defmodule SnakeBridge.Slice1FFIRegressionsTest do
     assert hd(Surface.review(plan).libraries).blockers == []
     {:ok, [build]} = Surface.emit(plan)
     [_exports, main_rs] = build.guest
+
+    for types <- [[], ["&str", "&str"]] do
+      bad = put_in(policy, [:monomorphize, "camino_demo::Utf8PathBuf::push", "arg_types"], types)
+
+      invalid =
+        LinkedFrontend.library(:rust, "CaminoDemo", obs, bad)
+        |> Map.put(:preferred, ["camino_demo::Utf8PathBuf::push"])
+
+      {:ok, rejected} = Surface.plan([invalid], :preferred)
+      assert hd(Surface.review(rejected).libraries).blockers != []
+    end
 
     # Fix 5: receiver a0 is preserved and &str is a1 -> (a0).push(a1)
     assert main_rs.source =~ "(a0).push(a1)"

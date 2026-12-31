@@ -9,7 +9,7 @@ Code.require_file("render.ex", __DIR__)
 channel =
   case route do
     "stdio" -> :stdio
-    "local" -> {:local, ExamplePaths.relay()}
+    "local" -> if ExamplePaths.windows?(), do: {:local, ExamplePaths.relay()}, else: :local
   end
 
 Render.main(cases, channel)

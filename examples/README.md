@@ -145,7 +145,7 @@ Run `elixir examples/run.exs both CONFIG` with a local Independent configuration
 
 ### Direct local guest traffic
 
-Use **elixir examples/run.exs local** for both languages, or **elixir examples/run.exs local independent CONFIG** with a local Independent configuration. The runner builds the optional Pit helper for this target. Both channels use the same reviewed exports and serial request semantics. The local channel closes guest stdin after authentication bootstrap. A channel failure ends that client. Remote agents use stdio.
+Use **elixir examples/run.exs local** for both languages, or **elixir examples/run.exs local independent CONFIG** with a local Independent configuration. Linux uses native OTP Unix sockets with kernel peer credentials. Windows builds the named-pipe relay. For an explicit relay on Linux, pass `channel: {:local, absolute_helper_path}` to Direct. Both channels use the same reviewed exports and serial request semantics. The local channel closes guest stdin after authentication bootstrap. A channel failure ends that client. Remote agents use stdio.
 
 ### Compressed input boundaries
 

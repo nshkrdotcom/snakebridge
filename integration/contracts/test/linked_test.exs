@@ -19,12 +19,13 @@ defmodule LinkedTest do
         assert {:error, %{code: :invalid_profile}} =
                  SnakeBridge.Direct.start_link(
                    custody: %{provider: Snakepit.Sub.Binding},
+                   principal: FixtureInstallation.principal(),
                    profile: bad
                  )
       end
 
       {:ok, pid} =
-        SnakeBridge.Direct.start_link(custody: %{provider: Snakepit.Sub.Binding}, profile: p)
+        SnakeBridge.Direct.start_link(FixtureInstallation.options(custody: %{provider: Snakepit.Sub.Binding}, profile: p))
 
       :ok = SnakeBridge.Direct.await_ready(pid, 10_000)
       {:ok, ctx} = SnakeBridge.Direct.context(pid)

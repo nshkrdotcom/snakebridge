@@ -1,5 +1,6 @@
 """Exact versioned namespace registration; Guest owns settlement and resources."""
 from typing import Protocol
+import re
 from .values import GuestError, identifier
 
 REFLECTION = "snakebridge.python/2"
@@ -20,10 +21,15 @@ class GuestRouter:
             self._routes[REFLECTION] = None
         if adapters and trust_profile != "constrained_service":
             raise ValueError("application adapters require a constrained service")
+        if type(adapters) not in (tuple, list) or len(adapters) > 64:
+            raise ValueError("bounded static application adapters required")
         for adapter in adapters:
-            for namespace in adapter.namespaces():
-                if (not identifier(namespace) or not namespace.startswith("app.") or
-                        namespace in self._routes or "/" not in namespace):
+            namespaces = adapter.namespaces()
+            if type(namespaces) not in (tuple, list) or not 1 <= len(namespaces) <= 64:
+                raise ValueError("bounded application namespaces required")
+            for namespace in namespaces:
+                if (not identifier(namespace) or not re.fullmatch(r"app\.[A-Za-z0-9][A-Za-z0-9_.-]{0,127}/[1-9][0-9]{0,8}", namespace) or
+                        namespace in self._routes or len(self._routes) >= 64):
                     raise ValueError("invalid or duplicate adapter namespace")
                 self._routes[namespace] = adapter
 

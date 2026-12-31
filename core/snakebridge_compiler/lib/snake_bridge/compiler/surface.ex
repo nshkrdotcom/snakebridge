@@ -67,7 +67,19 @@ defmodule SnakeBridge.Compiler.Surface do
     end
   end
 
-  defp plan_id(reports, records), do: digest({"snakebridge.surface/2", reports, records})
+  defp plan_id(reports, records), do: digest({"snakebridge.surface/3", reports, records})
+
+  defp library(%{language: :python, module: mod, runtime_profile: profile}, mode) do
+    if Compiler.module?(mod) and SnakeBridge.Compiler.Deployment.runtime_profile?(profile) do
+      report = %{module: mod, language: "python", mode: to_string(mode),
+        kind: "runtime_profile", runtime_profile: profile, entries: [], blockers: [],
+        coverage: "explicit_runtime_profile", public_api: [],
+        evidence_id: digest(profile["installed_sources"])}
+      {:ok, %{module: mod, report: report, emission: %{frontend: :runtime_profile, rows: []}}}
+    else
+      {:error, :invalid_runtime_profile}
+    end
+  end
 
   defp library(%{language: lang, module: mod, observation: obs} = lib, mode) when is_map(obs) do
     with true <-
@@ -107,6 +119,7 @@ defmodule SnakeBridge.Compiler.Surface do
         end)
 
       report = %{
+        deployment_policy: Map.get(lib, :deployment_policy),
         public_api: public,
         public_api_id: PublicAPI.digest(public),
         identity_encoding: Identity.encoding(),
@@ -283,6 +296,11 @@ defmodule SnakeBridge.Compiler.Surface do
     end
   end
 
+  defp emit_library(%{kind: "runtime_profile", blockers: []} = report,
+         %{frontend: :runtime_profile, rows: []}, plan_id) do
+    {:ok, %{report: Map.put(report, :plan_id, plan_id), elixir: [], guest: []}}
+  end
+
   defp emit_library(%{blockers: [_ | _] = blockers}, _, _),
     do: {:error, {:review_required, blockers}}
 
@@ -302,7 +320,7 @@ defmodule SnakeBridge.Compiler.Surface do
 
       expected_bindings =
         Map.new(ops, fn op ->
-          {%{"operation_id" => op.operation_id, "interface_id" => op.interface_id}, op.binding_id}
+          {%{"operation_id" => op.operation_id, "interface_hash" => op.interface_id}, op.binding_id}
         end)
 
       expected = expected_bindings |> Map.keys() |> Enum.sort()

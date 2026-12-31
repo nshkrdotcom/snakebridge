@@ -37,12 +37,12 @@ defmodule SnakeBridge.Compiler.PublicAPI do
     end
   end
 
-  defp shape(%{ir: %{abi: "owned/2"}} = p, convention) do
+  defp shape(%{ir: %{abi: "owned/3"}} = p, convention) do
     if convention == arguments(p), do: {:ok, p}, else: {:error, :unsupported_convention}
   end
 
-  defp shape(%{ir: %{language: :python}, symbol: _} = p, "args_kwargs"),
-    do: {:ok, %{p | fixed: nil, arity: 3}}
+  defp shape(%{ir: %{language: :python}, symbol: symbol} = p, "args_kwargs"),
+    do: {:ok, %{p | fixed: nil, arity: if(symbol.kind in [:method, :attr, :set_attr], do: 4, else: 3)}}
 
   defp shape(%{ir: %{language: :python}, symbol: symbol} = p, "positional") do
     case Compiler.fixed_args(symbol) do
@@ -54,7 +54,7 @@ defmodule SnakeBridge.Compiler.PublicAPI do
   defp shape(%{ir: %{language: :rust}} = p, "positional"), do: {:ok, p}
   defp shape(_, _), do: {:error, :unsupported_convention}
 
-  defp arguments(%{ir: %{abi: "owned/2"}} = p) do
+  defp arguments(%{ir: %{abi: "owned/3"}} = p) do
     if Compiler.SemanticIR.options?(p.ir), do: "positional_with_options", else: "positional"
   end
 

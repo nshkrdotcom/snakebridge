@@ -79,7 +79,7 @@ defmodule SnakeBridge.Compiler.Rust do
 
     interfaces =
       rows
-      |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_id" => &1.interface_id})
+      |> Enum.map(&%{"operation_id" => &1.operation_id, "interface_hash" => &1.interface_id})
       |> Enum.uniq()
       |> Enum.sort()
 

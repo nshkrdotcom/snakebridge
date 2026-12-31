@@ -13,13 +13,13 @@ defmodule SnakeBridge.Observer.MixProject do
           "Source" =>
             "https://github.com/nshkrdotcom/snakebridge/tree/main/tools/snakebridge_observer"
         },
-        files: ~w(lib mix.exs priv/python/**/*.py)
+        files: ~w(lib mix.exs priv/python/**/*.py README.md LICENSE)
       ],
-      version: "1.0.0",
-      elixir: "~> 1.18",
+      version: "2.0.0",
+      elixir: "~> 1.20.5",
       deps: [
-        dep(:snakebridge_env, "~> 1.0.0", "../snakebridge_env"),
-        dep(:snakebridge_compiler, "~> 1.0.0", "../../core/snakebridge_compiler")
+        dep(:snakebridge_env, "2.0.0", "../snakebridge_env"),
+        dep(:snakebridge_compiler, "2.0.0", "../../core/snakebridge_compiler")
       ]
     ]
   end
@@ -27,6 +27,6 @@ defmodule SnakeBridge.Observer.MixProject do
   def application, do: [extra_applications: [:crypto]]
 
   defp dep(app, requirement, path) do
-    if Mix.env() == :package, do: {app, requirement}, else: {app, path: path}
+    if Mix.env() == :package, do: {app, requirement}, else: {app, requirement, path: path}
   end
 end

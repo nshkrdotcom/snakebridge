@@ -12,6 +12,8 @@ defmodule SnakeBridge.Observer.Linked do
   def library(entry, root) do
     exe = executable(entry, root)
     spec = acquire(entry, exe, root)
+    spec = if entry["handler"], do: Map.put(spec, :deployment_policy,
+      %{"handler" => entry["handler"], "binding_abi" => "snakebridge.owned/3"}), else: spec
 
     Enum.reduce([:preferred, :exclude, :public_api], spec, fn key, acc ->
       field = Atom.to_string(key)
@@ -533,19 +535,85 @@ defmodule SnakeBridge.Observer.Linked do
     end
   end
 
+  @doc "Match a reviewed static policy to exact local installation inputs."
+  def approved(report, entry, root) do
+    policy = %{"handler" => entry["handler"], "binding_abi" => Map.get(entry, "binding_abi", "snakebridge.owned/3")}
+    reviewed = Map.get(report, :deployment_policy) || Map.take(Map.get(report, :runtime_profile, %{}), ~w(handler binding_abi))
+    unless reviewed == policy and SnakeBridge.Compiler.Deployment.hash?(report.plan_id),
+      do: raise(ArgumentError, "deployment policy differs from approved plan")
+    %{plan_id: report.plan_id, binding_abi: policy["binding_abi"], handler: policy["handler"],
+      runtime_profile: Map.get(report, :runtime_profile),
+      guest_transport: Path.expand(Map.fetch!(entry, "guest_transport"), root)}
+  end
+
+  def prepare_runtime(entry, root) do
+    launcher = executable(entry, root)
+    {_binding, _program, environment} = installation("python", launcher)
+    verify_runtime_sources!(Map.fetch!(entry, "runtime_profile"), environment)
+    finalize_guest(entry, launcher, root)
+  end
+
+  @doc false
+  def verify_runtime_sources!(profile, %{"files" => inventory}) do
+    unless SnakeBridge.Compiler.Deployment.runtime_profile?(profile) and
+             Enum.all?(profile["installed_sources"], fn {path, expected} ->
+               Map.get(inventory, path) == expected
+             end),
+      do: raise(ArgumentError, "reviewed runtime sources differ from installed environment")
+    :ok
+  end
+
+  def verify_runtime_sources!(_, _),
+    do: raise(ArgumentError, "runtime profile requires an inventoried Python installation")
+
+  def finalize_guest(entry, launcher, root) do
+    {_binding, program, _environment} = installation(entry["language"], launcher)
+    policy = case entry["windows_signing"] do
+      nil -> nil
+      path when is_binary(path) -> path |> Path.expand(root) |> bounded!() |> JSON.decode!()
+      value -> value
+    end
+    case SnakeBridge.Observer.Signing.finalize(program, policy, entry["language"]) do
+      :ok -> :ok
+      {:ok, receipt} -> IO.puts(SnakeBridge.Compiler.Identity.ordered_json(%{"signature_receipt" => receipt}))
+    end
+    {launcher, fingerprint(program)}
+  end
+
   @doc "Seal portable reviewed evidence, bind the prepared installation, then publish its pin."
-  def seal(language, launcher, executable_sha, wrapper, exports, root \\ nil)
+  def seal(language, launcher, executable_sha, wrapper, exports, approved, root \\ nil)
       when language in ["python", "rust"] do
     unless Path.type(launcher) == :absolute and
              (is_binary(executable_sha) and Regex.match?(~r/\A[0-9a-f]{64}\z/, executable_sha)),
            do: raise(ArgumentError, "invalid prepared executable")
 
-    files = %{"wrapper.ex" => bounded!(wrapper), "exports.json" => bounded!(exports)}
+    unless is_map(approved) and Enum.sort(Map.keys(approved)) == [:binding_abi, :guest_transport, :handler, :plan_id, :runtime_profile] and
+      SnakeBridge.Compiler.Deployment.hash?(approved.plan_id) and
+      SnakeBridge.Compiler.Deployment.policy?(language, approved.binding_abi, approved.handler) and
+      is_binary(approved.guest_transport) and Path.type(approved.guest_transport) == :absolute,
+      do: raise(ArgumentError, "missing approved plan/profile/installation policy")
 
-    unless byte_size(files["exports.json"]) in 1..1_048_576,
-      do: raise(ArgumentError, "export table limit")
+    files = if SnakeBridge.Compiler.Deployment.generated?(approved.handler) do
+      files = %{"wrapper.ex" => bounded!(wrapper), "exports.json" => bounded!(exports)}
+      unless byte_size(files["exports.json"]) in 1..1_048_576, do: raise(ArgumentError, "export table limit")
+      files
+    else
+      unless is_nil(wrapper) and is_nil(exports) and is_binary(root), do: raise(ArgumentError, "runtime profile file set")
+      %{}
+    end
+    {:ok, %{type: :regular, size: transport_size}} = File.lstat(approved.guest_transport)
+    unless transport_size in 1..65_536, do: raise(ArgumentError, "installation transport limit")
 
     {binding, program, environment} = installation(language, launcher)
+
+    if SnakeBridge.Compiler.Deployment.generated?(approved.handler) do
+      unless is_nil(approved.runtime_profile), do: raise(ArgumentError, "generated runtime-profile conflict")
+    else
+      profile = approved.runtime_profile
+      unless profile["handler"] == approved.handler and profile["binding_abi"] == approved.binding_abi,
+        do: raise(ArgumentError, "runtime profile changed after review")
+      verify_runtime_sources!(profile, environment)
+    end
 
     actual = fingerprint(program)
 
@@ -554,8 +622,10 @@ defmodule SnakeBridge.Observer.Linked do
 
     manifest =
       SnakeBridge.Compiler.Identity.ordered_json(%{
-        "schema" => 2,
-        "protocol" => "pg3",
+        "schema" => SnakeBridge.Compiler.Deployment.schema(),
+        "contracts" => SnakeBridge.Compiler.Deployment.contracts(approved.binding_abi),
+        "provenance" => SnakeBridge.Compiler.Deployment.provenance(approved.plan_id),
+        "handler" => approved.handler,
         "language" => language,
         "target" => to_string(:erlang.system_info(:system_architecture)),
         "files" => Map.new(files, fn {name, bytes} -> {name, digest(bytes)} end),
@@ -574,7 +644,7 @@ defmodule SnakeBridge.Observer.Linked do
     publish_release(destination, artifacts, pin)
 
     # Installation paths are trusted local inputs, deliberately outside identity.
-    binding = Map.put(binding, "manifest_sha256", pin)
+    binding = Map.merge(binding, %{"manifest_sha256" => pin, "guest_transport" => approved.guest_transport})
 
     publish(
       Path.join([root, "bindings", pin <> ".json"]),
@@ -624,7 +694,7 @@ defmodule SnakeBridge.Observer.Linked do
   end
 
   defp bounded!(path) do
-    {:ok, %{type: :regular, size: size}} = File.stat(path)
+    {:ok, %{type: :regular, size: size}} = File.lstat(path)
     if size > 16_777_216, do: raise(ArgumentError, "artifact limit")
 
     File.open!(path, [:read, :binary], fn file ->

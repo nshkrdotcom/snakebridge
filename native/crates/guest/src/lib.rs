@@ -4,8 +4,6 @@
 //! Only a trusted host can accept a deployment and grant an operation. Matching
 //! an export below checks the local table and never issues such a grant.
 
-mod native;
-
 /// Copied arguments only. Buffers with a native lifetime stay in their domain.
 #[non_exhaustive]
 pub enum Value {
@@ -172,3 +170,6 @@ pub fn invoke<'a>(exports: &[Export], call: Call<'a>) -> (Correlation<'a>, Dispa
 
 #[cfg(feature = "linked")]
 pub mod linked;
+
+/// Verified static entry inputs for generated one-shot guests.
+pub mod launch;

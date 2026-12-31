@@ -10,10 +10,10 @@ defmodule SnakeBridge.Env.MixProject do
         links: %{
           "Source" => "https://github.com/nshkrdotcom/snakebridge/tree/main/tools/snakebridge_env"
         },
-        files: ~w(lib mix.exs)
+        files: ~w(lib mix.exs README.md LICENSE)
       ],
-      version: "1.0.0",
-      elixir: "~> 1.18",
+      version: "2.0.0",
+      elixir: "~> 1.20.5",
       deps: []
     ]
 

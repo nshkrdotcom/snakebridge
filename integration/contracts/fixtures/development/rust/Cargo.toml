@@ -1,0 +1,26 @@
+[package]
+name = "snakebridge-development-oracles"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.98"
+publish = false
+license = "Apache-2.0"
+
+# Independent native program: deliberately no SnakeBridge or Snakepit dependency.
+# Generate the real lock offline from approved registry inputs, then build frozen.
+[dependencies]
+deunicode = "=1.6.2"
+shell-words = "=1.1.1"
+textwrap = "=0.16.4"
+escape8259 = "=0.5.4"
+pluralizer = "=0.5.0"
+base91 = "=0.1.0"
+unicode-normalization = "=0.1.26"
+enquote = "=1.1.0"
+stringcase = "=0.4.0"
+glob = "=0.3.4"
+voca_rs = "=1.15.3"
+unescaper = "=0.1.10"
+adler2 = { version = "=2.0.1", default-features = false }
+
+[workspace]

@@ -1,6 +1,6 @@
 # Local fault witnesses share the existing native process-handle and
 # notification helpers. No listener, foreign polling or runtime test hook.
-Code.require_file("../../../../sub_pinned/core/sub_core/test_support/signals.exs", __DIR__)
+Code.require_file("../../../../sub/core/sub_core/test_support/signals.exs", __DIR__)
 
 Code.require_file("witness.ex", __DIR__)
 

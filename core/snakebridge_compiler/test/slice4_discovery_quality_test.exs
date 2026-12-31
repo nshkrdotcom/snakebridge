@@ -396,9 +396,10 @@ defmodule SnakeBridge.Compiler.Slice4DiscoveryQualityTest do
 
     parse_row = Enum.find(exports, &(&1["name"] == "parse_xml"))
     assert parse_row["receiver_type"] == "Element"
-    assert parse_row["keywords"] == []
+    refute Map.has_key?(parse_row, "keywords")
+    assert Enum.all?(parse_row["parameters"], &(&1["passing"] == "positional"))
     get_row = Enum.find(exports, &(&1["name"] == "element_get"))
     assert get_row["output"] == %{"option" => "string"}
-    assert "default" in get_row["keywords"]
+    assert Enum.find(get_row["parameters"], &(&1["name"] == "default"))["passing"] == "keyword"
   end
 end

@@ -41,12 +41,24 @@ class Handle:
     kind: str
 
 
+def utf8_size(value, maximum=1_048_576):
+    if type(value) is not str or len(value) > maximum:
+        raise GuestError("value_limit")
+    size = 0
+    for char in value:
+        point = ord(char)
+        if 0xD800 <= point <= 0xDFFF:
+            raise GuestError("invalid_text")
+        size += 1 if point < 0x80 else 2 if point < 0x800 else 3 if point < 0x10000 else 4
+        if size > maximum:
+            raise GuestError("value_limit")
+    return size
+
+
 def identifier(value, max_bytes=256):
-    if type(value) is not str or not 0 < len(value) <= max_bytes:
-        return False
     try:
-        return len(value.encode("utf-8")) <= max_bytes
-    except UnicodeEncodeError:
+        return 0 < utf8_size(value, max_bytes) <= max_bytes
+    except GuestError:
         return False
 
 
@@ -93,18 +105,13 @@ def validate(value, *, max_depth=32, max_items=10_000, max_bytes=1_048_576):
         elif type(node) is bool:
             remaining_bytes -= 1
         elif type(node) is int:
-            remaining_bytes -= _integer_bytes(node, remaining_bytes)
+            remaining_bytes -= 8 if -(2**63) <= node < 2**63 else _integer_bytes(node, remaining_bytes)
         elif type(node) is float:
             if not math.isfinite(node):
                 raise GuestError("nonfinite_float")
             remaining_bytes -= 8
         elif type(node) is str:
-            if len(node) > remaining_bytes:
-                raise GuestError("value_limit")
-            try:
-                remaining_bytes -= len(node.encode("utf-8"))
-            except UnicodeEncodeError:
-                raise GuestError("invalid_text") from None
+            remaining_bytes -= utf8_size(node, remaining_bytes)
         elif type(node) is Bytes:
             if type(node.data) is not bytes:
                 raise GuestError("invalid_bytes")
@@ -129,3 +136,64 @@ def validate(value, *, max_depth=32, max_items=10_000, max_bytes=1_048_576):
         if remaining_bytes < 0:
             raise GuestError("value_limit")
     return None
+
+
+def from_wire(value):
+    """Decode already admitted PG3 values without evaluating foreign objects."""
+    from snakepit_guest import portable
+    portable(value)
+
+    def convert(node):
+        kind = node["type"]
+        raw = node.get("value")
+        if kind == "null":
+            return None
+        if kind == "integer":
+            # Grammar and the 4,096-byte digit bound precede int allocation.
+            return int(raw)
+        if kind in ("boolean", "float", "string"):
+            return raw
+        if kind == "bytes":
+            return Bytes(raw)
+        if kind == "handle":
+            return Handle(**raw)
+        if kind == "extension":
+            return Extension(node["namespace"], node["name"], convert(raw))
+        if kind == "list":
+            return [convert(item) for item in raw]
+        if kind == "map":
+            return {key: convert(item) for key, item in raw}
+        raise GuestError("unsupported_value")
+
+    return convert(value)
+
+
+def to_wire(value):
+    """Copy the bounded semantic representation into the neutral tagged form."""
+    validate(value)
+
+    def convert(node):
+        if node is None:
+            return {"type": "null"}
+        if type(node) is bool:
+            return {"type": "boolean", "value": node}
+        if type(node) is int:
+            return {"type": "integer", "value": str(node)}
+        if type(node) is float:
+            return {"type": "float", "value": node}
+        if type(node) is str:
+            return {"type": "string", "value": node}
+        if type(node) is Bytes:
+            return {"type": "bytes", "value": node.data}
+        if type(node) is Handle:
+            return {"type": "handle", "value": asdict(node)}
+        if type(node) is Extension:
+            return {"type": "extension", "namespace": node.namespace,
+                    "name": node.name, "value": convert(node.value)}
+        if type(node) is list:
+            return {"type": "list", "value": [convert(item) for item in node]}
+        if type(node) is dict:
+            return {"type": "map", "value": [[key, convert(node[key])] for key in sorted(node)]}
+        raise GuestError("unsupported_value")
+
+    return convert(value)

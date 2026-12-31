@@ -5,7 +5,7 @@ Code.require_file("paths.exs", __DIR__)
 
 files =
   for language <- System.argv() do
-    entry = ExamplePaths.library(language)
+    entry = FixtureInstallation.transport(ExamplePaths.library(language), __DIR__)
 
     spec = Observer.library(entry, __DIR__)
     inventory = spec.observation["modules"]
@@ -52,5 +52,8 @@ for {entry, report, [_, {wrapper, _}, {exports, _} | native]} <- files do
       report
     )
 
-  Observer.seal(lang, Path.expand(exe), digest, wrapper, exports)
+  {launcher, final_digest} = Observer.finalize_guest(entry, Path.expand(exe), __DIR__)
+  true = is_binary(digest)
+  Observer.seal(lang, launcher, final_digest, wrapper, exports, Observer.approved(report, entry, __DIR__))
+  FixtureInstallation.leased_binding(Path.expand("generated/releases"), lang)
 end

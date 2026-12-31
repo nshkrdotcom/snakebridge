@@ -33,9 +33,9 @@ defmodule Examples do
   defp preflight(languages, versions) do
     check_runtime()
 
-    for path <- ~w(../../snakepit/core/snakepit/mix.exs ../../sub_pinned/native/Cargo.lock),
+    for path <- ~w(../../snakepit/core/snakepit/mix.exs ../../sub/native/Cargo.lock),
         not File.regular?(path),
-        do: fail("Missing #{path}. Check out snakepit and sub_pinned beside snakebridge")
+        do: fail("Missing #{path}. Check out snakepit and sub beside snakebridge")
 
     tools = ~w(mix rustup cargo rustc) ++ if(ExamplePaths.windows?(), do: [], else: ["cc"])
 
@@ -54,9 +54,9 @@ defmodule Examples do
 
   defp check_runtime do
     unless (:os.type() == {:unix, :linux} or ExamplePaths.windows?()) and
-             String.to_integer(System.otp_release()) >= 28 and
-             Version.match?(System.version(), "~> 1.18"),
-           do: fail("Use Linux or Windows with Elixir 1.18+ on OTP 28+")
+             System.otp_release() == "29" and
+             System.version() == "1.20.5",
+           do: fail("Use Linux or Windows with Elixir 1.20.5 on OTP 29.1.2")
   end
 
   defp run(languages, samples, config \\ nil, channel \\ :stdio) do
@@ -103,17 +103,17 @@ defmodule Examples do
 
   defp runtime_env(nil, _, _), do: "prod"
 
-  defp runtime_env(config, samples, channel) do
+  defp runtime_env(config, samples, _channel) do
     case JSON.decode!(File.read!(config)) do
       %{"route" => "local"} ->
         if samples == ["both"], do: "both", else: "independent"
 
-      %{"route" => "agent"} when channel == :stdio and samples != ["both"] ->
+      %{"route" => "agent"} when samples != ["both"] ->
         "agent"
 
       _ ->
         fail(
-          "Choose a local provider for combined execution or local IPC, or an agent for stdio."
+          "Choose an approved local or remote provider configuration. The both example requires the local provider."
         )
     end
   end

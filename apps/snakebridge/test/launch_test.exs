@@ -22,6 +22,9 @@ defmodule SnakeBridge.LaunchTest do
     end
   end
 
+  defp handler_policy, do: %{"allowed_access_profiles" => ["contract_bound"], "capabilities" => %{"copied" => true, "serial" => true, "scoped_buffer" => true}, "supported_limits" => %{"frame_bytes" => 8388608, "wire_nodes" => 131072, "wire_depth" => 112, "metadata_field_bytes" => 1048576, "metadata_total_bytes" => 2097152, "value_nodes" => 10000, "value_bytes" => 1048576, "value_depth" => 32, "argument_slots" => 64, "payload_handles" => 64, "live_handles" => 32, "scopes" => 1, "release_batch_handles" => 32}, "configured_hard_ms" => 86400000, "session_principal_policy_ref" => "foundation-fixture"}
+  defp start_direct(opts), do: SnakeBridge.Direct.start_link(Keyword.put_new(opts, :principal, %{"kind" => "local_host", "subject" => "application", "tenant" => nil, "delegation_id" => nil}))
+
   defp sha(data), do: Base.encode16(:crypto.hash(:sha256, data), case: :lower)
 
   defp prepared(root) do
@@ -34,12 +37,11 @@ defmodule SnakeBridge.LaunchTest do
         "language" => "rust",
         "library" => "fixture",
         "symbol" => "echo",
-        "keywords" => [],
-        "parameters" => [%{"name" => "value", "type" => "string", "required" => true}],
+        "parameters" => [%{"name" => "value", "type" => "string", "required" => true, "nullable" => false, "mode" => "copy", "kind" => "positional_only", "passing" => "positional"}],
         "output" => "string",
         "source_sha256" => h,
         "binding_id" => h,
-        "ref" => %{"interface_id" => h, "operation_id" => h}
+        "ref" => %{"interface_hash" => h, "operation_id" => h}
       }
     ]
 
@@ -47,8 +49,10 @@ defmodule SnakeBridge.LaunchTest do
     wrapper = "defmodule Prepared do\nend\n"
 
     manifest = %{
-      "schema" => 2,
-      "protocol" => "pg3",
+      "schema" => 3,
+      "contracts" => %{"guest_message" => 4, "value_encoding" => "pg3/1", "handler_abi" => "snakepit.handler/2", "binding_abi" => "snakebridge.owned/3"},
+      "provenance" => %{"plan_id" => "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "plan_schema" => "snakebridge.surface/3", "compiler_id" => "snakebridge.compiler/5", "pit_guest_sdk_version" => "2.0.0", "bridge_guest_sdk_version" => "2.0.0"},
+      "handler" => handler_policy(),
       "language" => "rust",
       "target" => to_string(:erlang.system_info(:system_architecture)),
       "files" => %{"exports.json" => sha(exports), "wrapper.ex" => sha(wrapper)},
@@ -67,9 +71,12 @@ defmodule SnakeBridge.LaunchTest do
     binding = %{
       "manifest_sha256" => pin,
       "launcher" => executable,
-      "pyvenv_cfg" => nil
+      "pyvenv_cfg" => nil,
+      "guest_transport" => Path.join(root, "transport.json")
     }
 
+    File.write!(Path.join(root, "transport.json"), JSON.encode!(%{"kind" => "managed", "bootstrap" => true, "qualified_linked_custody" => true,
+      "principal_policies" => %{"foundation-fixture" => %{"kind" => "local_host", "subject" => "application", "tenant" => nil, "delegation_id" => nil}}}))
     File.mkdir_p!(Path.join(root, "bindings"))
     File.write!(Path.join([root, "bindings", pin <> ".json"]), JSON.encode!(binding))
     File.write!(Path.join(root, "rust.pin"), pin)
@@ -135,6 +142,7 @@ defmodule SnakeBridge.LaunchTest do
     binding = %{
       "manifest_sha256" => pin,
       "launcher" => launcher,
+      "guest_transport" => Path.join(root, "transport.json"),
       "pyvenv_cfg" => %{"path" => cfg, "sha256" => sha(config)}
     }
 
@@ -159,8 +167,8 @@ defmodule SnakeBridge.LaunchTest do
     {p, _, binding} = prepared_python(root)
     assert {:ok, resolved} = Launch.resolve(p)
 
-    assert ["-I", "-B", "-S", "-c", _bootstrap, "lib/site-packages", exports, pin] = resolved.argv
-    assert {exports, pin} == {p.exports, p.manifest_sha256}
+    assert ["-I", "-B", "-S", "-c", _bootstrap, "lib/site-packages", manifest, pin, transport] = resolved.argv
+    assert {manifest, pin, transport} == {p.manifest, p.manifest_sha256, binding["guest_transport"]}
 
     if match?({:win32, _}, :os.type()) do
       assert resolved.env == %{"__PYVENV_LAUNCHER__" => binding["launcher"]}
@@ -241,7 +249,7 @@ defmodule SnakeBridge.LaunchTest do
         p
         | digest: sha(exports),
           manifest_sha256: sha(bytes),
-          binding: {:remote, "/target/exports.json"}
+          binding: {:remote, %{manifest: "/target/manifest.json", transport: "/target/transport.json"}}
       }
 
       assert {:error, %{code: :invalid_exports}} = Launch.resolve(changed)
@@ -253,11 +261,11 @@ defmodule SnakeBridge.LaunchTest do
     assert {:ok, resolved} = Launch.resolve(p)
     assert resolved.deployment == p.manifest_sha256
     assert resolved.release == p.digest
-    assert resolved.argv == [p.manifest_sha256]
+    assert resolved.argv == [p.manifest, p.manifest_sha256, Path.join(root, "transport.json")]
     assert resolved.language == "rust"
 
     assert {:error, %{code: :provider_evidence}} =
-             SnakeBridge.Direct.start_link(
+             start_direct(
                profile: p,
                custody: %{provider: Recorder, owner: self()},
                id: String.duplicate("x", 256)
@@ -283,7 +291,7 @@ defmodule SnakeBridge.LaunchTest do
     assert {:error, %{code: :artifact_missing}} = Launch.resolve(p)
 
     assert {:error, %{code: :artifact_missing}} =
-             SnakeBridge.Direct.start_link(
+             start_direct(
                profile: p,
                custody: %{provider: Recorder, owner: self()}
              )
@@ -310,54 +318,24 @@ defmodule SnakeBridge.LaunchTest do
     {p, manifest, _} = prepared(root)
     bytes = JSON.encode!(%{manifest | "target" => "other-supported-target"})
     File.write!(p.manifest, bytes)
-    remote = %{p | manifest_sha256: sha(bytes), binding: {:remote, "C:\\prepared\\exports.json"}}
+    remote = %{p | manifest_sha256: sha(bytes), binding: {:remote, %{manifest: "C:\\prepared\\manifest.json", transport: "C:\\prepared\\transport.json"}}}
     assert {:ok, %{executable: nil, env: %{}, deployment: pin}} = Launch.resolve(remote)
     assert pin == sha(bytes)
-    assert {:ok, _} = Launch.resolve(%{remote | binding: {:remote, "/target/exports.json"}})
+    assert {:ok, _} = Launch.resolve(%{remote | binding: {:remote, %{manifest: "/target/manifest.json", transport: "/target/transport.json"}}})
 
     assert {:ok, _} =
-             Launch.resolve(%{remote | binding: {:remote, "\\\\host\\share\\exports.json"}})
+             Launch.resolve(%{remote | binding: {:remote, %{manifest: "\\\\host\\share\\manifest.json", transport: "\\\\host\\share\\transport.json"}}})
 
     assert {:error, %{code: :unsupported_target}} = Launch.resolve(%{remote | binding: p.binding})
 
-    assert {:error, %{code: :invalid_custody}} =
-             SnakeBridge.Direct.start_link(
-               profile: remote,
-               custody: %{provider: Recorder, owner: self()}
-             )
-
-    refute_received {:acquire, _}
-
-    route = %{
-      address: "target.example",
-      port: 443,
-      certfile: "/private/client.pem",
-      keyfile: "/private/client.key",
-      cacertfile: "/private/ca.pem",
-      profiles: %{"reviewed" => String.duplicate("a", 64)}
-    }
-
-    custody = %{provider: Recorder, owner: self(), profile: "reviewed", client: %{route: route}}
-
-    assert {:error, %{code: :provider_evidence}} =
-             SnakeBridge.Direct.start_link(profile: remote, custody: custody)
-
-    assert_received {:acquire, %{exe: nil, argv: [^pin]}}
-
-    assert {:error, %{code: :invalid_custody}} =
-             SnakeBridge.Direct.start_link(
-               profile: remote,
-               custody: %{custody | profile: "absent"}
-             )
-
-    assert {:error, %{code: :invalid_custody}} =
-             SnakeBridge.Direct.start_link(
-               profile: remote,
-               custody: custody,
-               channel: {:local, "/unused/relay"}
-             )
-
-    refute_received {:acquire, _}
+    assert {:error, %{code: :provider_evidence}} = start_direct(profile: remote, custody: %{provider: Recorder, owner: self()})
+    assert_received {:acquire, %{exe: nil, argv: [manifest_path, ^pin, transport_path]}}
+    assert manifest_path == "C:\\prepared\\manifest.json" and transport_path == "C:\\prepared\\transport.json"
+    for channel <- [:stdio, :local] do
+      assert {:error, %{code: :provider_evidence}} = start_direct(profile: remote,
+        custody: %{provider: Recorder, owner: self(), profile: "reviewed"}, channel: channel)
+      assert_received {:acquire, %{exe: nil, channel: ^channel}}
+    end
   end
 
   test "unknown, traversing, duplicate fields and malformed export policy are rejected", %{
@@ -373,9 +351,9 @@ defmodule SnakeBridge.LaunchTest do
           },
           %{manifest | "environment" => %{"../outside.py" => String.duplicate("a", 64)}},
           %{manifest | "schema" => 1},
-          %{manifest | "schema" => 2.0},
-          %{manifest | "protocol" => "pg2"},
-          Map.delete(manifest, "protocol")
+          %{manifest | "schema" => 3.0},
+          put_in(manifest, ["contracts", "guest_message"], 3),
+          Map.delete(manifest, "contracts")
         ] do
       bytes = JSON.encode!(changed)
       File.write!(p.manifest, bytes)
@@ -383,13 +361,13 @@ defmodule SnakeBridge.LaunchTest do
       profile = %{
         p
         | manifest_sha256: sha(bytes),
-          binding: {:remote, "/target/exports.json"}
+          binding: {:remote, %{manifest: "/target/manifest.json", transport: "/target/transport.json"}}
       }
 
       assert {:error, %{code: :invalid_manifest}} = Launch.resolve(profile)
 
       assert {:error, %{code: :invalid_manifest}} =
-               SnakeBridge.Direct.start_link(
+               start_direct(
                  profile: profile,
                  custody: %{provider: Recorder, owner: self()}
                )
@@ -397,7 +375,7 @@ defmodule SnakeBridge.LaunchTest do
       refute_received {:acquire, _}
     end
 
-    bytes = String.replace(JSON.encode!(manifest), "\"schema\":2", "\"schema\":2,\"schema\":2")
+    bytes = String.replace(JSON.encode!(manifest), "\"schema\":3", "\"schema\":3,\"schema\":3")
     File.write!(p.manifest, bytes)
 
     assert {:error, %{code: :invalid_manifest}} =

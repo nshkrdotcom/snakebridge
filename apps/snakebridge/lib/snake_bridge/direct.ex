@@ -18,26 +18,8 @@ defmodule SnakeBridge.Direct do
            end),
          :ok <- identifier(id),
          :ok <- provider(opts[:custody]),
-         {:ok, resolved} <- SnakeBridge.Launch.resolve(opts[:profile]),
-         :ok <-
-           custody_binding(
-             opts[:profile].binding,
-             opts[:custody],
-             Keyword.get(opts, :channel, :stdio)
-           ) do
-      definitions =
-        Enum.map(resolved.entries, fn entry ->
-          %Definition{
-            ref: entry["ref"],
-            binding_id: entry["binding_id"],
-            adapter: SnakeBridge.Linked,
-            result:
-              if(SnakeBridge.Linked.returns_handle?(entry["output"]), do: :handle, else: :copy),
-            consumes: SnakeBridge.Linked.handle_slots(entry["parameters"], "consume"),
-            mutates: SnakeBridge.Linked.handle_slots(entry["parameters"], "borrow_mut"),
-            spec: entry
-          }
-        end)
+         {:ok, resolved} <- SnakeBridge.Launch.resolve(opts[:profile]) do
+      definitions = definitions(resolved)
 
       with {:ok, catalog} <- Catalog.new(resolved.release, id, definitions) do
         Snakepit.Direct.start_link(
@@ -49,7 +31,13 @@ defmodule SnakeBridge.Direct do
             argv: resolved.argv,
             catalog: catalog,
             digest: resolved.deployment,
-            release: resolved.release
+            release: resolved.release,
+            handler: resolved.handler,
+            access_profile: resolved.access_profile,
+            principal: opts[:principal],
+            interaction: Keyword.get(opts, :interaction, :managed),
+            transport_config: Keyword.get(opts, :transport_config, %{}),
+            admission_policy: Keyword.get(opts, :admission_policy)
           },
           opts[:custody]
         )
@@ -57,14 +45,36 @@ defmodule SnakeBridge.Direct do
     end
   end
 
+  defp definitions(%{binding_abi: "snakebridge.owned/3", entries: entries}) do
+    Enum.map(entries, fn entry ->
+      %Definition{ref: entry["ref"], binding_id: entry["binding_id"], adapter: SnakeBridge.Linked,
+        result: if(SnakeBridge.Linked.returns_handle?(entry["output"]), do: :handle, else: :copy),
+        consumes: SnakeBridge.Linked.handle_slots(entry["parameters"], "consume"),
+        mutates: SnakeBridge.Linked.handle_slots(entry["parameters"], "borrow_mut"), spec: entry}
+    end)
+  end
+  defp definitions(%{binding_abi: "snakebridge.python/2", entries: []}), do: []
+  defp definitions(%{binding_abi: "snakebridge.python/2", entries: %{"exports" => entries}}) do
+    Enum.map(entries, fn e ->
+      native = %{abi: 2, operation_id: e["operation_id"], interface_id: e["interface_id"],
+        kind: reflection_kind(e["kind"]), module: e["module"], path: e["path"]}
+      %Definition{ref: Snakepit.Core.OperationRef.new(e["operation_id"], e["interface_id"]),
+        binding_id: e["binding_id"], adapter: SnakeBridge.Authority, result: :dynamic,
+        spec: %{native: native, shared: false, contract: nil}}
+    end)
+  end
+  defp reflection_kind(name) do
+    Map.fetch!(%{"call" => :call, "construct" => :construct, "class_method" => :class_method,
+      "static_method" => :static_method, "get" => :get, "method" => :method, "attr" => :attr,
+      "set_attr" => :set_attr}, name)
+  end
+
   defp options(opts) do
-    if Keyword.keyword?(opts) and
-         Enum.sort(Keyword.keys(opts)) in [
-           [:channel, :custody, :id, :profile],
-           [:channel, :custody, :profile],
-           [:custody, :id, :profile],
-           [:custody, :profile]
-         ], do: :ok, else: {:error, Error.new(:invalid_profile)}
+    required = [:profile, :custody, :principal]
+    allowed = required ++ [:channel, :id, :interaction, :transport_config, :admission_policy]
+    if Keyword.keyword?(opts) and Enum.uniq(Keyword.keys(opts)) == Keyword.keys(opts) and
+      required -- Keyword.keys(opts) == [] and Keyword.keys(opts) -- allowed == [],
+      do: :ok, else: {:error, Error.new(:invalid_profile)}
   end
 
   defp identifier(id) do
@@ -80,38 +90,6 @@ defmodule SnakeBridge.Direct do
   end
 
   defp provider(_), do: {:error, Error.new(:invalid_custody)}
-
-  defp custody_binding({:local, _}, custody, _channel) do
-    case custody do
-      %{client: %{route: route}} when route != :local -> {:error, Error.new(:invalid_custody)}
-      _ -> :ok
-    end
-  end
-
-  defp custody_binding({:remote, _}, %{profile: profile, client: %{route: route}}, :stdio)
-       when is_binary(profile) and is_map(route) do
-    profiles = Map.get(route, :profiles)
-    expected = if is_map(profiles), do: Map.get(profiles, profile)
-
-    configured =
-      Enum.sort(Map.keys(route)) == [:address, :cacertfile, :certfile, :keyfile, :port, :profiles] and
-        identifier(profile) == :ok and is_binary(expected) and
-        Regex.match?(~r/\A[0-9a-f]{64}\z/, expected) and
-        route_paths?(route) and route.port in 1..65_535
-
-    if configured, do: :ok, else: {:error, Error.new(:invalid_custody)}
-  end
-
-  defp custody_binding(_, _, _), do: {:error, Error.new(:invalid_custody)}
-
-  defp route_paths?(route) do
-    Enum.all?([:address, :certfile, :keyfile, :cacertfile], fn key ->
-      value = Map.get(route, key)
-
-      is_binary(value) and byte_size(value) in 1..4096 and String.valid?(value) and
-        not String.contains?(value, <<0>>)
-    end)
-  end
 
   defdelegate member(pid), to: Snakepit.Direct
   defdelegate reclaim(custody), to: Snakepit.Direct

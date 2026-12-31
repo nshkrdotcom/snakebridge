@@ -8,7 +8,9 @@ import math
 import re
 import secrets
 import sys
-from snakepit_guest.driver import serve
+import struct
+from dataclasses import dataclass
+from snakepit_guest.context import Complete, Unresolved, Refused
 from .guest import finalize_resource
 
 MAX_BYTES = 1_048_576
@@ -35,23 +37,75 @@ _INT_RANGES = {
 _CALL_KINDS = frozenset((
     "call", "construct", "method", "class_method", "static_method", "attr", "set_attr",
 ))
-_MODES = frozenset(("borrow", "borrow_mut", "consume"))
-_RULE_KEYS = frozenset(("name", "type", "required", "nullable", "min", "max", "mode"))
+_MODES = frozenset(("copy", "borrow", "borrow_mut", "consume"))
+_RULE_KEYS = frozenset(("name", "type", "required", "nullable", "min", "max", "mode", "kind", "passing"))
 
 
 class ConversionLimit(ValueError):
     """A completed copy cannot be represented in the declared portable domain."""
 
 
-def text(value, limit=MAX_BYTES):
+def utf8_size(value, limit):
+    """Count UTF-8 without allocating an encoded duplicate to find its size."""
     if type(value) is not str:
         raise ValueError("invalid text")
     if len(value) > limit:
         raise ConversionLimit("text limit")
-    encoded = value.encode("utf-8")
-    if len(encoded) > limit:
-        raise ConversionLimit("text limit")
+    size = 0
+    for char in value:
+        point = ord(char)
+        if 0xD800 <= point <= 0xDFFF:
+            raise ValueError("invalid text")
+        size += 1 if point < 0x80 else 2 if point < 0x800 else 3 if point < 0x10000 else 4
+        if size > limit:
+            raise ConversionLimit("text limit")
+    return size
+
+
+def text(value, limit=MAX_BYTES):
+    utf8_size(value, limit)
     return value
+
+
+@dataclass(slots=True)
+class Budget:
+    """One operation's cumulative PG3 semantic budget, charged before growth."""
+    nodes: int = MAX_NODES
+    bytes: int = MAX_BYTES
+    max_depth: int = 32
+
+    def node(self, depth, payload=0):
+        if depth > self.max_depth or self.nodes < 1:
+            raise ConversionLimit("structure limit")
+        self.nodes -= 1
+        self.payload(payload)
+
+    def payload(self, size):
+        if size < 0 or size > self.bytes:
+            raise ConversionLimit("byte limit")
+        self.bytes -= size
+
+    def string(self, value, depth, *, key=False):
+        if key:
+            self.node(depth)
+        self.payload(utf8_size(value, self.bytes))
+        return value
+
+    def children(self, count):
+        if count < 0 or count > self.nodes:
+            raise ConversionLimit("structure limit")
+
+
+def binary32(value):
+    if type(value) is not float or not math.isfinite(value):
+        raise ValueError("finite float required")
+    try:
+        rounded = struct.unpack("!f", struct.pack("!f", value))[0]
+    except OverflowError:
+        raise ValueError("binary32 overflow") from None
+    if not math.isfinite(rounded):
+        raise ValueError("binary32 overflow")
+    return rounded
 
 
 def failure(code, error, *, foreign=False):
@@ -166,7 +220,7 @@ def output_handle_kind(spec):
 
 
 def export_row(row):
-    required = {"keywords", "parameters", "name", "source_sha256", "library", "symbol",
+    required = {"parameters", "name", "source_sha256", "library", "symbol",
                 "output", "language", "binding_id", "ref"}
     optional = {"read_limit", "sources", "call_kind", "receiver_type", "finalizer"}
     if type(row) is not dict or set(row) - optional != required:
@@ -174,13 +228,13 @@ def export_row(row):
     if "read_limit" in row and (type(row["read_limit"]) is not int or
             not 1 <= row["read_limit"] <= MAX_BYTES or row["output"] != "bytes"):
         raise ValueError("invalid bounded reader")
-    rules, keys = row["parameters"], row["keywords"]
+    rules = row["parameters"]
     call_kind = row.get("call_kind", "call")
     if (row["language"] != "python" or not text(row["name"], 256)
             or call_kind not in _CALL_KINDS
             or type(row["library"]) is not str or len(row["library"]) > 256 or not _MODULE.fullmatch(row["library"])
             or type(row["symbol"]) is not str or len(row["symbol"]) > 256 or not _SYMBOL.fullmatch(row["symbol"])
-            or type(rules) is not list or len(rules) > 64 or type(keys) is not list or len(keys) > 64):
+            or type(rules) is not list or len(rules) > 64):
         raise ValueError("invalid export")
     if "receiver_type" in row:
         rt = row["receiver_type"]
@@ -192,15 +246,21 @@ def export_row(row):
             raise ValueError("invalid finalizer")
     names = []
     for rule in rules:
-        if type(rule) is not dict or not set(rule).issubset(_RULE_KEYS) or not {"name", "type", "required"}.issubset(rule):
+        if type(rule) is not dict or not set(rule).issubset(_RULE_KEYS) or not {"name", "type", "required", "nullable", "mode", "kind", "passing"}.issubset(rule):
             raise ValueError("invalid parameter")
         name, kind = rule["name"], rule["type"]
         if (type(name) is not str or not _IDENT.fullmatch(name)
                 or name in names or type(rule["required"]) is not bool
                 or not valid_type_spec(kind)):
             raise ValueError("invalid slot")
-        if not rule["required"] and name not in keys:
-            raise ValueError("optional parameter must be a keyword")
+        parameter_kind, passing = rule["kind"], rule["passing"]
+        if parameter_kind not in ("positional_only", "positional_or_keyword", "keyword_only"):
+            raise ValueError("invalid parameter kind")
+        if passing == "receiver":
+            if names or call_kind not in ("method", "attr", "set_attr") or not rule["required"]:
+                raise ValueError("invalid receiver")
+        elif passing != ("positional" if parameter_kind == "positional_only" else "keyword"):
+            raise ValueError("invalid parameter passing")
         if "nullable" in rule and type(rule["nullable"]) is not bool:
             raise ValueError("invalid nullable")
         if "min" in rule or "max" in rule:
@@ -210,15 +270,12 @@ def export_row(row):
             if (type(rule["min"]) is not int or type(rule["max"]) is not int
                     or not lo_lim <= rule["min"] <= rule["max"] <= hi_lim):
                 raise ValueError("invalid bounds")
-        if "mode" in rule:
-            if rule["mode"] not in _MODES or not (type(kind) is dict and "handle" in kind):
-                raise ValueError("invalid handle mode")
+        if rule["mode"] not in _MODES or (rule["mode"] != "copy" and not (type(kind) is dict and "handle" in kind)):
+            raise ValueError("invalid handle mode")
+        if type(kind) is dict and "handle" in kind and rule["mode"] == "copy":
+            raise ValueError("handle requires ownership mode")
         names.append(name)
-        if name in keys:
-            rule["name"] = sys.intern(name)
     out = row["output"]
-    if [name for name in names if name in keys] != keys:
-        raise ValueError("invalid keyword placement")
     if not valid_type_spec(out):
         raise ValueError("invalid output type")
     if output_handle_kind(out)[0] is None and contains_handle(out):
@@ -230,7 +287,7 @@ def export_row(row):
         raise ValueError("invalid source evidence")
     ref = row["ref"]
     if (any(type(row[k]) is not str or not _DIGEST.fullmatch(row[k]) for k in ("source_sha256", "binding_id"))
-            or type(ref) is not dict or set(ref) != {"operation_id", "interface_id"}
+            or type(ref) is not dict or set(ref) != {"operation_id", "interface_hash"}
             or any(type(v) is not str or not _DIGEST.fullmatch(v) for v in ref.values())):
         raise ValueError("invalid export identity")
     return row
@@ -263,352 +320,212 @@ def check_integer_tokens(data):
                     raise ConversionLimit("integer range")
 
 
-def json_value(value, *, encode, depth=0, budget=None):
-    if budget is None:
-        budget = [MAX_NODES, MAX_BYTES]
-    budget[0] -= 1
-    if depth > 32 or budget[0] < 0:
-        raise ConversionLimit("JSON structure limit")
+def _tag(value, expected):
+    if type(value) is not dict or set(value) != {"type", "value"} or value["type"] != expected:
+        raise ValueError("invalid " + expected)
+    return value["value"]
 
-    def child(item):
-        return json_value(item, encode=encode, depth=depth + 1, budget=budget)
 
-    def string(item):
-        text(item, budget[1])
-        budget[1] -= len(item.encode())
-        return item
+def _convert(value, spec, encode, budget, depth, resolve_handle=None):
+    # Option/enum are semantic projections, not additional PG3 nodes.
+    if type(spec) is dict and "option" in spec:
+        if (encode and value is None) or (not encode and value == {"type": "null"}):
+            return _convert(None if encode else value, "unit", encode, budget, depth)
+        return _convert(value, spec["option"], encode, budget, depth, resolve_handle)
+    if type(spec) is dict and "enum" in spec:
+        result = _convert(value, spec["enum"]["repr"], encode, budget, depth, resolve_handle)
+        native = value if encode else result
+        if native not in spec["enum"]["values"]:
+            raise ValueError("invalid enum value")
+        return result
+    if type(spec) is dict and "json_document" in spec:
+        return _convert(value, spec["json_document"], encode, budget, depth, resolve_handle)
+    if spec in ("json", "dynamic"):
+        return _dynamic(value, encode, budget, depth, spec == "dynamic")
+    budget.node(depth)
+    if spec == "unit":
+        if (encode and value is not None) or (not encode and value != {"type": "null"}):
+            raise ValueError("expected unit")
+        return {"type": "null"} if encode else None
+    if type(spec) is dict:
+        if "handle" in spec:
+            if encode or resolve_handle is None:
+                raise ValueError("invalid handle")
+            return resolve_handle(_tag(value, "handle"), spec["handle"])
+        if "list" in spec or "tuple" in spec:
+            native = value if encode else _tag(value, "list")
+            valid = type(native) is list if "list" in spec else type(native) in (tuple, list)
+            if not valid:
+                raise ValueError("expected sequence")
+            types = spec.get("tuple")
+            if types is not None and len(native) != len(types):
+                raise ValueError("tuple arity")
+            budget.children(len(native))
+            result = [_convert(item, types[i] if types is not None else spec["list"], encode,
+                               budget, depth + 1, resolve_handle) for i, item in enumerate(native)]
+            if encode:
+                return {"type": "list", "value": result}
+            return tuple(result) if types is not None else result
+        if "map" in spec or "record" in spec or "variant" in spec:
+            if encode:
+                if type(value) is not dict:
+                    raise ValueError("expected map")
+                pairs = value.items()
+                count = len(value)
+            else:
+                pairs = _tag(value, "map")
+                if type(pairs) is not list:
+                    raise ValueError("expected map")
+                count = len(pairs)
+            budget.children(count * 2)
+            # Only charge-bounded keys enter the shadow map or sort buffer.
+            fields = {}
+            for pair in pairs:
+                if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                    raise ValueError("invalid map pair")
+                key, item = pair
+                budget.string(key, depth + 1, key=True)
+                if key in fields:
+                    raise ValueError("duplicate field")
+                fields[key] = item
+            rules = {f["name"]: f for f in spec.get("record", [])}
+            if "record" in spec:
+                if fields.keys() - rules.keys() or any(f["required"] and name not in fields for name, f in rules.items()):
+                    raise ValueError("record fields")
+            if "variant" in spec:
+                if set(fields) != {"tag", "value"}:
+                    raise ValueError("variant fields")
+                name = fields["tag"] if encode else _tag(fields["tag"], "string")
+                if type(name) is not str or name not in spec["variant"]:
+                    raise ValueError("unknown variant tag")
+                types = {"tag": "string", "value": spec["variant"][name]}
+            else:
+                types = {key: rules[key]["type"] if rules else spec["map"] for key in fields}
+            converted = {key: _convert(item, types[key], encode, budget, depth + 1, resolve_handle)
+                         for key, item in fields.items()}
+            return {"type": "map", "value": [[key, converted[key]] for key in sorted(converted)]} if encode else converted
+        if "flags" in spec:
+            native = value if encode else _integer(_tag(value, "integer"), "u64")
+            if type(native) is not int or native < 0 or native >= 2**64 or native & ~spec["flags"]:
+                raise ValueError("invalid flags")
+            budget.payload(8)
+            return {"type": "integer", "value": str(native)} if encode else native
+        raise ValueError("unsupported type")
+    if spec in _INT_RANGES:
+        native = value if encode else _integer(_tag(value, "integer"), spec)
+        lo, hi = _INT_RANGES[spec]
+        if type(native) is not int or not lo <= native <= hi:
+            raise ValueError("integer range")
+        budget.payload(8)
+        return {"type": "integer", "value": str(native)} if encode else native
+    if spec in ("f32", "f64"):
+        native = value if encode else _tag(value, "float")
+        if type(native) is not float or not math.isfinite(native):
+            raise ValueError("finite float required")
+        native = binary32(native) if spec == "f32" else native
+        budget.payload(8)
+        return {"type": "float", "value": native} if encode else native
+    if spec == "boolean":
+        native = value if encode else _tag(value, "boolean")
+        if type(native) is not bool:
+            raise ValueError("expected bool")
+        budget.payload(1)
+        return {"type": "boolean", "value": native} if encode else native
+    if spec == "string":
+        native = value if encode else _tag(value, "string")
+        budget.string(native, depth)
+        return {"type": "string", "value": native} if encode else native
+    if spec == "bytes":
+        native = value if encode else _tag(value, "bytes")
+        if type(native) not in ((bytes, bytearray) if encode else (bytes,)):
+            raise ValueError("expected bytes")
+        budget.payload(len(native))
+        return {"type": "bytes", "value": bytes(native)} if encode else native
+    raise ValueError("unsupported type")
 
-    def key(item):
-        budget[0] -= 1
-        if budget[0] < 0:
-            raise ConversionLimit("JSON structure limit")
-        return string(item)
 
+def _integer(value, spec):
+    if type(value) is not str or not 1 <= len(value) <= 20:
+        raise ValueError("invalid integer")
+    native = int(value)
+    if str(native) != value or not _INT_RANGES[spec][0] <= native <= _INT_RANGES[spec][1]:
+        raise ValueError("integer range")
+    return native
+
+
+def _dynamic(value, encode, budget, depth, dynamic):
     if encode:
         if value is None:
-            return dict(type="null")
-        if type(value) is dict:
-            return dict(type="map", value=[[key(k), child(v)] for k, v in sorted(value.items())])
-        if type(value) is list:
-            return dict(type="list", value=[child(v) for v in value])
-        if type(value) is str:
-            string(value)
-            return dict(type="string", value=value)
+            return _convert(value, "unit", True, budget, depth)
         if type(value) is bool:
-            budget[1] -= 1
-            if budget[1] < 0:
-                raise ConversionLimit("JSON byte limit")
-            return dict(type="boolean", value=value)
-        if type(value) is float:
-            if not math.isfinite(value):
-                raise ValueError("finite float required")
-            budget[1] -= 8
-            if budget[1] < 0:
-                raise ConversionLimit("JSON byte limit")
-            return dict(type="float", value=value)
+            return _convert(value, "boolean", True, budget, depth)
         if type(value) is int:
             if not -(2**63) <= value < 2**63:
-                raise ConversionLimit("integer range")
-            budget[1] -= 8
-            if budget[1] < 0:
-                raise ConversionLimit("JSON byte limit")
-            return dict(type="integer", value=str(value))
-        raise ValueError("JSON scalar")
+                raise ConversionLimit("dynamic integer range")
+            return _convert(value, "i64", True, budget, depth)
+        if type(value) is float:
+            return _convert(value, "f64", True, budget, depth)
+        if type(value) is str:
+            return _convert(value, "string", True, budget, depth)
+        if dynamic and type(value) in (bytes, bytearray):
+            return _convert(value, "bytes", True, budget, depth)
+        seq = isinstance(value, (list, tuple)) if dynamic else type(value) is list
+        mapping = isinstance(value, dict) if dynamic else type(value) is dict
+        if not seq and not mapping:
+            raise ValueError("out of copied domain")
+        budget.node(depth)
+        budget.children(len(value) * (2 if mapping else 1))
+        if seq:
+            result = [_dynamic(item, True, budget, depth + 1, dynamic) for item in value]
+            return {"type": "list", "value": result}
+        pairs = []
+        for key, item in value.items():
+            budget.string(key, depth + 1, key=True)
+            pairs.append([key, _dynamic(item, True, budget, depth + 1, dynamic)])
+        pairs.sort(key=lambda pair: pair[0])
+        return {"type": "map", "value": pairs}
     if value == {"type": "null"}:
-        return None
+        return _convert(value, "unit", False, budget, depth)
     if type(value) is not dict or set(value) != {"type", "value"}:
-        raise ValueError("JSON value")
-    tag, data = value["type"], value["value"]
-    if tag == "map" and type(data) is list:
-        return unique_pairs((key(k), child(v)) for k, v in data)
-    if tag == "list" and type(data) is list:
-        return [child(v) for v in data]
-    if tag == "string":
-        return string(data)
-    if tag == "boolean" and type(data) is bool:
-        return data
-    if tag == "float" and type(data) is float and math.isfinite(data):
-        return data
-    if tag == "integer" and type(data) is str and len(data) <= 20 and str(int(data)) == data:
-        iv = int(data)
-        if not -(2**63) <= iv < 2**63:
-            raise ValueError("integer range")
-        return iv
-    raise ValueError("JSON scalar")
+        raise ValueError("invalid copied value")
+    kind, data = value["type"], value["value"]
+    scalar = {"integer": "i64", "float": "f64", "string": "string", "boolean": "boolean"}
+    if dynamic:
+        scalar["bytes"] = "bytes"
+    if kind in scalar:
+        return _convert(value, scalar[kind], False, budget, depth)
+    if kind not in ("list", "map") or type(data) is not list:
+        raise ValueError("out of copied domain")
+    budget.node(depth)
+    budget.children(len(data) * (2 if kind == "map" else 1))
+    if kind == "list":
+        return [_dynamic(item, False, budget, depth + 1, dynamic) for item in data]
+    result = {}
+    for pair in data:
+        if type(pair) is not list or len(pair) != 2:
+            raise ValueError("invalid pair")
+        key, item = pair
+        budget.string(key, depth + 1, key=True)
+        if key in result:
+            raise ValueError("duplicate field")
+        result[key] = _dynamic(item, False, budget, depth + 1, dynamic)
+    return result
+
+
+def json_value(value, *, encode, depth=0, budget=None):
+    return _dynamic(value, encode, budget if budget is not None else Budget(), depth, False)
 
 
 def dynamic_value(value, *, encode, depth=0, budget=None):
-    if budget is None:
-        budget = [MAX_NODES, MAX_BYTES]
-    budget[0] -= 1
-    if depth > 32 or budget[0] < 0:
-        raise ConversionLimit("dynamic structure limit")
-
-    def child(item):
-        return dynamic_value(item, encode=encode, depth=depth + 1, budget=budget)
-
-    def string(item):
-        text(item, budget[1])
-        budget[1] -= len(item.encode())
-        return item
-
-    def key(item):
-        budget[0] -= 1
-        if budget[0] < 0:
-            raise ConversionLimit("dynamic structure limit")
-        return string(item)
-
-    def charge(size):
-        if size > budget[1]:
-            raise ConversionLimit("dynamic byte limit")
-        budget[1] -= size
-
-    if encode:
-        if value is None:
-            return dict(type="null")
-        if isinstance(value, dict):
-            if len(value) * 2 > budget[0]:
-                raise ConversionLimit("dynamic structure limit")
-            pairs = [[key(k), child(v)] for k, v in value.items()]
-            return dict(type="map", value=sorted(pairs))
-        if isinstance(value, (list, tuple)):
-            return dict(type="list", value=[child(v) for v in value])
-        if type(value) is str:
-            string(value)
-            return dict(type="string", value=value)
-        if type(value) in (bytes, bytearray):
-            charge(len(value))
-            return dict(type="bytes", value=bytes(value))
-        if type(value) is bool:
-            charge(1)
-            return dict(type="boolean", value=value)
-        if type(value) is float:
-            if not math.isfinite(value):
-                raise ValueError("finite float required")
-            charge(8)
-            return dict(type="float", value=value)
-        if type(value) is int:
-            if not -(2**63) <= value < 2**63:
-                raise ConversionLimit("integer range")
-            charge(8)
-            return dict(type="integer", value=str(value))
-        raise ValueError("dynamic value")
-    if value == {"type": "null"}:
-        return None
-    if type(value) is not dict or set(value) != {"type", "value"}:
-        raise ValueError("dynamic value")
-    tag, data = value["type"], value["value"]
-    if tag == "map" and type(data) is list:
-        return unique_pairs((key(k), child(v)) for k, v in data)
-    if tag == "list" and type(data) is list:
-        return [child(v) for v in data]
-    if tag == "string":
-        return string(data)
-    if tag == "bytes" and type(data) is bytes:
-        charge(len(data))
-        return data
-    if tag == "boolean" and type(data) is bool:
-        charge(1)
-        return data
-    if tag == "float" and type(data) is float and math.isfinite(data):
-        charge(8)
-        return data
-    if tag == "integer" and type(data) is str and len(data) <= 20 and str(int(data)) == data:
-        iv = int(data)
-        if not -(2**63) <= iv < 2**63:
-            raise ValueError("integer range")
-        charge(8)
-        return iv
-    raise ValueError("dynamic value")
+    return _dynamic(value, encode, budget if budget is not None else Budget(), depth, True)
 
 
-def load_value(v, spec, resolve_handle=None, depth=32):
-    if depth < 0:
-        raise ValueError("depth")
-    if spec == "json":
-        return json_value(v, encode=False)
-    if spec == "dynamic":
-        return dynamic_value(v, encode=False)
-    if spec == "unit":
-        if v != {"type": "null"}:
-            raise ValueError("expected unit")
-        return None
-    if type(spec) is dict:
-        if "option" in spec:
-            if v == {"type": "null"}:
-                return None
-            return load_value(v, spec["option"], resolve_handle, depth - 1)
-        if "handle" in spec:
-            if (resolve_handle is None or type(v) is not dict
-                    or set(v) != {"type", "value"} or v["type"] != "handle"):
-                raise ValueError("invalid handle")
-            return resolve_handle(v["value"], spec["handle"])
-        if "list" in spec:
-            if type(v) is not dict or v.get("type") != "list" or type(v.get("value")) is not list:
-                raise ValueError("expected list")
-            return [load_value(x, spec["list"], resolve_handle, depth - 1) for x in v["value"]]
-        if "tuple" in spec:
-            if type(v) is not dict or v.get("type") != "list" or type(v.get("value")) is not list:
-                raise ValueError("expected tuple")
-            elems = spec["tuple"]
-            if len(v["value"]) != len(elems):
-                raise ValueError("tuple arity")
-            return tuple(load_value(x, t, resolve_handle, depth - 1) for x, t in zip(v["value"], elems))
-        if "map" in spec:
-            if type(v) is not dict or v.get("type") != "map" or type(v.get("value")) is not list:
-                raise ValueError("expected map")
-            return unique_pairs((k, load_value(val, spec["map"], resolve_handle, depth - 1)) for k, val in v["value"])
-        if "record" in spec:
-            if type(v) is not dict or v.get("type") != "map" or type(v.get("value")) is not list:
-                raise ValueError("expected record")
-            raw_map = unique_pairs(v["value"])
-            out = {}
-            for f in spec["record"]:
-                fname = f["name"]
-                if fname not in raw_map:
-                    if f["required"]:
-                        raise ValueError("missing record field")
-                    continue
-                out[fname] = load_value(raw_map.pop(fname), f["type"], resolve_handle, depth - 1)
-            if raw_map:
-                raise ValueError("unknown record field")
-            return out
-        if "enum" in spec:
-            val = load_value(v, spec["enum"]["repr"], resolve_handle, depth - 1)
-            if val not in spec["enum"]["values"]:
-                raise ValueError("invalid enum value")
-            return val
-        if "flags" in spec:
-            val = load_value(v, "u64", resolve_handle, depth - 1)
-            if val & ~spec["flags"]:
-                raise ValueError("invalid flags")
-            return val
-        if "variant" in spec:
-            if type(v) is not dict or v.get("type") != "map" or type(v.get("value")) is not list:
-                raise ValueError("expected variant")
-            raw_map = unique_pairs(v["value"])
-            if set(raw_map) != {"tag", "value"}:
-                raise ValueError("invalid variant")
-            tag = load_value(raw_map["tag"], "string", resolve_handle, depth - 1)
-            if tag not in spec["variant"]:
-                raise ValueError("unknown variant tag")
-            return {"tag": tag, "value": load_value(raw_map["value"], spec["variant"][tag], resolve_handle, depth - 1)}
-        raise ValueError("unsupported type")
-    if type(v) is not dict or set(v) != {"type", "value"}:
-        raise ValueError("invalid value")
-    tag, data = v["type"], v["value"]
-    if spec in _INT_RANGES:
-        if tag != "integer" or type(data) is not str or len(data) > 20 or str(int(data)) != data:
-            raise ValueError("invalid integer")
-        iv = int(data)
-        lo, hi = _INT_RANGES[spec]
-        if not lo <= iv <= hi:
-            raise ValueError("integer range")
-        return iv
-    if spec in ("f32", "f64"):
-        if tag != "float" or type(data) is not float or not math.isfinite(data):
-            raise ValueError("finite float required")
-        return data
-    if spec == "boolean":
-        if tag != "boolean" or type(data) is not bool:
-            raise ValueError("expected boolean")
-        return data
-    if spec == "string":
-        if tag != "string":
-            raise ValueError("expected string")
-        return text(data)
-    if spec == "bytes":
-        if tag != "bytes" or type(data) is not bytes:
-            raise ValueError("expected bytes")
-        if len(data) > MAX_BYTES:
-            raise ConversionLimit("bytes limit")
-        return data
-    raise ValueError("unexpected type")
+def load_value(value, spec, resolve_handle=None, depth=32, budget=None):
+    return _convert(value, spec, False, budget if budget is not None else Budget(), 32 - depth, resolve_handle)
 
 
-def dump_value(v, spec, depth=32):
-    if depth < 0:
-        raise ConversionLimit("depth")
-    if spec == "json":
-        return json_value(v, encode=True)
-    if spec == "dynamic":
-        return dynamic_value(v, encode=True)
-    if spec == "unit":
-        if v is not None:
-            raise ValueError("expected None for unit")
-        return dict(type="null")
-    if type(spec) is dict:
-        if "option" in spec:
-            if v is None:
-                return dict(type="null")
-            return dump_value(v, spec["option"], depth - 1)
-        if "list" in spec:
-            if type(v) is not list:
-                raise ValueError("expected list")
-            if len(v) >= MAX_NODES:
-                raise ConversionLimit("list limit")
-            return dict(type="list", value=[dump_value(x, spec["list"], depth - 1) for x in v])
-        if "tuple" in spec:
-            if not isinstance(v, (tuple, list)) or len(v) != len(spec["tuple"]):
-                raise ValueError("expected tuple")
-            return dict(type="list", value=[dump_value(x, t, depth - 1) for x, t in zip(v, spec["tuple"])])
-        if "map" in spec:
-            if type(v) is not dict:
-                raise ValueError("expected dict")
-            return dict(type="map", value=[[text(k), dump_value(val, spec["map"], depth - 1)] for k, val in sorted(v.items())])
-        if "record" in spec:
-            if type(v) is not dict:
-                raise ValueError("expected record dict")
-            pairs = []
-            for f in sorted(spec["record"], key=lambda item: item["name"]):
-                fname = f["name"]
-                if fname not in v:
-                    if f["required"]:
-                        raise ValueError(f"missing record field: {fname}")
-                    continue
-                pairs.append([fname, dump_value(v[fname], f["type"], depth - 1)])
-            return dict(type="map", value=pairs)
-        if "enum" in spec:
-            if v not in spec["enum"]["values"]:
-                raise ValueError("invalid enum value")
-            return dump_value(v, spec["enum"]["repr"], depth - 1)
-        if "flags" in spec:
-            iv = int(v)
-            if iv < 0 or iv >= 2**64 or (iv & ~spec["flags"]):
-                raise ValueError("invalid flags")
-            return dict(type="integer", value=str(iv))
-        if "variant" in spec:
-            if type(v) is not dict or set(v) != {"tag", "value"} or v["tag"] not in spec["variant"]:
-                raise ValueError("invalid variant")
-            return dict(type="map", value=[
-                ["tag", dict(type="string", value=v["tag"])],
-                ["value", dump_value(v["value"], spec["variant"][v["tag"]], depth - 1)],
-            ])
-        raise ValueError("unsupported output type")
-    if spec in _INT_RANGES:
-        if type(v) is not int:
-            raise ValueError("expected int")
-        lo, hi = _INT_RANGES[spec]
-        if not lo <= v <= hi:
-            raise ConversionLimit("integer range")
-        return dict(type="integer", value=str(v))
-    if spec in ("f32", "f64"):
-        if type(v) is not float or not math.isfinite(v):
-            raise ValueError("finite float required")
-        return dict(type="float", value=v)
-    if spec == "boolean":
-        if type(v) is not bool:
-            raise ValueError("expected bool")
-        return dict(type="boolean", value=v)
-    if spec == "string":
-        return dict(type="string", value=text(v))
-    if spec == "bytes":
-        if type(v) not in (bytes, bytearray):
-            raise ValueError("expected bytes")
-        if len(v) > MAX_BYTES:
-            raise ConversionLimit("bytes limit")
-        return dict(type="bytes", value=bytes(v))
-    raise ValueError("unsupported output type")
+def dump_value(value, spec, depth=32, budget=None):
+    return _convert(value, spec, True, budget if budget is not None else Budget(), 32 - depth)
 
 
 def open_scope(payload):
@@ -646,14 +563,26 @@ def resolve_attr_chain(root, dotted):
 
 
 class Handler:
-    def __init__(self, path, deployment):
+    def __init__(self, path, context):
         self.cleanup_failed = False
-        self.deployment = deployment
+        self.context = context
+        self.deployment = context.deployment_sha256
+        self._close_result = None
+        self._retired = set()
+        self._object_limit = min(_HANDLE_LIMIT, context.limits["live_handles"])
+        self._active = None
+        self._finished = None
+        self._input_budget = (context.limits["value_nodes"], context.limits["value_bytes"], context.limits["value_depth"])
+        self._value_depth = context.limits["value_depth"]
+        if context.access_profile != "contract_bound":
+            raise ValueError("linked handler requires contract_bound")
         with open(path, "rb") as stream:
             data = stream.read(MAX_BYTES + 1)
         if not 1 <= len(data) <= MAX_BYTES:
             raise ValueError("exports limit")
         self.digest = hashlib.sha256(data).hexdigest()
+        if self.digest != context.release_id:
+            raise ValueError("export release mismatch")
         self.exports = {}
         self.scope = None
         self.objects = {}  # id -> (handle_dict, kind, obj, finalizer_name | None)
@@ -691,32 +620,55 @@ class Handler:
                     raise ValueError("export is not callable")
             self.exports[row["name"]] = (row, target, expected_cls)
 
-    def describe(self):
-        return self.digest, self.deployment
-
     def resolve_handle(self, handle, expected_kind=None):
         if type(handle) is not dict or type(handle.get("id")) is not str:
             raise ValueError("invalid handle")
         entry = self.objects.get(handle["id"])
-        if entry is None or handle != entry[0]:
+        if entry is None or handle != entry[0] or handle["id"] in getattr(self, "_retired", ()):
             raise ValueError("invalid handle")
         if expected_kind is not None and entry[1] != expected_kind:
             raise ValueError("handle kind mismatch")
         return entry[2]
 
     def _finalize(self, entries):
-        for _, _, obj, name in entries:
+        for handle, _, obj, name in entries:
             if name is not None and not finalize_resource(obj, name):
                 self.cleanup_failed = True
+        return Unresolved("finalizer_failed") if self.cleanup_failed else Complete()
 
     def _release(self, keys):
-        self._finalize(self.objects.pop(k) for k in keys)
+        # Revocation precedes foreign code. Failed entries remain charged and
+        # inaccessible; no later close repeats their destructive finalizer.
+        retired = getattr(self, "_retired", None)
+        if retired is None:
+            retired = self._retired = set()
+        for key in keys:
+            if key in retired:
+                self.cleanup_failed = True
+                continue
+            entry = self.objects[key]
+            retired.add(key)
+            _, _, obj, name = entry
+            if name is not None and not finalize_resource(obj, name):
+                self.cleanup_failed = True
+            else:
+                self.objects.pop(key)
+                retired.remove(key)
         if self.cleanup_failed:
             return failure("cleanup_unresolved", "resource finalization failed")
         return dict(type="null"), None, None
 
     def prepare(self, op, scope):
+        try:
+            if getattr(self, "_close_result", None) is not None or getattr(self, "_active", None) is not None or self.cleanup_failed:
+                raise ValueError("handler unavailable")
+            return self._prepare(op, scope)
+        except (ValueError, TypeError, KeyError, OverflowError) as error:
+            raise Refused(failure("invalid_arguments", error)[1]) from None
+
+    def _prepare(self, op, scope):
         if op["namespace"] == "snakepit.resource":
+            self._prepare_resource(op, scope)
             return None, op, scope
         row, target, expected_cls = self.exports[op["name"]]
         if op["namespace"] != "python" or op["ref"] != row["ref"]:
@@ -740,23 +692,32 @@ class Handler:
             return self.resolve_handle(h, expected_kind)
 
         args, options, consumed_ids = [], {}, []
+        budget = Budget(*getattr(self, "_input_budget", (MAX_NODES, MAX_BYTES)))
+        budget.node(0)
+        positional_hole = False
         for rule in row["parameters"]:
             name, kind = rule["name"], rule["type"]
             if name not in values:
                 if rule["required"] or rule.get("mode") in ("consume", "borrow_mut"):
                     raise ValueError("missing required argument")
+                if rule["passing"] == "positional":
+                    positional_hole = True
                 continue
+            if positional_hole and rule["passing"] == "positional":
+                raise ValueError("positional hole")
+            budget.string(name, 1, key=True)
             item = values.pop(name)
             if rule.get("nullable") and item == {"type": "null"}:
+                budget.node(1)
                 value = None
             else:
                 wire = kind.get("json_document",kind) if isinstance(kind,dict) else kind
-                value = load_value(item, wire, lookup)
+                value = load_value(item, wire, lookup, depth=31, budget=budget)
                 if "min" in rule and not rule["min"] <= value <= rule["max"]:
                     raise ValueError("argument range")
                 if rule.get("mode") == "consume":
                     consumed_ids.append(item["value"]["id"])
-            if name in row["keywords"]:
+            if rule["passing"] == "keyword":
                 options[name] = value
             else:
                 args.append(value)
@@ -766,45 +727,93 @@ class Handler:
         if out_kind is not None:
             if scope is None or self.scope != scope:
                 raise ValueError("invalid scope")
-            if len(self.objects) - len(consumed_ids) >= _HANDLE_LIMIT:
+            if len(self.objects) - len(consumed_ids) >= getattr(self, "_object_limit", _HANDLE_LIMIT):
                 raise ValueError("handle capacity")
         return (row, target, expected_cls), (args, options, consumed_ids), scope
 
+    def _prepare_resource(self, operation, scope):
+        name = operation["name"]
+        if name == "open_scope":
+            if self.scope is not None or scope is not None:
+                raise ValueError("scope already open")
+            proposed = open_scope(operation["payload"])
+            context = self.context
+            if (any(proposed[name] != context.fence[name] for name in ("authority_id", "authority_epoch", "domain_epoch"))
+                    or proposed["domain_id"] != context.fence["worker_id"]):
+                raise ValueError("scope fence mismatch")
+            if context.limits["scopes"] < 1:
+                raise ValueError("scope capacity")
+            return "open", proposed
+        if self.scope is None or scope != self.scope:
+            raise ValueError("invalid scope")
+        if name == "close_scope":
+            return "close", None
+        if name != "release":
+            raise ValueError("unknown control")
+        payload = operation["payload"]
+        limit = min(_HANDLE_LIMIT, getattr(self, "context", None).limits["release_batch_handles"]) if getattr(self, "context", None) is not None else _HANDLE_LIMIT
+        if (type(payload) is not dict or set(payload) != {"type", "value"}
+                or payload["type"] != "list" or type(payload["value"]) is not list
+                or len(payload["value"]) > limit):
+            raise ValueError("invalid release list")
+        keys = []
+        for item in payload["value"]:
+            if type(item) is not dict or set(item) != {"type", "value"} or item["type"] != "handle":
+                raise ValueError("invalid release handle")
+            handle = item["value"]
+            self.resolve_handle(handle)
+            key = handle["id"]
+            if key in keys:
+                raise ValueError("duplicate release handle")
+            keys.append(key)
+        return "release", keys
+
     def invoke(self, prepared, budget_ms):
+        if getattr(self, "_active", None) is not None:
+            raise Refused(failure("handler_unavailable", "unsettled result")[1])
+        result = self._invoke(prepared, budget_ms)
+        if result[2] is not None:
+            self._active = result
+        return result
+
+    def _invoke(self, prepared, budget_ms):
         if self.cleanup_failed:
             return failure("cleanup_unresolved", "resource finalization failed")
         binding, arg, scope = prepared
         if binding is None:
-            if arg["name"] == "open_scope" and self.scope is None:
-                return arg["payload"], None, ("open", open_scope(arg["payload"]))
-            if self.scope is None or scope != self.scope:
-                raise ValueError("invalid scope")
-            if arg["name"] == "release":
-                payload = arg["payload"]
-                if (type(payload) is not dict or set(payload) != {"type", "value"}
-                        or payload["type"] != "list" or type(payload["value"]) is not list
-                        or len(payload["value"]) > _HANDLE_LIMIT):
-                    raise ValueError("invalid release list")
-                keys = []
-                for item in payload["value"]:
-                    if type(item) is not dict or set(item) != {"type", "value"} or item["type"] != "handle":
-                        raise ValueError("invalid release handle")
-                    handle = item["value"]
-                    self.resolve_handle(handle)
-                    key = handle["id"]
-                    if key in keys:
-                        raise ValueError("duplicate release handle")
-                    keys.append(key)
-                return self._release(keys)
-            if arg["name"] == "close_scope":
-                receipt = self._release(list(self.objects))
-                if not self.cleanup_failed:
-                    self.scope = None
-                return receipt
-            raise ValueError("unknown control")
+            # Also protect direct callers of this internal semantic entry. Every
+            # batch is checked before the first finalizer or revocation.
+            try:
+                action, argument = self._prepare_resource(arg, scope)
+            except (ValueError, TypeError, KeyError) as error:
+                raise Refused(failure("invalid_arguments", error)[1]) from None
+            if action == "open":
+                return arg["payload"], None, ("open", argument)
+            if action == "release":
+                return self._release(argument)
+            receipt = self._release(list(self.objects))
+            if not self.cleanup_failed:
+                self.scope = None
+            return receipt
         row, target, expected_cls = binding
         args, options, consumed_ids = arg
         call_kind = row.get("call_kind", "call")
+        out_kind, out_optional = output_handle_kind(row["output"])
+        reservation = None
+        if out_kind is not None:
+            if scope is None or self.scope != scope or len(self.objects) - len(consumed_ids) >= getattr(self, "_object_limit", _HANDLE_LIMIT):
+                raise Refused(failure("resource_limit", "resource capacity or scope")[1])
+            try:
+                identity = secrets.token_hex(16)
+            except Exception:
+                raise Refused(failure("resource_limit", "identity unavailable")[1]) from None
+            if identity in self.objects or identity in getattr(self, "_retired", ()):
+                raise Refused(failure("resource_limit", "identity collision")[1])
+            reservation = {k: scope[k] for k in ("owner_id", "authority_id", "authority_epoch", "domain_id", "domain_epoch")}
+            reservation.update(id=identity, kind=out_kind, scope_id=scope["id"], scope_generation=scope["generation"])
+        # Removal is part of invocation, before a consuming call. Commit never
+        # runs a foreign destructor or revives a consumed identity.
+        consumed = [self.objects.pop(cid) for cid in consumed_ids]
         try:
             if row.get("parameters") and isinstance(row["parameters"][0]["type"], dict) and "json_document" in row["parameters"][0]["type"]:
                 value = args[0]
@@ -837,17 +846,17 @@ class Handler:
             for cid in consumed_ids:
                 self.objects.pop(cid, None)
             return failure("foreign_error", error, foreign=True)
-        out_kind, out_optional = output_handle_kind(row["output"])
+        del consumed
         try:
             if out_kind is not None:
                 if result is None and out_optional:
-                    return dict(type="null"), None, ("consume", consumed_ids) if consumed_ids else None
+                    return dict(type="null"), None, None
                 if out_kind == "buffer" and (type(result) not in (bytes, bytearray) or len(result) > MAX_BYTES):
                     raise ValueError("expected a bounded buffer result")
                 if call_kind in ("construct", "call") and expected_cls is not None and not isinstance(result, expected_cls):
                     raise ValueError("unexpected constructed instance")
             else:
-                converted = dump_value(result, row["output"])
+                converted = dump_value(result, row["output"], budget=Budget(*getattr(self, "_input_budget", (MAX_NODES, MAX_BYTES))))
         except ConversionLimit as error:
             for cid in consumed_ids:
                 self.objects.pop(cid, None)
@@ -855,53 +864,69 @@ class Handler:
         except (ValueError, TypeError, OverflowError) as error:
             for cid in consumed_ids:
                 self.objects.pop(cid, None)
-            return failure("invalid_foreign_result", error)
+            failed = failure("invalid_foreign_result", error)
+            if out_kind is not None:
+                entry = (reservation, out_kind, result, row.get("finalizer"))
+                return failed[0], failed[1], ("put", (entry, []))
+            return failed
         if out_kind is not None:
-            h = {
-                k: scope[k]
-                for k in (
-                    "owner_id",
-                    "authority_id",
-                    "authority_epoch",
-                    "domain_id",
-                    "domain_epoch",
-                )
-            }
-            h.update(
-                id=secrets.token_hex(16),
-                kind=out_kind,
-                scope_id=scope["id"],
-                scope_generation=scope["generation"],
-            )
-            if h["id"] in self.objects:
-                raise ValueError("duplicate")
-            entry = (h, out_kind, result, row.get("finalizer"))
-            return dict(type="handle", value=h), None, ("put", (entry, consumed_ids))
-        return converted, None, ("consume", consumed_ids) if consumed_ids else None
+            entry = (reservation, out_kind, result, row.get("finalizer"))
+            return dict(type="handle", value=reservation), None, ("put", (entry, []))
+        return converted, None, None
 
     def commit(self, staged):
-        if staged[2] is None:
+        if staged[2] is None or (getattr(self, "_finished", None) is not None and self._finished[0] is staged):
             return
+        if staged is not getattr(self, "_active", None):
+            raise ValueError("invalid stage")
         action, arg = staged[2]
         if action == "open":
             self.scope = arg
         elif action == "put":
-            entry, consumed_ids = arg
-            for cid in consumed_ids:
-                self.objects.pop(cid, None)
+            entry, _ = arg
             self.objects[entry[0]["id"]] = entry
-        elif action == "consume":
-            for cid in arg:
-                self.objects.pop(cid, None)
+        else:
+            raise ValueError("invalid stage action")
+        self._active = None
+        self._finished = (staged, Complete())
 
     def abort(self, staged):
-        if staged[2] is not None and staged[2][0] == "put":
-            self._finalize([staged[2][1][0]])
+        finished = getattr(self, "_finished", None)
+        if finished is not None and finished[0] is staged:
+            return finished[1]
+        if staged[2] is None:
+            return Unresolved("finalizer_failed") if self.cleanup_failed else Complete()
+        if staged is not getattr(self, "_active", None):
+            return Unresolved("handler_invalid")
+        result = Unresolved("finalizer_failed") if self.cleanup_failed else Complete()
+        if staged[2][0] == "put":
+            entry = staged[2][1][0]
+            result = self._finalize([entry])
+            if isinstance(result, Unresolved):
+                key = entry[0]["id"]
+                self.objects[key] = entry
+                if not hasattr(self, "_retired"):
+                    self._retired = set()
+                self._retired.add(key)
+        self._active = None
+        self._finished = (staged, result)
+        return result
 
     def close_all(self):
+        cached = getattr(self, "_close_result", None)
+        if cached is not None:
+            return cached
+        active = getattr(self, "_active", None)
+        if active is not None:
+            self.abort(active)
         self._release(list(self.objects))
-        self.scope = None
+        result = Unresolved("finalizer_failed") if self.cleanup_failed else Complete()
+        if isinstance(result, Complete):
+            self.scope = None
+        self._close_result = result
+        return result
 
 
 if __name__ == "__main__":
-    serve(lambda: Handler(sys.argv[1], sys.argv[2]))
+    from .launch import main
+    raise SystemExit(main())

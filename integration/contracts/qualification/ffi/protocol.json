@@ -1,0 +1,63 @@
+{
+  "schema": "snakebridge.ffi.protocol/1",
+  "native_hosts": [
+    "linux",
+    "windows"
+  ],
+  "languages": [
+    "python",
+    "rust"
+  ],
+  "batches": [
+    1,
+    2
+  ],
+  "families_per_language_batch": 10,
+  "development_families_per_language_minimum": 12,
+  "roles": [
+    "selection_only",
+    "declared",
+    "negative"
+  ],
+  "thresholds": {
+    "selection_only": 9,
+    "positives": 18,
+    "negatives": 10,
+    "hard_failures": 0
+  },
+  "denominators": {
+    "selection_only": 10,
+    "positives": 20,
+    "negatives": 10
+  },
+  "phases": [
+    "prerequisite",
+    "oracle",
+    "observation",
+    "review",
+    "generation",
+    "build",
+    "seal",
+    "launch",
+    "call",
+    "cleanup",
+    "integrity"
+  ],
+  "toolchains": {
+    "otp": "29.1.2",
+    "elixir": "1.20.5",
+    "rust": "1.98.0",
+    "python_minimum": "3.13"
+  },
+  "policy": {
+    "fresh_independent_selection_after_freeze": true,
+    "shared_freeze_across_hosts_and_batches": true,
+    "post_reveal_correction_requires_new_freeze_and_holdouts": true,
+    "failed_positive_remains_in_denominator": true,
+    "zero_unsafe_publication_replay_leak_unexpected_crash": true,
+    "no_live_sibling_sdk_source": true,
+    "whole_environment_frozen": true,
+    "source_tamper_check_before_and_after_each_case": true,
+    "one_sdk_session_per_process": true
+  }
+}

@@ -2,7 +2,7 @@ defmodule SnakeBridge.Linked do
   @moduledoc "Operations exposed by the linked guest profile using the closed Phase 3 type system."
   @behaviour Snakepit.Core.Definition
   import Bitwise
-  alias Snakepit.Core.{Error, Handle, Operation, Value.Bytes}
+  alias Snakepit.Core.{Error, Handle, Operation, Value, Value.Bytes}
 
   @primitives ~w(unit boolean i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 string bytes json dynamic)
   @call_kinds ~w(call construct method class_method static_method attr set_attr)
@@ -27,6 +27,7 @@ defmodule SnakeBridge.Linked do
            scoped or
              (not contains_handle?(spec["output"]) and
                 not Enum.any?(spec["parameters"], &contains_handle?(&1["type"]))),
+         :ok <- Value.validate(slots),
          true <- parameters?(slots, spec["parameters"]) do
       payload = %Operation.Slots{values: slots}
 
@@ -39,7 +40,7 @@ defmodule SnakeBridge.Linked do
 
   @impl true
   def validate_result(%{spec: spec}, v),
-    do: if(supported?(spec) and valid?(spec["output"], v, 32), do: :ok, else: :error)
+    do: if(supported?(spec) and Value.validate(v) == :ok and valid?(spec["output"], v, 32), do: :ok, else: :error)
 
   @doc "Return true when the output type directly or optionally produces a Handle."
   def returns_handle?(%{"handle" => _}), do: true
@@ -69,17 +70,21 @@ defmodule SnakeBridge.Linked do
   def contains_handle?(_), do: false
 
   defp parameters?(values, rules) do
-    Enum.reduce_while(rules, values, fn rule, left ->
+    Enum.reduce_while(rules, {values, false}, fn rule, {left, hole} ->
+      positional = rule["passing"] == "positional"
       case Map.fetch(left, rule["name"]) do
         :error ->
-          if rule["required"], do: {:halt, :error}, else: {:cont, left}
-
+          if rule["required"], do: {:halt, :error}, else: {:cont, {left, hole or positional}}
         {:ok, value} ->
-          if parameter?(rule, value),
-            do: {:cont, Map.delete(left, rule["name"])},
+          if (not (hole and positional)) and parameter?(rule, value),
+            do: {:cont, {Map.delete(left, rule["name"]), hole}},
             else: {:halt, :error}
       end
-    end) == %{}
+    end)
+    |> case do
+      {left, _} -> map_size(left) == 0
+      :error -> false
+    end
   end
 
   defp parameter?(%{"nullable" => true}, nil), do: true
@@ -92,22 +97,23 @@ defmodule SnakeBridge.Linked do
   @doc false
   def supported?(
         %{
-          "keywords" => keys,
           "parameters" => rules,
           "output" => output,
           "language" => lang
         } = spec
       )
-      when is_list(rules) and length(rules) <= 64 and is_list(keys) and length(keys) <= 64 and
+      when is_list(rules) and length(rules) <= 64 and
              lang in ["python", "rust"] do
     call_kind = Map.get(spec, "call_kind", "call")
 
     call_kind in @call_kinds and
       Enum.all?(rules, &rule?/1) and
       Enum.uniq_by(rules, & &1["name"]) == rules and
-      (keys == [] or lang == "python") and
-      Enum.filter(Enum.map(rules, & &1["name"]), &(&1 in keys)) == keys and
-      Enum.all?(rules, &(&1["required"] or &1["name"] in keys)) and
+      not Map.has_key?(spec, "keywords") and
+      Enum.all?(Enum.with_index(rules), fn {rule, index} ->
+        rule["passing"] != "receiver" or (index == 0 and rule["required"] and call_kind in ["method", "attr", "set_attr"])
+      end) and
+      (lang != "rust" or Enum.all?(rules, &(&1["kind"] == "positional_only" and &1["passing"] == "positional"))) and
       type_spec?(output, 32) and
       output_handle_shape?(output)
   end
@@ -120,12 +126,13 @@ defmodule SnakeBridge.Linked do
   defp output_handle_shape?(%{"option" => %{"handle" => _}}), do: true
   defp output_handle_shape?(other), do: not contains_handle?(other)
 
-  @rule_keys MapSet.new(~w(name type required nullable min max mode))
+  @rule_keys MapSet.new(~w(name type required nullable min max mode kind passing))
   defp rule?(%{"name" => name, "type" => t, "required" => req} = r)
        when is_binary(name) and is_boolean(req) do
     Regex.match?(@ident, name) and
       Enum.all?(Map.keys(r), &MapSet.member?(@rule_keys, &1)) and
-      type_spec?(t, 32) and
+      Enum.all?(~w(name type required nullable mode kind passing), &Map.has_key?(r, &1)) and
+      type_spec?(t, 32) and valid_passing?(r) and
       valid_nullable?(r) and
       valid_bounds?(r, t) and
       valid_mode?(r, t)
@@ -134,7 +141,11 @@ defmodule SnakeBridge.Linked do
   defp rule?(_), do: false
 
   defp valid_nullable?(%{"nullable" => n}), do: is_boolean(n)
-  defp valid_nullable?(_), do: true
+  defp valid_nullable?(_), do: false
+
+  defp valid_passing?(%{"kind" => "positional_only", "passing" => p}), do: p in ["positional", "receiver"]
+  defp valid_passing?(%{"kind" => k, "passing" => "keyword"}), do: k in ["positional_or_keyword", "keyword_only"]
+  defp valid_passing?(_), do: false
 
   defp valid_bounds?(%{"min" => lo, "max" => hi}, t) when is_integer(lo) and is_integer(hi) do
     case Map.fetch(@int_ranges, t) do
@@ -148,8 +159,8 @@ defmodule SnakeBridge.Linked do
   end
 
   defp valid_mode?(%{"mode" => mode}, %{"handle" => _}), do: mode in @modes
-  defp valid_mode?(%{"mode" => _}, _), do: false
-  defp valid_mode?(_, _), do: true
+  defp valid_mode?(%{"mode" => "copy"}, _), do: true
+  defp valid_mode?(_, _), do: false
 
   @doc "Validate a closed type descriptor."
   def type_spec?(_, depth) when depth < 0, do: false
@@ -217,7 +228,15 @@ defmodule SnakeBridge.Linked do
   defp valid?(_, _, depth) when depth < 0, do: false
   defp valid?("unit", nil, _), do: true
   defp valid?("boolean", v, _), do: is_boolean(v)
-  defp valid?("f32", v, _), do: is_float(v)
+  defp valid?("f32", v, _) when is_float(v) do
+    try do
+      <<rounded::float-32>> = <<v::float-32>>
+      is_float(rounded)
+    rescue
+      ArgumentError -> false
+      MatchError -> false
+    end
+  end
   defp valid?("f64", v, _), do: is_float(v)
   defp valid?(%{"positive" => _, "max" => n}, v, _), do: is_integer(v) and v > 0 and v <= n
   defp valid?(%{"json_document" => repr}, v, depth), do: valid?(repr, v, depth)

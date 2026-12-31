@@ -7,14 +7,14 @@ The semantic implementation is `python/src/snakebridge_guest`. The channel serve
 | Value | Encoding/behavior |
 |---|---|
 | `None`/boolean | Explicit null/boolean tags |
-| Integer | Decimal text preserves arbitrary precision within byte/node limits |
+| Integer | Neutral signed64 where exact; Python bigint extension preserves larger values within4096 decimal digits and the negotiated aggregate budget |
 | Finite float | Explicit float tag |
-| Text and bytes | Separate UTF-8 text and base64 byte tags |
+| Text and bytes | Separate UTF-8 text and binary byte values in PG3; JSON diagnostics may encode bytes explicitly |
 | List | Ordered recursive values |
 | String-key map | Tagged pair-list; keys resembling envelope fields stay user data |
 | Python tuple/set/non-string-key dict | Explicit Python namespaced extension where supported; never silently stringify keys |
 | Other Python object | Scope-owned handle, or scope-required/capacity error |
-| Unsupported extension/nonfinite numeric shape | Explicit error unless the profile defines that extension |
+| Unknown extension | Explicit refusal; Python ABI2 has a deliberate nonfinite-float extension |
 
 Core bounds neutral data and knows no Python descriptor semantics. Bridge validates Python-specific extensions. Unknown extension names do not dynamically import code. Python dictionary/hash-container construction happens only after every nested handle has been validated.
 
@@ -32,7 +32,7 @@ Python callable execution can itself have side effects during import, descriptor
 
 ## Transactional handle publication
 
-One result is traversed under the serial guest lock. New resources are staged provisionally; repeated objects within the result retain one alias identity where applicable. The full encoded response envelope must pass depth, item, byte and frame limits before table entries commit. A failed result conversion rolls back new entries while preserving earlier live resources.
+One result is traversed under the serial guest lock. New resources are staged provisionally; repeated objects within the result retain one alias identity where applicable. The full encoded response envelope must pass depth, item, byte and frame limits before table entries commit. A failed result conversion aborts provisional publication. Earlier live resources remain owned; failed finalization is retained as charged cleanup debt. Cursor advancement followed by encoding failure terminally invalidates that cursor.
 
 Only after commit may result bytes be returned to the carrier. If delivery fails after that point, the caller sees uncertainty and the guest may retain those bounded entries until scope/session cleanup. Neither side can infer that the other did not receive the response.
 
@@ -40,7 +40,7 @@ Only after commit may result bytes be returned to the carrier. If delivery fails
 
 A pull cursor is a scoped resource. Each `next` consumes an ordinary endpoint operation; exhaustion removes it. Explicit close invokes the relevant finalizer and removes ownership according to the result. Partial consumption preserves the cursor for later `next` or close.
 
-Scope close/session cleanup can execute Python finalizers. They can fail or hang. A Close transport acknowledgement therefore means admission is closing, not that arbitrary Python cleanup is complete. The channel does not release an exclusive session until semantic cleanup succeeds. Owned reclamation can stop its contained process; attachment cannot invent that authority.
+Scope close/session cleanup can execute Python finalizers. They can fail or hang. A Close transport acknowledgement therefore means admission is closing, not that arbitrary Python cleanup is complete. Cleanup is a cached Complete or Unresolved result. The SDK process is consumed once, even after Complete; it never becomes a reusable session. Owned reclamation can stop its contained process; attachment cannot invent that authority.
 
 ## Deferred capabilities
 
@@ -53,7 +53,7 @@ The versioned reflective namespace is `snakebridge.python/2`. `contract_bound` r
 
 The initial ordinary-awaitable policy is `refuse`: an awaitable is not returned as a successful opaque handle. A newly created native coroutine can be closed without executing its body; an arbitrary external task is not cancelled. Async event-loop ownership is a separate later profile.
 
-After a cursor advances, a failure anywhere in value validation or complete-frame encoding invalidates it terminally. The completed error `cursor_item_encoding_failed` identifies advancement, invalidation and cleanup status. No later pull silently skips the item. Failed/hung finalization retains cleanup responsibility and blocks session reuse; uncertain delivery remains unknown. `:copy`, `:strict_copy`, and `:ref` are Context controls, not Python kwargs. Materialization is a copied snapshot with the reference lifetime unchanged.
+After a cursor advances, a failure anywhere in value validation or complete-frame encoding invalidates it terminally. The completed error `cursor_item_encoding_failed` identifies advancement, invalidation and cleanup status. No later pull silently skips the item. Failed/hung finalization retains cleanup responsibility and retains the original cleanup debt; uncertain delivery remains unknown. `:copy`, `:strict_copy`, and `:ref` are Context controls, not Python kwargs. Materialization is a copied snapshot with the reference lifetime unchanged.
 
 
 

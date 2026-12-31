@@ -578,7 +578,7 @@ defmodule Render do
         do: [custody: %{provider: Snakepit.Sub.Binding}],
         else: [custody: %{custody | record: Path.join(custody.record, id <> ".json")}]
 
-    {:ok, pid} = Direct.start_link([id: id, profile: deployment, channel: channel] ++ opts)
+    {:ok, pid} = Direct.start_link(FixtureInstallation.options([id: id, profile: deployment, channel: channel] ++ opts))
 
     try do
       :ok = Direct.await_ready(pid, 10_000)

@@ -6,4 +6,7 @@ name="linked-fixture"
 version="1.0.0"
 
 [tool.uv]
-cache-keys = [{ file = "pyproject.toml" }, { file = "linked_fixture.py" }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "linked_fixture.py" }, { file = "reflection_fixture.py" }]
+
+[tool.setuptools]
+py-modules = ["linked_fixture", "reflection_fixture"]

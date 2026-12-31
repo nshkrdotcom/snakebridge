@@ -35,6 +35,11 @@ defmodule SnakeBridge.Runtime do
     with :ok <- result_allowed(ctx, result),
          :ok <- input_allowed(ctx, slots),
          {:ok, input} <- bind(slots, options, allowed) do
+      input = case slots do
+        {:python, _, _} -> Map.put(input, "result_policy", Atom.to_string(ctx.result_policy))
+        {:python, _, _, _} -> Map.put(input, "result_policy", Atom.to_string(ctx.result_policy))
+        _ -> input
+      end
       submit(ctx, {:ok, %{invocation | input: input}})
     else
       {:error, error} -> reject(request(ctx, invocation), error)
@@ -47,11 +52,9 @@ defmodule SnakeBridge.Runtime do
     do: {:error, Error.new(:invalid_result_policy)}
 
   defp result_allowed(%{scope: nil}, :handle), do: {:error, Error.new(:scope_required)}
-  defp result_allowed(_, result) when result in [:copy, :handle], do: :ok
+  defp result_allowed(%{result_policy: :ref, scope: nil}, :dynamic), do: {:error, Error.new(:scope_required)}
+  defp result_allowed(_, result) when result in [:copy, :handle, :dynamic], do: :ok
   defp result_allowed(_, _), do: {:error, Error.new(:invalid_result_policy)}
-
-  defp input_allowed(%Context{result_policy: :ref}, {:python, _, _}),
-    do: {:error, Error.new(:invalid_result_policy)}
 
   defp input_allowed(_, _), do: :ok
 
@@ -63,6 +66,11 @@ defmodule SnakeBridge.Runtime do
          do: {:ok, %{"args" => args, "kwargs" => pairs}}
   end
 
+  defp bind({:python, %Handle{} = receiver, args, kwargs}, %{}, []) when is_list(args) do
+    with {:ok, pairs} <- Python.keyword_pairs(kwargs),
+      do: {:ok, %{"receiver" => receiver, "args" => args, "kwargs" => pairs}}
+  end
+  defp bind({_, _, _, _}, _, _), do: {:error, Error.new(:invalid_semantic_input)}
   defp bind({_, _, _}, _, _), do: {:error, Error.new(:invalid_semantic_input)}
   defp bind(slots, opts, _) when is_map(slots) and opts in [[], %{}], do: {:ok, slots}
 

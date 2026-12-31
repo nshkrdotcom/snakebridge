@@ -187,16 +187,15 @@ defmodule SnakeBridge.UnifiedIRTest do
     assert item.eligibility == :unsupported
     assert [%DiscoveryIR.CaptureLoss{reason: "borrowed_return_lifetime"}] = item.loss_reasons
 
-    plan = %LoweringPlan{abi: "owned/2", adapter: :direct, args: ["&str"], result: "bool"}
+    plan = %LoweringPlan{abi: "owned/3", adapter: :direct, args: ["&str"], result: "bool"}
     canonical = LoweringPlan.to_canonical_map(plan)
     assert is_map(canonical) and not is_struct(canonical)
 
     assert canonical == %{
-             abi: "owned/2",
+             abi: "owned/3",
              adapter: :direct,
              args: ["&str"],
              result: "bool",
-             keywords: [],
              receiver: false
            }
   end

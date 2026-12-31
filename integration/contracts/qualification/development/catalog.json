@@ -1,0 +1,2438 @@
+{
+  "schema": "snakebridge.ffi.development-catalog/1",
+  "historical_source": "Exposed R34 Rust families; current provided Python package primary sources. Development only, never unseen holdouts.",
+  "families": [
+    {
+      "language": "python",
+      "family": "packaging",
+      "upstream_family": "packaging",
+      "package": {
+        "name": "packaging",
+        "version": "26.4",
+        "source": "https://pypi.org/project/packaging/26.4/"
+      },
+      "modules": [
+        "packaging.utils"
+      ],
+      "selection_only": {
+        "preferred": [
+          "packaging.utils.canonicalize_name"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "canonicalize_name_outcome",
+              "args": [
+                "Snake_Bridge"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "packaging.utils.canonicalize_name"
+        ],
+        "types": {
+          "packaging.utils.canonicalize_name": [
+            "string",
+            "string"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "canonicalize_name_outcome",
+              "args": [
+                "Snake_Bridge",
+                {
+                  "validate": true
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "keywords": {
+          "packaging.utils.canonicalize_name": {
+            "validate": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "negative": {
+        "preferred": [
+          "packaging.utils.canonicalize_name"
+        ],
+        "types": {
+          "packaging.utils.canonicalize_name": [
+            "string",
+            "string"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "canonicalize_name_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "idna",
+      "upstream_family": "idna",
+      "package": {
+        "name": "idna",
+        "version": "3.18",
+        "source": "https://pypi.org/project/idna/3.18/"
+      },
+      "modules": [
+        "idna"
+      ],
+      "selection_only": {
+        "preferred": [
+          "idna.encode"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "encode_outcome",
+              "args": [
+                "bücher.de"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "idna.decode"
+        ],
+        "types": {
+          "idna.decode": [
+            "bytes",
+            "string"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "decode_outcome",
+              "args": [
+                {
+                  "bytes_hex": "786e2d2d62636865722d6b76612e6465"
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "idna.encode"
+        ],
+        "types": {
+          "idna.encode": [
+            "string",
+            "bytes"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "encode_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "click",
+      "upstream_family": "click",
+      "package": {
+        "name": "click",
+        "version": "8.4.2",
+        "source": "https://pypi.org/project/click/8.4.2/"
+      },
+      "modules": [
+        "click"
+      ],
+      "selection_only": {
+        "preferred": [
+          "click.unstyle"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "unstyle_outcome",
+              "args": [
+                "\u001b[31mred\u001b[0m"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "click.style"
+        ],
+        "types": {
+          "click.style": [
+            "string",
+            "string"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "style_outcome",
+              "args": [
+                "word",
+                {
+                  "fg": "green",
+                  "bold": true
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "keywords": {
+          "click.style": {
+            "fg": {
+              "type": "string",
+              "nullable": true
+            },
+            "bg": {
+              "type": "string",
+              "nullable": true
+            },
+            "bold": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "dim": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "underline": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "overline": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "italic": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "blink": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "reverse": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "strikethrough": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "reset": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "negative": {
+        "preferred": [
+          "click.unstyle"
+        ],
+        "types": {
+          "click.unstyle": [
+            "string",
+            "string"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "unstyle_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "pyhumps",
+      "upstream_family": "pyhumps",
+      "package": {
+        "name": "pyhumps",
+        "version": "3.8.0",
+        "source": "https://pypi.org/project/pyhumps/3.8.0/"
+      },
+      "modules": [
+        "humps"
+      ],
+      "selection_only": {
+        "preferred": [
+          "humps.decamelize"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "decamelize_outcome",
+              "args": [
+                "someKey"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "humps.decamelize"
+        ],
+        "types": {
+          "humps.decamelize": [
+            "dynamic",
+            "dynamic"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "decamelize_outcome",
+              "args": [
+                [
+                  {
+                    "someKey": 1
+                  },
+                  {
+                    "anotherKey": [
+                      2,
+                      3
+                    ]
+                  }
+                ]
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "humps.decamelize"
+        ],
+        "types": {
+          "humps.decamelize": [
+            "string",
+            "string"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "decamelize_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "wcwidth",
+      "upstream_family": "wcwidth",
+      "package": {
+        "name": "wcwidth",
+        "version": "0.9.5",
+        "source": "https://pypi.org/project/wcwidth/0.9.5/"
+      },
+      "modules": [
+        "wcwidth"
+      ],
+      "selection_only": {
+        "preferred": [
+          "wcwidth.wcswidth"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "wcswidth_outcome",
+              "args": [
+                "漢字"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "wcwidth.wcswidth"
+        ],
+        "types": {
+          "wcwidth.wcswidth": [
+            "string",
+            "i64"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "wcswidth_outcome",
+              "args": [
+                "·",
+                {
+                  "ambiguous_width": 2
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "keywords": {
+          "wcwidth.wcswidth": {
+            "n": {
+              "type": "i64",
+              "nullable": true
+            },
+            "unicode_version": {
+              "type": "string"
+            },
+            "ambiguous_width": {
+              "type": "i64"
+            }
+          }
+        }
+      },
+      "negative": {
+        "preferred": [
+          "wcwidth.wcswidth"
+        ],
+        "types": {
+          "wcwidth.wcswidth": [
+            "string",
+            "i64"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "wcswidth_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "webcolors",
+      "upstream_family": "webcolors",
+      "package": {
+        "name": "webcolors",
+        "version": "24.8.0",
+        "source": "https://pypi.org/project/webcolors/24.8.0/"
+      },
+      "modules": [
+        "webcolors"
+      ],
+      "selection_only": {
+        "preferred": [
+          "webcolors.normalize_hex"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "normalize_hex_outcome",
+              "args": [
+                "#abc"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "webcolors.hex_to_name"
+        ],
+        "types": {
+          "webcolors.hex_to_name": [
+            "string",
+            "string"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "hex_to_name_outcome",
+              "args": [
+                "#ff0000",
+                {
+                  "spec": "css3"
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "keywords": {
+          "webcolors.hex_to_name": {
+            "spec": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "negative": {
+        "preferred": [
+          "webcolors.normalize_hex"
+        ],
+        "types": {
+          "webcolors.normalize_hex": [
+            "string",
+            "string"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "normalize_hex_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "httpx",
+      "upstream_family": "httpx",
+      "package": {
+        "name": "httpx",
+        "version": "0.28.1",
+        "source": "https://pypi.org/project/httpx/0.28.1/"
+      },
+      "modules": [
+        "httpx"
+      ],
+      "selection_only": {
+        "preferred": [
+          "httpx.codes.is_client_error"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "codes_is_client_error_outcome",
+              "args": [
+                404
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "httpx.Response",
+          "httpx.Response.read"
+        ],
+        "types": {
+          "httpx.Response": [
+            "i64",
+            {
+              "handle": "httpx_response"
+            }
+          ],
+          "httpx.Response.read": [
+            "bytes"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "open_scope"
+            },
+            {
+              "kind": "call",
+              "id": "create",
+              "function": "response_outcome",
+              "args": [
+                200,
+                {
+                  "content": {
+                    "bytes_hex": "616263"
+                  }
+                }
+              ],
+              "save": "response"
+            },
+            {
+              "kind": "call",
+              "id": "read",
+              "function": "response_read_outcome",
+              "args": [
+                {
+                  "reference": "response"
+                }
+              ],
+              "save": null
+            },
+            {
+              "kind": "release",
+              "handle": "response"
+            },
+            {
+              "kind": "close_scope"
+            }
+          ],
+          "effect_files": []
+        },
+        "keywords": {
+          "httpx.Response": {
+            "content": {
+              "type": "bytes",
+              "nullable": true
+            }
+          }
+        },
+        "receivers": {
+          "httpx": [
+            "Response"
+          ]
+        },
+        "resources": {
+          "httpx.Response": {
+            "kind": "httpx_response",
+            "finalizer": "close"
+          }
+        }
+      },
+      "negative": {
+        "preferred": [
+          "httpx.codes.is_client_error"
+        ],
+        "types": {
+          "httpx.codes.is_client_error": [
+            "i64",
+            "boolean"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "codes_is_client_error_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "pillow",
+      "upstream_family": "pillow",
+      "package": {
+        "name": "pillow",
+        "version": "13.0.0",
+        "source": "https://pypi.org/project/pillow/13.0.0/"
+      },
+      "modules": [
+        "PIL.Image"
+      ],
+      "selection_only": {
+        "preferred": [
+          "PIL.Image.getmodebands"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "getmodebands_outcome",
+              "args": [
+                "RGB"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "PIL.Image.new",
+          "PIL.Image.Image.getpixel"
+        ],
+        "types": {
+          "PIL.Image.new": [
+            "string",
+            {
+              "tuple": [
+                "i64",
+                "i64"
+              ]
+            },
+            {
+              "handle": "pil_image"
+            }
+          ],
+          "PIL.Image.Image.getpixel": [
+            {
+              "tuple": [
+                "i64",
+                "i64"
+              ]
+            },
+            "i64"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "open_scope"
+            },
+            {
+              "kind": "call",
+              "id": "create",
+              "function": "new_outcome",
+              "args": [
+                "L",
+                [
+                  2,
+                  2
+                ],
+                {
+                  "color": 7
+                }
+              ],
+              "save": "image"
+            },
+            {
+              "kind": "call",
+              "id": "pixel",
+              "function": "image_getpixel_outcome",
+              "args": [
+                {
+                  "reference": "image"
+                },
+                [
+                  1,
+                  1
+                ]
+              ],
+              "save": null
+            },
+            {
+              "kind": "release",
+              "handle": "image"
+            },
+            {
+              "kind": "close_scope"
+            }
+          ],
+          "effect_files": []
+        },
+        "keywords": {
+          "PIL.Image.new": {
+            "color": {
+              "type": "i64",
+              "nullable": true
+            }
+          }
+        },
+        "receivers": {
+          "PIL.Image": [
+            "Image"
+          ]
+        },
+        "resources": {
+          "PIL.Image.Image": {
+            "kind": "pil_image",
+            "finalizer": "close"
+          }
+        }
+      },
+      "negative": {
+        "preferred": [
+          "PIL.Image.getmodebands"
+        ],
+        "types": {
+          "PIL.Image.getmodebands": [
+            "string",
+            "i64"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "getmodebands_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "pyyaml",
+      "upstream_family": "pyyaml",
+      "package": {
+        "name": "PyYAML",
+        "version": "6.0.3",
+        "source": "https://pypi.org/project/PyYAML/6.0.3/"
+      },
+      "modules": [
+        "yaml"
+      ],
+      "selection_only": {
+        "preferred": [
+          "yaml.safe_load"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "safe_load_outcome",
+              "args": [
+                "name: snake\nvalues: [1, 2, 3]\n"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "yaml.safe_load"
+        ],
+        "types": {
+          "yaml.safe_load": [
+            "string",
+            "json"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "safe_load_outcome",
+              "args": [
+                "outer:\n  inner: [true, false, null]\n"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "yaml.safe_load"
+        ],
+        "types": {
+          "yaml.safe_load": [
+            "string",
+            "json"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "safe_load_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "parso",
+      "upstream_family": "parso",
+      "package": {
+        "name": "parso",
+        "version": "0.8.7",
+        "source": "https://pypi.org/project/parso/0.8.7/"
+      },
+      "modules": [
+        "parso.utils"
+      ],
+      "selection_only": {
+        "preferred": [
+          "parso.utils.split_lines"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "split_lines_outcome",
+              "args": [
+                "one\ntwo"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "parso.utils.split_lines"
+        ],
+        "types": {
+          "parso.utils.split_lines": [
+            "string",
+            {
+              "list": "string"
+            }
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "split_lines_outcome",
+              "args": [
+                "one\r\ntwo",
+                {
+                  "keepends": true
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "keywords": {
+          "parso.utils.split_lines": {
+            "keepends": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "negative": {
+        "preferred": [
+          "parso.utils.split_lines"
+        ],
+        "types": {
+          "parso.utils.split_lines": [
+            "string",
+            {
+              "list": "string"
+            }
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "split_lines_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "charset-normalizer",
+      "upstream_family": "charset-normalizer",
+      "package": {
+        "name": "charset-normalizer",
+        "version": "3.5.3",
+        "source": "https://pypi.org/project/charset-normalizer/3.5.3/"
+      },
+      "modules": [
+        "charset_normalizer.utils"
+      ],
+      "selection_only": {
+        "preferred": [
+          "charset_normalizer.utils.is_accentuated"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "is_accentuated_outcome",
+              "args": [
+                "é"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "charset_normalizer.utils.remove_accent"
+        ],
+        "types": {
+          "charset_normalizer.utils.remove_accent": [
+            "string",
+            "string"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "remove_accent_outcome",
+              "args": [
+                "é"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "charset_normalizer.utils.is_accentuated"
+        ],
+        "types": {
+          "charset_normalizer.utils.is_accentuated": [
+            "string",
+            "boolean"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "is_accentuated_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "python",
+      "family": "pygments",
+      "upstream_family": "pygments",
+      "package": {
+        "name": "Pygments",
+        "version": "2.21.0",
+        "source": "https://pypi.org/project/Pygments/2.21.0/"
+      },
+      "modules": [
+        "pygments.util"
+      ],
+      "selection_only": {
+        "preferred": [
+          "pygments.util.get_bool_opt"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "get_bool_opt_outcome",
+              "args": [
+                {
+                  "enabled": "yes"
+                },
+                "enabled"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "pygments.util.get_bool_opt"
+        ],
+        "types": {
+          "pygments.util.get_bool_opt": [
+            {
+              "map": "string"
+            },
+            "string",
+            "boolean"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "get_bool_opt_outcome",
+              "args": [
+                {},
+                "enabled",
+                {
+                  "default": true
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "keywords": {
+          "pygments.util.get_bool_opt": {
+            "default": {
+              "type": "boolean",
+              "nullable": true
+            }
+          }
+        }
+      },
+      "negative": {
+        "preferred": [
+          "pygments.util.get_bool_opt"
+        ],
+        "types": {
+          "pygments.util.get_bool_opt": [
+            {
+              "map": "string"
+            },
+            "string",
+            "boolean"
+          ]
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "get_bool_opt_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                },
+                "enabled"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "deunicode",
+      "upstream_family": "deunicode",
+      "package": {
+        "name": "deunicode",
+        "version": "1.6.2",
+        "source": "https://crates.io/crates/deunicode/1.6.2"
+      },
+      "modules": [
+        "deunicode"
+      ],
+      "dependency_alias": "deunicode",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "deunicode::deunicode"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "deunicode_outcome",
+              "args": [
+                "café"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "deunicode::deunicode_with_tofu"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "deunicode_with_tofu_outcome",
+              "args": [
+                "météo",
+                "?"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "deunicode::deunicode"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "deunicode_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "shell-words",
+      "upstream_family": "shell-words",
+      "package": {
+        "name": "shell-words",
+        "version": "1.1.1",
+        "source": "https://crates.io/crates/shell-words/1.1.1"
+      },
+      "modules": [
+        "shell_words"
+      ],
+      "dependency_alias": "shell_words",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "shell_words::split"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "split_outcome",
+              "args": [
+                "a 'b c'"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "shell_words::split"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "split_outcome",
+              "args": [
+                "a\\ b d"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "shell_words::split"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "split_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "textwrap",
+      "upstream_family": "textwrap",
+      "package": {
+        "name": "textwrap",
+        "version": "0.16.4",
+        "source": "https://crates.io/crates/textwrap/0.16.4"
+      },
+      "modules": [
+        "textwrap"
+      ],
+      "dependency_alias": "textwrap",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "textwrap::indent"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "indent_outcome",
+              "args": [
+                "a\nb",
+                "."
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "textwrap::dedent"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "dedent_outcome",
+              "args": [
+                "  abc\n  ok"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "textwrap::indent"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "indent_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                },
+                "."
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "escape8259",
+      "upstream_family": "escape8259",
+      "package": {
+        "name": "escape8259",
+        "version": "0.5.4",
+        "source": "https://crates.io/crates/escape8259/0.5.4"
+      },
+      "modules": [
+        "escape8259"
+      ],
+      "dependency_alias": "escape8259",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "escape8259::escape_string"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "escape_string_outcome",
+              "args": [
+                "a\nb"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "escape8259::unescape_string"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "unescape_string_outcome",
+              "args": [
+                "a\\nb"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "escape8259::escape_string"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "escape_string_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "pluralizer",
+      "upstream_family": "pluralizer",
+      "package": {
+        "name": "pluralizer",
+        "version": "0.5.0",
+        "source": "https://crates.io/crates/pluralizer/0.5.0"
+      },
+      "modules": [
+        "pluralizer"
+      ],
+      "dependency_alias": "pluralizer",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "pluralizer::pluralize"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "pluralize_outcome",
+              "args": [
+                "dog",
+                2,
+                false
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "pluralizer::add_irregular_rule",
+          "pluralizer::pluralize"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "configure",
+              "function": "add_irregular_rule_outcome",
+              "args": [
+                "r34x",
+                "r34xx"
+              ],
+              "save": null
+            },
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "pluralize_outcome",
+              "args": [
+                "r34x",
+                3,
+                true
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "pluralizer::pluralize"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "pluralize_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                },
+                2,
+                false
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "base91",
+      "upstream_family": "base91",
+      "package": {
+        "name": "base91",
+        "version": "0.1.0",
+        "source": "https://crates.io/crates/base91/0.1.0"
+      },
+      "modules": [
+        "base91"
+      ],
+      "dependency_alias": "base91",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "base91::slice_encode"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "slice_encode_outcome",
+              "args": [
+                {
+                  "bytes_hex": "616263"
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "base91::slice_decode"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "slice_decode_outcome",
+              "args": [
+                {
+                  "bytes_hex": "616263"
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "base91::slice_encode"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "slice_encode_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "unicode-normalization",
+      "upstream_family": "unicode-normalization",
+      "package": {
+        "name": "unicode-normalization",
+        "version": "0.1.26",
+        "source": "https://crates.io/crates/unicode-normalization/0.1.26"
+      },
+      "modules": [
+        "unicode_normalization"
+      ],
+      "dependency_alias": "unicode_normalization",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "unicode_normalization::is_nfc"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "is_nfc_outcome",
+              "args": [
+                "é"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "unicode_normalization::is_nfd"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "is_nfd_outcome",
+              "args": [
+                "é"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "unicode_normalization::is_nfc"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "is_nfc_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "enquote",
+      "upstream_family": "enquote",
+      "package": {
+        "name": "enquote",
+        "version": "1.1.0",
+        "source": "https://crates.io/crates/enquote/1.1.0"
+      },
+      "modules": [
+        "enquote"
+      ],
+      "dependency_alias": "enquote",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "enquote::unquote"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "unquote_outcome",
+              "args": [
+                "\"Hello\""
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "enquote::unquote"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "unquote_outcome",
+              "args": [
+                "'world'"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "enquote::unquote"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "unquote_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "stringcase",
+      "upstream_family": "stringcase",
+      "package": {
+        "name": "stringcase",
+        "version": "0.4.0",
+        "source": "https://crates.io/crates/stringcase/0.4.0"
+      },
+      "modules": [
+        "stringcase"
+      ],
+      "dependency_alias": "stringcase",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "stringcase::kebab_case"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "kebab_case_outcome",
+              "args": [
+                "NewName"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "stringcase::snake_case"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "snake_case_outcome",
+              "args": [
+                "SomeWord"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "stringcase::kebab_case"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "kebab_case_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "glob",
+      "upstream_family": "glob",
+      "package": {
+        "name": "glob",
+        "version": "0.3.4",
+        "source": "https://crates.io/crates/glob/0.3.4"
+      },
+      "modules": [
+        "glob"
+      ],
+      "dependency_alias": "glob",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "glob::Pattern::escape"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "pattern_escape_outcome",
+              "args": [
+                "a*"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "glob::Pattern::new",
+          "glob::Pattern::matches"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "open_scope"
+            },
+            {
+              "kind": "call",
+              "id": "create",
+              "function": "pattern_new_outcome",
+              "args": [
+                "a*"
+              ],
+              "save": "pattern"
+            },
+            {
+              "kind": "call",
+              "id": "match",
+              "function": "pattern_matches_outcome",
+              "args": [
+                {
+                  "reference": "pattern"
+                },
+                "ab"
+              ],
+              "save": null
+            },
+            {
+              "kind": "release",
+              "handle": "pattern"
+            },
+            {
+              "kind": "close_scope"
+            }
+          ],
+          "effect_files": []
+        },
+        "resources": {
+          "Pattern": {
+            "kind": "pattern",
+            "rust_type": "glob::Pattern"
+          }
+        }
+      },
+      "negative": {
+        "preferred": [
+          "glob::Pattern::escape"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "pattern_escape_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "voca_rs",
+      "upstream_family": "voca_rs",
+      "package": {
+        "name": "voca_rs",
+        "version": "1.15.3",
+        "source": "https://crates.io/crates/voca_rs/1.15.3"
+      },
+      "modules": [
+        "voca_rs"
+      ],
+      "dependency_alias": "voca_rs",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "voca_rs::count::count"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "count_outcome",
+              "args": [
+                "abc"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "voca_rs::count::count_substrings"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "count_substrings_outcome",
+              "args": [
+                "banana",
+                "na"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "voca_rs::count::count"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "count_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "unescaper",
+      "upstream_family": "unescaper",
+      "package": {
+        "name": "unescaper",
+        "version": "0.1.10",
+        "source": "https://crates.io/crates/unescaper/0.1.10"
+      },
+      "modules": [
+        "unescaper"
+      ],
+      "dependency_alias": "unescaper",
+      "features": [],
+      "default_features": true,
+      "selection_only": {
+        "preferred": [
+          "unescaper::unescape"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "unescape_outcome",
+              "args": [
+                "a\\nb"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "unescaper::unescape_lossy"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "unescape_lossy_outcome",
+              "args": [
+                "z\\t"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "unescaper::unescape"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "unescape_outcome",
+              "args": [
+                {
+                  "unexpected": [
+                    "input"
+                  ]
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    },
+    {
+      "language": "rust",
+      "family": "adler2",
+      "upstream_family": "adler2",
+      "package": {
+        "name": "adler2",
+        "version": "2.0.1",
+        "source": "https://crates.io/crates/adler2/2.0.1"
+      },
+      "modules": [
+        "adler2"
+      ],
+      "dependency_alias": "adler2",
+      "features": [],
+      "default_features": false,
+      "selection_only": {
+        "preferred": [
+          "adler2::adler32_slice"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "adler32_slice_outcome",
+              "args": [
+                {
+                  "bytes_hex": "68656c6c6f20776f726c64"
+                }
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "declared": {
+        "preferred": [
+          "adler2::Adler32::new",
+          "adler2::Adler32::write_slice",
+          "adler2::Adler32::checksum"
+        ],
+        "resources": {
+          "Adler32": {
+            "kind": "adler2_state",
+            "rust_type": "adler2::Adler32"
+          }
+        },
+        "scenario": {
+          "steps": [
+            {
+              "kind": "open_scope"
+            },
+            {
+              "kind": "call",
+              "id": "create",
+              "function": "adler32_new_outcome",
+              "args": [],
+              "save": "adler"
+            },
+            {
+              "kind": "call",
+              "id": "write",
+              "function": "adler32_write_slice_outcome",
+              "args": [
+                {
+                  "reference": "adler"
+                },
+                {
+                  "bytes_hex": "68656c6c6f20776f726c64"
+                }
+              ],
+              "save": null
+            },
+            {
+              "kind": "call",
+              "id": "checksum",
+              "function": "adler32_checksum_outcome",
+              "args": [
+                {
+                  "reference": "adler"
+                }
+              ],
+              "save": null
+            },
+            {
+              "kind": "release",
+              "handle": "adler"
+            },
+            {
+              "kind": "close_scope"
+            }
+          ],
+          "effect_files": []
+        }
+      },
+      "negative": {
+        "preferred": [
+          "adler2::adler32_slice"
+        ],
+        "scenario": {
+          "steps": [
+            {
+              "kind": "call",
+              "id": "value",
+              "function": "adler32_slice_outcome",
+              "args": [
+                "hello world"
+              ],
+              "save": null
+            }
+          ],
+          "effect_files": []
+        },
+        "expected_reason": "invalid_arguments",
+        "expected_stage": "call"
+      }
+    }
+  ]
+}

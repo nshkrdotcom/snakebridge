@@ -338,7 +338,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
             call_kind: :call,
             parameters: [%{name: "fileobj", type: "bytes", required: true}],
             output: "bytes",
-            keywords: [],
             members: %{"read_limit" => limit},
             overload_policy: :monomorphic
           }
@@ -399,7 +398,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           policy,
           rules,
           resources,
-          constants
+          constants,
+          nil
         )
 
       kind in ["call", "method", "construct"] and item["signatures"] == "unknown" ->
@@ -491,8 +491,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                 %{name: "self", type: %{"handle" => rkind}, required: true, mode: "borrow"}
               ],
               output: out,
-              keywords: [],
-              members: members,
+                members: members,
               overload_policy: :monomorphic
             }
 
@@ -539,7 +538,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                resources,
                cls_name
              ) do
-          {:ok, fixed_params, opt_pos_params, opt_params, keywords, overload_policy} ->
+          {:ok, fixed_params, opt_pos_params, opt_params, overload_policy} ->
             members =
               %{"receiver_type" => cls_name}
               |> maybe_put("finalizer", res["finalizer"])
@@ -549,7 +548,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               parameters: fixed_params ++ opt_pos_params ++ opt_params,
               optional_positionals: Enum.map(opt_pos_params, & &1.name),
               output: %{"handle" => rkind},
-              keywords: keywords,
               members: members,
               overload_policy: overload_policy
             }
@@ -580,6 +578,16 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     hint = get_in(policy, [:types, route])
 
     case {kind, res} do
+      {static_kind, _} when static_kind in ["class_method", "static_method"] ->
+        # The observed class-bound signature already excludes cls; a static
+        # signature never has an instance receiver. Reuse the same reviewed
+        # scalar/optional/conversion planner with the declaring Self context.
+        case plan_python_call(lib, route, item, griffe_item, mypy_res, policy,
+               rules, resources, constants, cls_name) do
+          plan when is_map(plan) -> Map.put(plan, :call_kind, if(static_kind == "class_method", do: :class_method, else: :static_method))
+          reason -> reason
+        end
+
       {"method", %{"kind" => rkind}} ->
         if variadic_disallowed?(sig["parameters"], route, policy, rules, :method) do
           "unsupported_variadic_parameters"
@@ -599,7 +607,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                  resources,
                  cls_name
                ) do
-            {:ok, fixed_params, opt_pos_params, opt_params, keywords, overload_policy} ->
+            {:ok, fixed_params, opt_pos_params, opt_params, overload_policy} ->
               out =
                 resolve_python_output(
                   sig,
@@ -629,7 +637,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                     parameters: [recv | fixed_params] ++ opt_pos_params ++ opt_params,
                     optional_positionals: Enum.map(opt_pos_params, & &1.name),
                     output: out,
-                    keywords: keywords,
                     members: members,
                     overload_policy: overload_policy
                   }
@@ -661,7 +668,8 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
          policy,
          rules,
          resources,
-         constants
+         constants,
+         owner_cls
        ) do
     hint = get_in(policy, [:types, route])
     conversion = get_in(policy, [:conversions, route])
@@ -690,7 +698,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
               inputs =
                 Enum.with_index(fixed, fn live_p, i ->
-                  live = python_type(live_p["type"], preferences, resources, lib, nil)
+                  live = python_type(live_p["type"], preferences, resources, lib, owner_cls)
                   gp = Map.get(g_by_name, live_p["name"]) || Enum.at(g_params, i)
                   h = Enum.at(hint_in, i)
 
@@ -701,7 +709,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                       preferences,
                       resources,
                       lib,
-                      nil
+                      owner_cls
                     )
 
                   reconcile_three(live, st, h)
@@ -709,7 +717,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
               mypy_out =
                 case mypy_res && mypy_res["revealed_normalized"] do
-                  [single] -> resolve_static_domain(single, preferences, resources, lib, nil)
+                  [single] -> resolve_static_domain(single, preferences, resources, lib, owner_cls)
                   _ -> nil
                 end
 
@@ -719,14 +727,14 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                   preferences,
                   resources,
                   lib,
-                  nil
+                  owner_cls
                 )
 
               stub_out = pick_more_specific(mypy_out, griffe_out)
 
               out =
                 reconcile_three(
-                  python_type(sig["returns"], preferences, resources, lib, nil),
+                  python_type(sig["returns"], preferences, resources, lib, owner_cls),
                   stub_out,
                   hint_out
                 )
@@ -758,17 +766,11 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                       preferences,
                       resources,
                       lib,
-                      nil
+                      owner_cls
                     )
 
                   opt_params = reviewed_py_options(item, griffe_item, rules, constants)
                   parameters = fixed_params ++ opt_pos_params ++ opt_params
-
-                  native_kw =
-                    for %{"kind" => "keyword_only", "name" => key} <- sig["parameters"], do: key
-
-                  keywords =
-                    for p <- parameters, not p.required or p.name in native_kw, do: p.name
 
                   members =
                     %{}
@@ -784,7 +786,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                     parameters: parameters,
                     optional_positionals: Enum.map(opt_pos_params, & &1.name),
                     output: out,
-                    keywords: keywords,
                     members: members,
                     overload_policy: overload_policy
                   }
@@ -794,7 +795,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end
   end
 
-  defp plan_python_call(_, _, _, _, _, _, _, _, _), do: "requires_sync_module_function"
+  defp plan_python_call(_, _, _, _, _, _, _, _, _, _), do: "requires_sync_module_function"
 
   defp apply_py_resource_conversion(:retain, ["bytes"], "bytes"),
     do: {["bytes"], %{"handle" => "buffer"}}
@@ -864,10 +865,6 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           opt_params =
             reviewed_py_options(%{"signatures" => [sig]}, griffe_item, rules, constants)
 
-          native_kw = for %{"kind" => "keyword_only", "name" => key} <- sig["parameters"], do: key
-          all_params = fixed_params ++ opt_pos_params ++ opt_params
-          keywords = for p <- all_params, not p.required or p.name in native_kw, do: p.name
-
           overload_policy =
             case mypy_res && mypy_res["overload_policy"] do
               "unverified" -> :unverified
@@ -875,7 +872,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               _ -> :monomorphic
             end
 
-          {:ok, fixed_params, opt_pos_params, opt_params, keywords, overload_policy}
+          {:ok, fixed_params, opt_pos_params, opt_params, overload_policy}
       end
     end
   end
@@ -1518,7 +1515,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
     sig["parameters"]
     |> Enum.filter(fn p ->
-      p["kind"] == "positional_or_keyword" and
+      p["kind"] in ["positional_only", "positional_or_keyword"] and
         get_in(p, ["default", "status"]) in ["present_unknown", "literal"] and
         not Map.has_key?(rules, p["name"])
     end)
@@ -1650,7 +1647,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       %{parameters: parameters} when length(parameters) > 64 ->
         Map.merge(base, %{reason: "too_many_parameters", projection: nil})
 
-      %{call_kind: call_kind, parameters: parameters, output: output, keywords: keywords} ->
+      %{call_kind: call_kind, parameters: parameters, output: output} ->
         if Compiler.name?(name) and byte_size(lib) <= 256 and byte_size(symbol_path) <= 256 do
           true = Regex.match?(~r/\A[0-9a-f]{64}\z/, digest)
 
@@ -1667,10 +1664,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               output,
               :python_exception,
               %LoweringPlan{
-                abi: "owned/2",
+                abi: "owned/3",
                 adapter: call_kind,
                 definition: Map.take(item, ~w(origin declared_in declared_name)),
-                keywords: keywords,
                 members: plan.members,
                 monomorphization: mono,
                 signature: item["signatures"]
@@ -2269,12 +2265,11 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               output,
               errors,
               %LoweringPlan{
-                abi: "owned/2",
+                abi: "owned/3",
                 adapter: call_kind,
                 definition: Map.take(item, ~w(origin declared_in declared_name)),
                 args: plan.rust_args,
                 result: plan.rust_res,
-                keywords: [],
                 monomorphization: %{
                   rust_path: plan.rust_path,
                   method_name: plan.method_name,

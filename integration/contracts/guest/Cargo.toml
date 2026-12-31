@@ -9,7 +9,7 @@ name = "reviewed-guest"
 path = "src/main.rs"
 
 [dependencies]
-snakepit-guest = {path = "../../../../snakepit/native/crates/guest"}
-snakebridge-guest = {path = "../../../native/crates/guest"}
+snakepit-guest = { version = "=2.0.0", path = "../../../../snakepit/native/crates/guest", features = ["tls"] }
+snakebridge-guest = { version = "=2.0.0", path = "../../../native/crates/guest", features = ["tls"] }
 numbers = {path = "../fixtures/numbers"}
 hex_facade = {path = "../fixtures/hex_facade"}

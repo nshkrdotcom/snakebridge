@@ -5,7 +5,7 @@ defmodule SnakeBridge.Python do
   inserted into the Python call. Live handles use the neutral core identity.
   """
   @behaviour SnakeBridge.Runtime.Frontend
-  alias Snakepit.Core.{Contract, Error, Handle, Operation, OperationRef, Value}
+  alias Snakepit.Core.{Error, Handle, Operation, OperationRef, Value}
   alias Snakepit.Core.Value.{Bytes, Extension}
 
   @callable [:call, :construct, :class_method, :static_method]
@@ -35,7 +35,7 @@ defmodule SnakeBridge.Python do
   def validate_result(_value, _descriptor), do: :ok
 
   def lower(%{kind: kind, path: path} = descriptor, args, kwargs)
-      when is_list(args) do
+      when is_list(args) and length(args) <= 64 do
     with true <- kind in (@callable ++ @instance ++ [:get]),
          true <- path?(path),
          {:ok, pairs} <- keyword_pairs(kwargs),
@@ -72,10 +72,10 @@ defmodule SnakeBridge.Python do
 
   def cursor_operation(_, _), do: {:error, Error.new(:invalid_cursor)}
 
-  def keyword_pairs(kwargs) when is_map(kwargs) and not is_struct(kwargs),
+  def keyword_pairs(kwargs) when is_map(kwargs) and not is_struct(kwargs) and map_size(kwargs) <= 64,
     do: keyword_pairs(Map.to_list(kwargs))
 
-  def keyword_pairs(kwargs) when is_list(kwargs) do
+  def keyword_pairs(kwargs) when is_list(kwargs) and length(kwargs) <= 64 do
     if Enum.all?(kwargs, fn
          {key, _} when is_binary(key) -> String.valid?(key)
          [key, _] when is_binary(key) -> String.valid?(key)
@@ -109,7 +109,7 @@ defmodule SnakeBridge.Python do
   defp subject(_, _), do: {:error, Error.new(:invalid_python_target)}
 
   defp operation_ref(%{operation_id: op, interface_id: interface}) do
-    if Contract.id?(op) and Contract.id?(interface),
+    if OperationRef.valid?(OperationRef.new(op, interface)),
       do: {:ok, OperationRef.new(op, interface)},
       else: {:error, Error.new(:invalid_python_operation)}
   end

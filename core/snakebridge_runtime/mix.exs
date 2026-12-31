@@ -13,17 +13,17 @@ defmodule SnakeBridge.Runtime.MixProject do
           "Source" =>
             "https://github.com/nshkrdotcom/snakebridge/tree/main/core/snakebridge_runtime"
         },
-        files: ~w(lib mix.exs)
+        files: ~w(lib mix.exs README.md LICENSE)
       ],
-      version: "1.0.0",
-      elixir: "~> 1.18",
-      deps: [dep(:snakepit_core, "~> 1.0.0", "../../../snakepit/core/snakepit_core")]
+      version: "2.0.0",
+      elixir: "~> 1.20.5",
+      deps: [dep(:snakepit_core, "2.0.0", "../../../snakepit/core/snakepit_core")]
     ]
   end
 
   def application, do: [extra_applications: [:crypto]]
 
   defp dep(app, requirement, path) do
-    if Mix.env() == :package, do: {app, requirement}, else: {app, path: path}
+    if Mix.env() == :package, do: {app, requirement}, else: {app, requirement, path: path}
   end
 end

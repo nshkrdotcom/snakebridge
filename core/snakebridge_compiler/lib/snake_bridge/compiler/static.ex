@@ -107,8 +107,7 @@ defmodule SnakeBridge.Compiler.Static do
           "source_sha256" => digest,
           "library" => ir.origin.family,
           "symbol" => ir.item,
-          "keywords" => ir.lowering.keywords,
-          "parameters" => ir.semantic.parameters,
+          "parameters" => Enum.map(ir.semantic.parameters, &Map.drop(&1, [:default])),
           "output" => ir.semantic.output,
           "language" => language,
           "binding_id" => identity.binding_id,
@@ -388,9 +387,10 @@ defmodule SnakeBridge.Compiler.Static do
         """
         Export {
             scoped: #{scoped},
+            retains: #{returns_handle?(e["output"])},
             name: "#{e["name"]}",
             operation: "#{e["ref"]["operation_id"]}",
-            interface: "#{e["ref"]["interface_id"]}",
+            interface: "#{e["ref"]["interface_hash"]}",
             slots: &#{slots},
             call: |ctx, args, b| { #{body} },
         },
@@ -404,12 +404,21 @@ defmodule SnakeBridge.Compiler.Static do
     static EXPORTS: &[Export<ResourceSlot>] = &[
     #{Enum.join(arms, "\n")}
     ];
-    fn main() -> Result<(), &'static str> {
-        snakepit_guest::serve(
-            "#{hash(exports)}",
-            &std::env::args().nth(1).ok_or("deployment")?,
-            Table::new(EXPORTS)?,
-        )
+    fn run() -> Result<(), &'static str> {
+        let args: Vec<_> = std::env::args_os().collect();
+        if args.len() != 4 { return Err("installation arguments"); }
+        let (descriptor, transport) = snakebridge_guest::launch::configuration(
+            std::path::Path::new(&args[1]), args[2].to_str().ok_or("deployment")?,
+            std::path::Path::new(&args[3]), "#{hash(exports)}")?;
+        let result = snakepit_guest::serve(descriptor, transport,
+            |context| Table::new(EXPORTS, context).map_err(Into::into));
+        match (result.reason, result.cleanup) {
+            (snakepit_guest::TerminationReason::Closed, snakepit_guest::CleanupResult::Complete) => Ok(()),
+            _ => Err("session ended without complete closure"),
+        }
+    }
+    fn main() {
+        if let Err(reason) = run() { eprintln!("snakebridge: {}", reason); std::process::exit(1); }
     }
     """
   end
@@ -451,22 +460,31 @@ defmodule SnakeBridge.Compiler.Static do
 
     preflight = if checks == [], do: [], else: ["ctx.check_args(&[#{Enum.join(checks, ", ")}])?;"]
 
-    decls =
-      preflight ++
-        (Enum.zip(indexed, decls)
-         |> Enum.sort_by(fn {{p, _}, _} ->
-           cond do
-             not is_map(p["type"]) or not Map.has_key?(p["type"], "handle") -> 0
-             p["mode"] == "consume" -> 1
-             true -> 2
-           end
-         end)
-         |> Enum.map(&elem(&1, 1)))
+    ordered = Enum.zip(indexed, decls) |> Enum.sort_by(fn {{p, _}, _} ->
+      cond do
+        not is_map(p["type"]) or not Map.has_key?(p["type"], "handle") -> 0
+        p["mode"] == "consume" -> 1
+        true -> 2
+      end
+    end)
+    copied = Enum.flat_map(ordered, fn
+      {_, {:construct, validation, _}} -> [validation]
+      {{%{"type" => %{"handle" => _}}, _}, _} -> []
+      {_, declaration} -> [declaration]
+    end)
+    ownership = Enum.flat_map(ordered, fn
+      {_, {:construct, _, construction}} -> [construction]
+      {{%{"type" => %{"handle" => _}}, _}, declaration} -> [declaration]
+      _ -> []
+    end)
+    # This marker precedes native defaults/takes/borrows. Putting it after a
+    # borrowed reference would require another mutable borrow of the table.
+    decls = preflight ++ copied ++ ["ctx.enter_foreign();"] ++ ownership
 
     {decls, exprs} =
       if out_info[:writer],
         do:
-          {decls ++ ["let mut sink = std::io::Cursor::new(Vec::<u8>::new());"],
+          {decls ++ ["let mut sink = snakebridge_guest::linked::BoundedWriter::new(output_budget.remaining_bytes());"],
            List.insert_at(exprs, 1, "&mut sink")},
         else: {decls, exprs}
 
@@ -505,28 +523,31 @@ defmodule SnakeBridge.Compiler.Static do
 
     encode_stmt =
       cond do
-        limit = out_info[:read_limit] -> "snakebridge_guest::linked::bounded_read(out, #{limit})"
-        out_info[:writer] -> "let () = out; sink.into_inner().write()"
+        limit = out_info[:read_limit] -> "snakebridge_guest::linked::bounded_read(out, #{limit}, output_budget)"
+        out_info[:writer] -> "let () = out; sink.into_inner().write(output_budget)"
         true -> encode_rust_result(entry["output"], out_info)
       end
 
-    Enum.join(decls ++ [call_stmt, encode_stmt], "\n")
+    budgets = ["let mut input_state = ctx.conversion_budget(); let input_budget = &mut input_state;",
+               "let mut output_state = ctx.conversion_budget(); let output_budget = &mut output_state;",
+               "input_budget.arguments(&[#{Enum.map_join(params, ", ", &inspect(&1["name"]))}])?;"]
+    Enum.join(budgets ++ decls ++ [call_stmt, encode_stmt], "\n")
   end
 
   defp decode_record(fields, path, i) do
-    assigns =
-      Enum.map_join(fields, " ", fn %{"name" => k, "type" => %{"positive" => t, "max" => cap}} ->
-        "let v = #{t}::read(fields.remove(\"#{k}\").ok_or(\"missing field\")?,b)?; if v == 0 || v > #{cap} { return Err(snakepit_guest::HandlerError::Foreign(\"limit outside policy\".into())); } a#{i}.#{k} = Some(v);"
-      end)
-
-    {"let mut fields = snakebridge_guest::linked::read_record_map(args[#{i}])?; let mut a#{i} = #{path}::default(); #{assigns} if !fields.is_empty() { return Err(\"unknown field\".into()); }",
-     "a#{i}"}
+    values = Enum.with_index(fields, fn %{"name" => key, "type" => %{"positive" => type, "max" => cap}}, index ->
+      {key, "v#{i}_#{index}", "let v#{i}_#{index} = #{type}::read(fields.remove(\"#{key}\").ok_or(\"missing field\")?, b, input_budget)?; if v#{i}_#{index} == 0 || v#{i}_#{index} > #{cap} { return Err(\"limit outside policy\"); }"}
+    end)
+    names = Enum.map_join(values, ", ", &elem(&1, 1)) <> if(length(values) == 1, do: ",", else: "")
+    validation = "let mut fields = snakebridge_guest::linked::read_record_map(args[#{i}], input_budget)?; let (#{names}) = snakebridge_guest::linked::read_tuple(input_budget, |input_budget| { #{Enum.map_join(values, " ", &elem(&1, 2))} if !fields.is_empty() { return Err(\"unknown field\"); } Ok((#{names})) })?;"
+    assigns = Enum.map_join(values, " ", fn {key, value, _} -> "a#{i}.#{key} = Some(#{value});" end)
+    {{:construct, validation, "let mut a#{i} = #{path}::default(); #{assigns}"}, "a#{i}"}
   end
 
   defp decode_rust_arg(%{"type" => %{"enum" => %{"values" => values}}}, path, _codec, i) do
     arms = Enum.map_join(values, " ", fn variant -> "\"#{variant}\" => #{path}::#{variant}," end)
 
-    {"let a#{i} = match snakebridge_guest::linked::text(args[#{i}])? { #{arms} _ => return Err(\"invalid enum\".into()) };",
+    {"let a#{i} = match snakebridge_guest::linked::text(args[#{i}], input_budget)? { #{arms} _ => return Err(\"invalid enum\".into()) };",
      "a#{i}"}
   end
 

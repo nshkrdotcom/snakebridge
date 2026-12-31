@@ -2,7 +2,7 @@
 name = "snakebridge-observer-tools"
 version = "0.1.0"
 description = "Author-time static Python analysis tools (griffe + mypy) isolated from deployed runtime environments."
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
     "griffe>=2.5.0,<3",
     "mypy>=2.5.0,<3",

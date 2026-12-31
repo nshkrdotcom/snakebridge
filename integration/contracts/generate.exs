@@ -62,9 +62,18 @@ rust =
       )
   ])
 
-{:ok, builds} = Surface.generate([python, rust])
+libraries = for spec <- [python, rust] do
+  entry = ContractPaths.entry(to_string(spec.language)) |> FixtureInstallation.transport(__DIR__)
+  Map.put(spec, :deployment_policy, %{"handler" => entry["handler"], "binding_abi" => "snakebridge.owned/3"})
+end
+{:ok, plan} = Surface.plan(libraries)
+# This fixture's explicit declarations and reviewed selection are source owned.
+# Persist the complete review before exact-pin emission for host inspection.
+Linked.publish("generated/review.json", SnakeBridge.Compiler.Identity.ordered_json(Surface.review(plan)))
+{:ok, builds} = Surface.emit(plan, plan.id)
 
-for %{report: %{language: lang}, elixir: [wrapper], guest: [exports | native]} <- builds do
+for %{report: %{language: lang} = report, elixir: [wrapper], guest: [exports | native]} <- builds do
+  Linked.publish("generated/#{lang}.report.json", SnakeBridge.Compiler.Identity.ordered_json(report))
   Linked.publish("generated/lib/#{lang}.ex", wrapper.source)
   Linked.publish("generated/#{lang}.json", exports.source)
   for file <- native, do: Linked.publish("guest/src/main.rs", file.source)

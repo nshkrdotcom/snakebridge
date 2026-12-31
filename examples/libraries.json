@@ -209,7 +209,35 @@
       "httpx.Response.text",
       "httpx.Response.is_success",
       "httpx.Response.json"
-    ]
+    ],
+    "handler": {
+      "allowed_access_profiles": [
+        "contract_bound"
+      ],
+      "capabilities": {
+        "copied": true,
+        "serial": true,
+        "scoped_buffer": true
+      },
+      "supported_limits": {
+        "frame_bytes": 8388608,
+        "wire_nodes": 131072,
+        "wire_depth": 112,
+        "metadata_field_bytes": 1048576,
+        "metadata_total_bytes": 2097152,
+        "value_nodes": 10000,
+        "value_bytes": 1048576,
+        "value_depth": 32,
+        "argument_slots": 64,
+        "payload_handles": 64,
+        "live_handles": 32,
+        "scopes": 1,
+        "release_batch_handles": 32
+      },
+      "configured_hard_ms": 86400000,
+      "session_principal_policy_ref": "foundation-fixture"
+    },
+    "guest_transport": "generated/python.transport.json"
   },
   {
     "language": "rust",
@@ -387,6 +415,34 @@
       "image::DynamicImage::into_bytes",
       "regex::Regex::new",
       "regex::Regex::is_match"
-    ]
+    ],
+    "handler": {
+      "allowed_access_profiles": [
+        "contract_bound"
+      ],
+      "capabilities": {
+        "copied": true,
+        "serial": true,
+        "scoped_buffer": true
+      },
+      "supported_limits": {
+        "frame_bytes": 8388608,
+        "wire_nodes": 131072,
+        "wire_depth": 112,
+        "metadata_field_bytes": 1048576,
+        "metadata_total_bytes": 2097152,
+        "value_nodes": 10000,
+        "value_bytes": 1048576,
+        "value_depth": 32,
+        "argument_slots": 64,
+        "payload_handles": 64,
+        "live_handles": 32,
+        "scopes": 1,
+        "release_batch_handles": 32
+      },
+      "configured_hard_ms": 86400000,
+      "session_principal_policy_ref": "foundation-fixture"
+    },
+    "guest_transport": "generated/rust.transport.json"
   }
 ]

@@ -960,7 +960,7 @@ defmodule SnakeBridge.Compiler.RustType do
   end
 
   def emit_decode(:json_ref, idx) do
-    {"let a#{idx} = snakebridge_guest::linked::Json::read(args[#{idx}], b)?;", "&a#{idx}"}
+    {"let a#{idx} = snakebridge_guest::linked::Json::read(args[#{idx}], b, input_budget)?;", "&a#{idx}"}
   end
 
   def emit_decode({:slice_ref, inner_codec}, idx) do
@@ -969,7 +969,7 @@ defmodule SnakeBridge.Compiler.RustType do
   end
 
   def emit_decode(:cursor_vec_u8, idx) do
-    {"let a#{idx} = std::io::Cursor::new(Vec::<u8>::read(args[#{idx}], b)?);", "a#{idx}"}
+    {"let a#{idx} = std::io::Cursor::new(Vec::<u8>::read(args[#{idx}], b, input_budget)?);", "a#{idx}"}
   end
 
   def emit_decode(codec, idx) do
@@ -978,51 +978,51 @@ defmodule SnakeBridge.Compiler.RustType do
   end
 
   defp emit_decode_expr({:copy, rust_ty}, val, buf, _depth) do
-    "<#{rust_ty}>::read(#{val}, #{buf})"
+    "<#{rust_ty}>::read(#{val}, #{buf}, input_budget)"
   end
 
   defp emit_decode_expr(:str_ref, val, _buf, _depth) do
-    "snakebridge_guest::linked::text(#{val})"
+    "snakebridge_guest::linked::text(#{val}, input_budget)"
   end
 
   defp emit_decode_expr(:byte_slice, val, buf, _depth) do
-    "snakebridge_guest::linked::byte_slice(#{val}, #{buf})"
+    "snakebridge_guest::linked::byte_slice(#{val}, #{buf}, input_budget)"
   end
 
   defp emit_decode_expr(:json_owned, val, buf, _depth) do
-    "snakebridge_guest::linked::Json::read(#{val}, #{buf})"
+    "snakebridge_guest::linked::Json::read(#{val}, #{buf}, input_budget)"
   end
 
   defp emit_decode_expr({:option, :byte_slice}, val, buf, _depth) do
-    "snakebridge_guest::linked::read_option_with(#{val}, #{buf}, snakebridge_guest::linked::byte_slice)"
+    "snakebridge_guest::linked::read_option_with(#{val}, #{buf}, input_budget, snakebridge_guest::linked::byte_slice)"
   end
 
   defp emit_decode_expr({:option, :str_ref}, val, buf, _depth) do
-    "snakebridge_guest::linked::read_option_with(#{val}, #{buf}, snakebridge_guest::linked::text_with)"
+    "snakebridge_guest::linked::read_option_with(#{val}, #{buf}, input_budget, snakebridge_guest::linked::text_with)"
   end
 
   defp emit_decode_expr({:option, inner}, val, buf, depth) do
     v = "v#{depth}"
     inner_expr = emit_decode_expr(inner, v, buf, depth + 1)
-    "snakebridge_guest::linked::read_option_with(#{val}, #{buf}, |#{v}, #{buf}| #{inner_expr})"
+    "snakebridge_guest::linked::read_option_with(#{val}, #{buf}, input_budget, |#{v}, #{buf}, input_budget| #{inner_expr})"
   end
 
   defp emit_decode_expr({:vec, inner}, val, buf, depth) do
     v = "v#{depth}"
     inner_expr = emit_decode_expr(inner, v, buf, depth + 1)
-    "snakebridge_guest::linked::read_list_with(#{val}, #{buf}, |#{v}, #{buf}| #{inner_expr})"
+    "snakebridge_guest::linked::read_list_with(#{val}, #{buf}, input_budget, |#{v}, #{buf}, input_budget| #{inner_expr})"
   end
 
   defp emit_decode_expr({:btree_map, inner}, val, buf, depth) do
     v = "v#{depth}"
     inner_expr = emit_decode_expr(inner, v, buf, depth + 1)
-    "snakebridge_guest::linked::read_map_with(#{val}, #{buf}, |#{v}, #{buf}| #{inner_expr})"
+    "snakebridge_guest::linked::read_map_with(#{val}, #{buf}, input_budget, |#{v}, #{buf}, input_budget| #{inner_expr})"
   end
 
   defp emit_decode_expr({:hash_map, inner}, val, buf, depth) do
     v = "v#{depth}"
     inner_expr = emit_decode_expr(inner, v, buf, depth + 1)
-    "snakebridge_guest::linked::read_hash_map_with(#{val}, #{buf}, |#{v}, #{buf}| #{inner_expr})"
+    "snakebridge_guest::linked::read_hash_map_with(#{val}, #{buf}, input_budget, |#{v}, #{buf}, input_budget| #{inner_expr})"
   end
 
   defp emit_decode_expr({:tuple, codecs}, val, buf, depth) do
@@ -1038,7 +1038,7 @@ defmodule SnakeBridge.Compiler.RustType do
 
     tup = if n == 1, do: "(#{elems},)", else: "(#{elems})"
 
-    "{ let #{t} = snakebridge_guest::linked::read_tuple_items(#{val}, #{n})?; Ok(#{tup}) }"
+    "{ let #{t} = snakebridge_guest::linked::read_tuple_items(#{val}, #{n}, input_budget)?; snakebridge_guest::linked::read_tuple(input_budget, |input_budget| Ok(#{tup})) }"
   end
 
   @doc "Emit a Rust `Output` expression for encoding a result value from a codec plan."
@@ -1054,29 +1054,29 @@ defmodule SnakeBridge.Compiler.RustType do
   end
 
   defp do_emit_encode(:static_str, expr, _depth) do
-    "#{expr}.to_owned().write()"
+    "snakebridge_guest::linked::write_static_str(#{expr}, output_budget)"
   end
 
   defp do_emit_encode(:copy, expr, _depth) do
-    "#{expr}.write()"
+    "#{expr}.write(output_budget)"
   end
 
   defp do_emit_encode({:option, inner}, expr, depth) do
     v = "v#{depth}"
     inner_expr = do_emit_encode(inner, v, depth + 1)
-    "snakebridge_guest::linked::write_option_with(#{expr}, |#{v}| #{inner_expr})"
+    "snakebridge_guest::linked::write_option_with(#{expr}, output_budget, |#{v}, output_budget| #{inner_expr})"
   end
 
   defp do_emit_encode({:vec, inner}, expr, depth) do
     v = "v#{depth}"
     inner_expr = do_emit_encode(inner, v, depth + 1)
-    "snakebridge_guest::linked::write_list_with(#{expr}, |#{v}| #{inner_expr})"
+    "snakebridge_guest::linked::write_list_with(#{expr}, output_budget, |#{v}, output_budget| #{inner_expr})"
   end
 
   defp do_emit_encode({:map, inner}, expr, depth) do
     v = "v#{depth}"
     inner_expr = do_emit_encode(inner, v, depth + 1)
-    "snakebridge_guest::linked::write_map_with(#{expr}, |#{v}| #{inner_expr})"
+    "snakebridge_guest::linked::write_map_with(#{expr}, output_budget, |#{v}, output_budget| #{inner_expr})"
   end
 
   defp do_emit_encode({:tuple, codecs}, expr, depth) do
@@ -1088,7 +1088,7 @@ defmodule SnakeBridge.Compiler.RustType do
       Enum.zip(codecs, names)
       |> Enum.map_join(", ", fn {c, nm} -> do_emit_encode(c, nm, depth + 1) end)
 
-    "{ let #{pat} = #{expr}; snakebridge_guest::linked::write_tuple(vec![#{parts}]) }"
+    "{ let #{pat} = #{expr}; snakebridge_guest::linked::write_tuple(#{n}, output_budget, |output_budget| snakebridge_guest::linked::tuple_output(vec![#{parts}])) }"
   end
 
   defp variant_name(kind) do

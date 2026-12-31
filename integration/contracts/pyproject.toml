@@ -2,7 +2,7 @@
 name = "snakebridge-contracts"
 version = "0.1.0"
 requires-python = "==3.13.*"
-dependencies = ["linked-fixture", "snakebridge-guest", "snakepit-guest"]
+dependencies = ["linked-fixture", "snakebridge-guest==2.0.0", "snakepit-guest==2.0.0"]
 
 [tool.uv.sources]
 linked-fixture = { path = "fixtures/python" }

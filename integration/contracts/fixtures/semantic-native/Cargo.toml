@@ -1,0 +1,9 @@
+[package]
+name = "snakebridge-semantic-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+numbers = { path = "../numbers" }
+serde_json = "1"

@@ -15,7 +15,7 @@ defmodule Live do
   end
 
   def ready(opts, timeout) do
-    {:ok, pid} = SnakeBridge.Direct.start_link(opts)
+    {:ok, pid} = SnakeBridge.Direct.start_link(FixtureInstallation.options(opts))
 
     try do
       :ok = SnakeBridge.Direct.await_ready(pid, timeout)
@@ -46,9 +46,9 @@ defmodule Live do
 
     {:ok, 4} = RustExample.square(ctx, 2)
 
-    data = :binary.copy(<<0>>, 1_048_576)
+    data = :binary.copy(<<0>>, 1_048_570)
     %{value: %Bytes{data: result}} = RustExample.invert_outcome(ctx, %Bytes{data: data})
-    true = result == :binary.copy(<<255>>, 1_048_576)
+    true = result == :binary.copy(<<255>>, 1_048_570)
   end
 
   def check("python", ctx) do
@@ -94,7 +94,7 @@ defmodule Live do
 
     true = request == failed.request_id and attempt == failed.attempt_id
     {:ok, 2.0} = PyExample.sqrt(ctx, 4)
-    data = :binary.copy(:crypto.strong_rand_bytes(1024), 1024)
+    data = :binary.part(:binary.copy(:crypto.strong_rand_bytes(1024), 1024), 0, 1_048_570)
     %{value: %Bytes{data: result}} = PyExample.compress_outcome(ctx, %Bytes{data: data})
     ^data = :zlib.uncompress(result)
   end

@@ -9,15 +9,15 @@
 
 SnakeBridge generates Elixir functions for selected Python and Rust library operations. You choose the exports and prepare a guest for the target machine. Your application calls the generated functions with a context that identifies a running client.
 
-**Development status** — We are testing the architecture against real libraries, concurrent callers and failures on Linux and Windows. The supported surface is deliberately small. The Hex badges refer to earlier releases. Use the source checkouts below for this implementation.
+**Unreleased, incomplete foundation checkpoint** — Ordinary coordinated native implementation and joined qualification-fixture source remain open. The 2.0.0 metadata is the selected next protocol/package boundary, not a completed or qualified release. This coordinated source changes the guest protocol, handler ABI, deployment schema and owned binding ABI together. It is not a qualified or published release. Existing Hex badges refer to earlier releases. Build, host, signing, detached-package and independently selected FFI evidence must match the actual replacement source; historical runs do not qualify it.
 
 [Add a library](guides/onboarding.md) to discover functions, review the proposed API and prepare a local client from one manifest.
 
 ## Run the examples
 
-Keep [Snakepit](https://github.com/nshkrdotcom/snakepit), [Sub](https://github.com/nshkrdotcom/sub) and SnakeBridge in sibling directories named `snakepit`, [`sub_pinned`](https://github.com/nshkrdotcom/snakepit#start-here) and `snakebridge`. Use Elixir 1.18 or later built for OTP 28 or later, a compatible OTP runtime, Mix and Hex, uv for Python 3.13, Rust 1.98 with Cargo, and a native build toolchain.
+Keep [Snakepit](https://github.com/nshkrdotcom/snakepit), [Sub](https://github.com/nshkrdotcom/sub) and SnakeBridge in sibling directories named `snakepit`, [`sub`](https://github.com/nshkrdotcom/snakepit#start-here) and `snakebridge`. Use Elixir 1.20.5 built for OTP 29, OTP 29.1.2, Mix and Hex, uv for Python 3.13 or newer, Rust 1.98.0 with Cargo, and the actual native target toolchain. Regenerate incompatible removed lockfiles with their named producers before using locked commands; see the build guide.
 
-From the SnakeBridge root on Linux or WSL, run
+From the SnakeBridge root on a prepared native Linux host, run
 
 ```sh
 ./examples/run_all.sh
@@ -45,17 +45,23 @@ Use `PythonExamples.render_outcome(ctx, text)` when you need the full receipt. C
 
 Each client has one serial execution lane. A competing call can return `:busy`. Start separate clients for independent progress. Check the outcome before using a value. A foreign exception can arrive in a completed response. An unknown outcome means an effect may have occurred, so the client never automatically retries it.
 
-## What works today
+## Source contracts and qualification
 
 The [Direct consumer](guides/direct.md) exercises reviewed unary functions, including math, compression, collections, raw bytes and scoped buffers. Its [integration checks](guides/contract_development.md) cover 1, 2 and 8 persistent clients, blocked calls, owner loss, stale handles and shutdown. Full with pooling disabled follows the same execution path.
 
-| Deployment | What changes |
-|---|---|
-| Linked, the default | The guest stays on the original local VM's host. The client depends on that VM for its lifetime. |
-| Local Independent | A private record and renewable custody let a replacement controller reclaim the original process after loss. |
-| Remote Independent | An authenticated native agent runs an approved guest on the target host. The execution authority stays on the controller. |
+Custody, interaction and carrier are independent choices. The source contract
+selects Local Direct, Local Independent, Remote Direct or Remote Independent
+custody; managed, custody-only or hybrid interaction; and explicit stdio, local
+IPC or direct mTLS application conversation where applicable. This yields twelve
+Sub product configurations before language and native-target expansion.
 
-The same generated API runs across all three. Qualify [Independent custody](examples/README.md#independent-custody) for each controller-to-target direction. Historical forward-route and Windows-loopback results do not establish the reverse cross-host route, which remains an explicit qualification gate. Reclaiming a process cannot restore an interrupted result or a previous guest's handles.
+Every selected positive capability needs actual execution and failure evidence.
+Remote routes require separate controller/target identities, numeric application
+addresses, approved trust and target installation profiles. Source branches or a
+loopback run do not establish physical two-host parity. A provider can recover
+old custody for cleanup; it cannot adopt the old application's SDK session,
+restore an interrupted result or revive its handles. Externally owned services
+use the attached path without any Sub acquisition or stop authority.
 
 ## Direction
 
@@ -67,7 +73,7 @@ Read the [binding compiler guide](guides/binding_compiler.md), [source compositi
 
 Run `mix hex.build` inside an active library project with no MIX_ENV override. Projects with workspace dependencies select the package environment for Hex builds. Use `MIX_ENV=package` explicitly in automated builds. Ordinary workspace development continues to use the checked-out sources. Inspect the archive requirements before release. Building an archive neither publishes it nor installs native programs.
 
-A generated client needs only `snakebridge_runtime`, which pulls in `snakepit_core`. The host application can add `snakebridge` and its chosen execution provider. Each Sub adapter also needs the corresponding Sub packages and a qualified native installation. Keep observer tools, Python environments and Rust builds on the author side. Use a private registry with the coordinated archives for installation checks. Earlier public versions are not a substitute for this development set.
+A generated client needs only `snakebridge_runtime`, which pulls in `snakepit_core`. The host application can add `snakebridge` and its chosen execution provider. Each Sub adapter also needs the corresponding Sub packages and a qualified native installation. Keep observer tools, Python environments and Rust builds on the author side. Use the single artifact-only prepublication coordinator described in [build and release](guides/build_and_release.md). It verifies actual extracted Cargo/Hex/Python consumers without a temporary registry or live sibling source. Earlier public versions are not a substitute for this coordinated set.
 
 ## License
 

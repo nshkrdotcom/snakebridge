@@ -58,12 +58,12 @@ defmodule Reference.DirectTest do
 
   test "generated contract checks deployment evidence, isolation and permission without worker fences" do
     alias Snakepit.Core.{Catalog, Definition, OperationRef, Requirements, Target}
-    ref = OperationRef.new("op-norm", "if-norm")
+    ref = OperationRef.new("op-norm", "ffe8c728514df04628cd58b1cb4570b60f9aed202d74858356c4a795998680c4")
 
     native = %{
       abi: "snakebridge.rust/1",
       operation_id: "op-norm",
-      interface_id: "if-norm",
+      interface_id: "ffe8c728514df04628cd58b1cb4570b60f9aed202d74858356c4a795998680c4",
       args: ["String"],
       result: "String"
     }

@@ -382,13 +382,17 @@ defmodule SnakeBridge.StructuralFFITest do
     {:ok, [%{guest: [exports_file]}]} = Surface.emit(plan)
     by_name = exports_file.source |> JSON.decode!() |> Map.new(&{&1["name"], &1})
 
-    assert by_name["untyped"]["parameters"] == [
+    assert Enum.map(by_name["untyped"]["parameters"], &Map.take(&1, ~w(name required type))) == [
              %{"name" => "x", "required" => true, "type" => "dynamic"}
            ]
 
+    for row <- Map.values(by_name), parameter <- row["parameters"] do
+      assert Enum.sort(Map.keys(parameter)) == ~w(kind mode name nullable passing required type)
+      assert parameter["passing"] in ["positional", "keyword", "receiver"]
+    end
     assert by_name["untyped"]["output"] == "dynamic"
 
-    assert by_name["typed_nested"]["parameters"] == [
+    assert Enum.map(by_name["typed_nested"]["parameters"], &Map.take(&1, ~w(name required type))) == [
              %{"name" => "xs", "required" => true, "type" => %{"list" => "i64"}},
              %{"name" => "cfg", "required" => true, "type" => %{"map" => "string"}}
            ]

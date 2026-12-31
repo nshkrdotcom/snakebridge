@@ -31,7 +31,7 @@ defmodule ExampleCustody do
       exports: p.exports,
       manifest: Path.expand(guest["manifest"]),
       manifest_sha256: guest["manifest_sha256"],
-      binding: {:remote, guest["exports"]}
+      binding: {:remote, %{manifest: Map.fetch!(guest, "target_manifest"), transport: Map.fetch!(guest, "target_transport")}}
     }
 
     scope =

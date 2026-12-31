@@ -35,7 +35,7 @@ defmodule SnakeBridge.Compiler do
   defdelegate normalize(observations), to: Observation
   defdelegate environment(observations), to: Observation
 
-  def semantic_id, do: "snakebridge.compiler/4"
+  def semantic_id, do: "snakebridge.compiler/5"
   def runtime_abi, do: "snakebridge.abi/2"
   def plan(symbols, selections, opts \\ [])
 
@@ -153,7 +153,7 @@ defmodule SnakeBridge.Compiler do
     bindings
     |> Enum.map(fn b ->
       pair = SemanticIR.identity(b.ir)
-      %{"operation_id" => pair.operation_id, "interface_id" => pair.interface_id}
+      %{"operation_id" => pair.operation_id, "interface_hash" => pair.interface_id}
     end)
     |> Enum.uniq()
     |> Enum.sort()
@@ -430,7 +430,7 @@ defmodule SnakeBridge.Compiler do
   end
 
   def reference(ids),
-    do: %{"operation_id" => ids.operation_id, "interface_id" => ids.interface_id}
+    do: %{"operation_id" => ids.operation_id, "interface_hash" => ids.interface_id}
 
   def python_descriptor(%SemanticIR{language: :python, abi: "snakebridge.python/2"} = ir) do
     Map.merge(SemanticIR.identity(ir), %{
@@ -476,9 +476,18 @@ defmodule SnakeBridge.Compiler do
       doc,
       if(binding.ir.equivalence,
         do: ~s|SnakeBridge.Runtime.call(ctx, #{ref}, %{"arg0" => #{args}}, :copy)|,
-        else: "SnakeBridge.Runtime.call(ctx, #{ref}, {:python, [#{args}], %{}}, :copy)"
+        else: "SnakeBridge.Runtime.call(ctx, #{ref}, {:python, [#{args}], %{}}, :dynamic)"
       )
     )
+  end
+
+  defp definition(%{receiver?: true} = binding) do
+    ref = inspect(reference(SemanticIR.identity(binding.ir)))
+    origin = Enum.join(binding.symbol.identity, ".")
+    wrapper(binding.name, "context, receiver, args, kwargs",
+      ", Snakepit.Core.Handle.t(), list(), map() | list()", "Snakepit.Core.Value.t()",
+      "Calls #{origin} on the same scoped receiver. Omitted arguments remain absent; nil means Python None.\n\n" <> (binding.symbol.doc || ""),
+      "SnakeBridge.Runtime.call(context, #{ref}, {:python, receiver, args, kwargs}, :dynamic)")
   end
 
   defp definition(binding) do
@@ -497,7 +506,7 @@ defmodule SnakeBridge.Compiler do
       doc,
       if(binding.ir.equivalence,
         do: ~s|SnakeBridge.Runtime.call(context, #{ref}, {:shared, args, kwargs}, :copy)|,
-        else: "SnakeBridge.Runtime.call(context, #{ref}, {:python, args, kwargs}, :copy)"
+        else: "SnakeBridge.Runtime.call(context, #{ref}, {:python, args, kwargs}, :dynamic)"
       )
     )
   end

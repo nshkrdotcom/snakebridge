@@ -12,14 +12,14 @@ defmodule SnakeBridge.MixProject do
         links: %{
           "Source" => "https://github.com/nshkrdotcom/snakebridge/tree/main/apps/snakebridge"
         },
-        files: ~w(lib mix.exs)
+        files: ~w(lib mix.exs README.md LICENSE)
       ],
-      version: "1.0.0",
-      elixir: "~> 1.18",
+      version: "2.0.0",
+      elixir: "~> 1.20.5",
       deps: [
-        dep(:snakepit, "~> 1.0.0", "../../../snakepit/core/snakepit"),
-        dep(:snakepit_core, "~> 1.0.0", "../../../snakepit/core/snakepit_core"),
-        dep(:snakebridge_runtime, "~> 1.0.0", "../../core/snakebridge_runtime"),
+        dep(:snakepit, "2.0.0", "../../../snakepit/core/snakepit"),
+        dep(:snakepit_core, "2.0.0", "../../../snakepit/core/snakepit_core"),
+        dep(:snakebridge_runtime, "2.0.0", "../../core/snakebridge_runtime"),
         {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
       ],
       docs: [
@@ -33,6 +33,6 @@ defmodule SnakeBridge.MixProject do
   def application, do: [extra_applications: [:crypto]]
 
   defp dep(app, requirement, path) do
-    if Mix.env() == :package, do: {app, requirement}, else: {app, path: path}
+    if Mix.env() == :package, do: {app, requirement}, else: {app, requirement, path: path}
   end
 end

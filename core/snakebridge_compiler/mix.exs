@@ -11,10 +11,10 @@ defmodule SnakeBridge.Compiler.MixProject do
           "Source" =>
             "https://github.com/nshkrdotcom/snakebridge/tree/main/core/snakebridge_compiler"
         },
-        files: ~w(lib mix.exs)
+        files: ~w(lib mix.exs README.md LICENSE)
       ],
-      version: "1.0.0",
-      elixir: "~> 1.18",
+      version: "2.0.0",
+      elixir: "~> 1.20.5",
       deps: []
     ]
   end

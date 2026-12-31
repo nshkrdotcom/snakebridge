@@ -129,6 +129,45 @@ class StaticAnalysisTests(unittest.TestCase):
             self.assertGreaterEqual(len(res["drifts"]), 2)
             self.assertTrue(all(d["symbol"] == "drift_pkg.drifted" for d in res["drifts"]))
 
+    def test_mypy_oracle_method_receiver_optional_and_generator_stream(self):
+        from snakebridge_observe import worker
+
+        res = sa.run_mypy_oracle(
+            sys.executable,
+            [
+                {
+                    "id": "ast.parse",
+                    "module": "ast",
+                    "symbol": "parse",
+                    "positional": ["str"],
+                    "keywords": {},
+                },
+                {
+                    "id": "xml.etree.ElementTree.Element.get",
+                    "module": "xml.etree.ElementTree",
+                    "symbol": "Element.get",
+                    "receiver": "xml.etree.ElementTree.Element",
+                    "positional": ["str"],
+                    "keywords": {},
+                },
+            ],
+        )
+        self.assertTrue(res["ok"])
+        r = res["results"]
+        self.assertTrue(r["ast.parse"]["ok"])
+        self.assertEqual(r["ast.parse"]["overload_policy"], "monomorphic")
+        self.assertEqual(r["ast.parse"]["revealed_raw"], ["ast.Module"])
+        self.assertTrue(r["xml.etree.ElementTree.Element.get"]["ok"])
+        self.assertEqual(r["xml.etree.ElementTree.Element.get"]["overload_policy"], "monomorphic")
+        self.assertEqual(r["xml.etree.ElementTree.Element.get"]["revealed_normalized"], ["str | None"])
+
+        import types
+
+        mod = types.ModuleType("sb_gen_mod")
+        exec("def gen(n: int):\n    yield n\n", mod.__dict__)
+        obs = worker.observe(mod, "gen")
+        self.assertEqual(obs["activity"], "stream")
+
 
 if __name__ == "__main__":
     unittest.main()

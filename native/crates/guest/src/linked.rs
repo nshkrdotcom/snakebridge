@@ -157,6 +157,10 @@ pub fn text(value: &Value) -> Result<&str> {
     value["value"].as_str().ok_or("text")
 }
 
+pub fn text_with<'v>(value: &'v Value, _: &[u8]) -> Result<&'v str> {
+    text(value)
+}
+
 impl CopyValue for String {
     fn read(v: &Value, _: &[u8]) -> Result<Self> {
         text(v).map(str::to_owned)
@@ -1223,9 +1227,9 @@ mod tests {
         assert_eq!(none_bytes, None);
 
         let (sw, sr) = "hello".to_owned().write().unwrap();
-        let opt_str: Option<&str> = read_option_with(&sw, &sr, |v, _| text(v)).unwrap();
+        let opt_str: Option<&str> = read_option_with(&sw, &sr, text_with).unwrap();
         assert_eq!(opt_str, Some("hello"));
-        let none_str: Option<&str> = read_option_with(&null_val, &[], |v, _| text(v)).unwrap();
+        let none_str: Option<&str> = read_option_with(&null_val, &[], text_with).unwrap();
         assert_eq!(none_str, None);
     }
 

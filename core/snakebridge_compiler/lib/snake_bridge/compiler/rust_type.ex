@@ -29,6 +29,7 @@ defmodule SnakeBridge.Compiler.RustType do
 
   @type ast ::
           {:primitive, String.t()}
+          | {:const, String.t()}
           | {:ref, boolean(), String.t() | nil, ast()}
           | {:slice, ast()}
           | {:tuple, [ast()]}
@@ -45,6 +46,10 @@ defmodule SnakeBridge.Compiler.RustType do
   @spec from_observer(term()) :: ast()
   def from_observer(%{"kind" => "primitive", "name" => name}) when name in @primitives do
     {:primitive, name}
+  end
+
+  def from_observer(%{"kind" => "const", "expr" => expr}) when is_binary(expr) and expr != "" do
+    {:const, expr}
   end
 
   def from_observer(%{"kind" => "borrowed_ref", "inner" => inner} = m) do
@@ -135,7 +140,20 @@ defmodule SnakeBridge.Compiler.RustType do
     do_tokenize(rem, [{:ident, ident} | acc])
   end
 
+  defp do_tokenize(<<c, _::binary>> = bin, acc) when c >= ?0 and c <= ?9 do
+    {digits, rem} = take_digits(bin, [])
+    do_tokenize(rem, [{:int, digits} | acc])
+  end
+
   defp do_tokenize(_, _acc), do: :error
+
+  defp take_digits(<<c, rest::binary>>, acc) when (c >= ?0 and c <= ?9) or c == ?_ do
+    take_digits(rest, if(c == ?_, do: acc, else: [c | acc]))
+  end
+
+  defp take_digits(rest, acc) do
+    {acc |> Enum.reverse() |> List.to_string(), rest}
+  end
 
   defp take_ident(<<c, rest::binary>>, acc)
        when (c >= ?a and c <= ?z) or (c >= ?A and c <= ?Z) or
@@ -243,6 +261,24 @@ defmodule SnakeBridge.Compiler.RustType do
   defp parse_generic_args([{:lifetime, _}, :gt | tail], acc),
     do: {:ok, Enum.reverse(acc), tail}
 
+  defp parse_generic_args([{:int, digits}, :comma, :gt | tail], acc),
+    do: {:ok, Enum.reverse([{:const, digits} | acc]), tail}
+
+  defp parse_generic_args([{:int, digits}, :comma | tail], acc),
+    do: parse_generic_args(tail, [{:const, digits} | acc])
+
+  defp parse_generic_args([{:int, digits}, :gt | tail], acc),
+    do: {:ok, Enum.reverse([{:const, digits} | acc]), tail}
+
+  defp parse_generic_args([{:ident, b}, :comma, :gt | tail], acc) when b in ["true", "false"],
+    do: {:ok, Enum.reverse([{:const, b} | acc]), tail}
+
+  defp parse_generic_args([{:ident, b}, :comma | tail], acc) when b in ["true", "false"],
+    do: parse_generic_args(tail, [{:const, b} | acc])
+
+  defp parse_generic_args([{:ident, b}, :gt | tail], acc) when b in ["true", "false"],
+    do: {:ok, Enum.reverse([{:const, b} | acc]), tail}
+
   defp parse_generic_args(tokens, acc) do
     with {:ok, arg, rem} <- parse_type(tokens) do
       case rem do
@@ -261,6 +297,7 @@ defmodule SnakeBridge.Compiler.RustType do
   @doc "Render a canonical RustType AST to deterministic Rust syntax."
   @spec format(ast()) :: String.t()
   def format({:primitive, name}), do: name
+  def format({:const, expr}), do: expr
 
   def format({:ref, mut?, lt, inner}) do
     lt_str = if is_binary(lt) and lt != "", do: lt <> " ", else: ""
@@ -532,6 +569,7 @@ defmodule SnakeBridge.Compiler.RustType do
   defp args_equiv?(_, _), do: false
 
   defp type_equiv?({:primitive, p}, {:primitive, p}), do: true
+  defp type_equiv?({:const, c}, {:const, c}), do: true
   defp type_equiv?({:slice, a}, {:slice, b}), do: type_equiv?(a, b)
 
   defp type_equiv?({:ref, m, _, a}, {:ref, m, _, b}), do: type_equiv?(a, b)
@@ -945,6 +983,14 @@ defmodule SnakeBridge.Compiler.RustType do
 
   defp emit_decode_expr(:json_owned, val, buf, _depth) do
     "snakebridge_guest::linked::Json::read(#{val}, #{buf})"
+  end
+
+  defp emit_decode_expr({:option, :byte_slice}, val, buf, _depth) do
+    "snakebridge_guest::linked::read_option_with(#{val}, #{buf}, snakebridge_guest::linked::byte_slice)"
+  end
+
+  defp emit_decode_expr({:option, :str_ref}, val, buf, _depth) do
+    "snakebridge_guest::linked::read_option_with(#{val}, #{buf}, snakebridge_guest::linked::text_with)"
   end
 
   defp emit_decode_expr({:option, inner}, val, buf, depth) do

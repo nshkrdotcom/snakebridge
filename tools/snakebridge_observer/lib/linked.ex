@@ -155,6 +155,7 @@ defmodule SnakeBridge.Observer.Linked do
       |> Map.put(:resources, entry["resources"] || %{})
       |> Map.put(:monomorphize, entry["monomorphize"] || %{})
       |> Map.put(:rename, entry["rename"] || %{})
+      |> Map.put(:allow_deprecated, entry["allow_deprecated"] || false)
 
     LinkedFrontend.library(
       :rust,
@@ -304,38 +305,91 @@ defmodule SnakeBridge.Observer.Linked do
     types = Map.get(policy, :types, %{})
     keywords = Map.get(policy, :keywords, %{})
     conversions = Map.get(policy, :conversions, %{})
+    resources = Map.get(policy, :resources, %{})
 
-    for {[mod, sym] = route, {inputs, _out}} <- types,
-        mod == module,
-        not Enum.any?(List.wrap(inputs), &is_map/1),
+    res_by_kind =
+      Map.new(resources, fn {py_path, %{"kind" => kind}} ->
+        qualified = if String.contains?(py_path, "."), do: py_path, else: "#{module}.#{py_path}"
+        {kind, qualified}
+      end)
+
+    for {route, {inputs, _out}} <- types,
+        is_list(route) and hd(route) == module and length(route) in [2, 3],
         Map.get(conversions, route) not in [:retain, :borrow, :list] do
       kw_rules = Map.get(keywords, route, %{})
 
       kw_types =
         Map.new(kw_rules, fn
-          {k, %{"type" => t, "nullable" => true}} -> {k, "#{py_type_expr(t)} | None"}
-          {k, %{"type" => t}} -> {k, py_type_expr(t)}
+          {k, %{"type" => t, "nullable" => true}} -> {k, "#{py_type_expr(t, res_by_kind)} | None"}
+          {k, %{"type" => t}} -> {k, py_type_expr(t, res_by_kind)}
           {k, [_, _, nil]} -> {k, "int | None"}
           {k, _} -> {k, "int"}
         end)
 
-      %{
-        "id" => "#{mod}.#{sym}",
-        "module" => mod,
-        "symbol" => sym,
-        "positional" => Enum.map(List.wrap(inputs), &py_type_expr/1),
-        "keywords" => kw_types
-      }
+      extra_mods =
+        (List.wrap(inputs) ++ Map.values(kw_rules))
+        |> Enum.flat_map(&collect_handle_modules(&1, res_by_kind))
+        |> Enum.uniq()
+        |> Enum.reject(&(&1 == module))
+
+      case route do
+        [mod, sym] ->
+          %{
+            "id" => "#{mod}.#{sym}",
+            "module" => mod,
+            "symbol" => sym,
+            "positional" => Enum.map(List.wrap(inputs), &py_type_expr(&1, res_by_kind)),
+            "keywords" => kw_types,
+            "extra_modules" => extra_mods
+          }
+
+        [mod, cls, meth] ->
+          %{
+            "id" => "#{mod}.#{cls}.#{meth}",
+            "module" => mod,
+            "symbol" => "#{cls}.#{meth}",
+            "receiver" => "#{mod}.#{cls}",
+            "positional" => Enum.map(List.wrap(inputs), &py_type_expr(&1, res_by_kind)),
+            "keywords" => kw_types,
+            "extra_modules" => extra_mods
+          }
+      end
     end
   end
 
   defp build_mypy_projections(_, _), do: []
 
-  defp py_type_expr(t) when is_binary(t), do: Map.get(@snake_to_py, t, "Any")
-  defp py_type_expr(%{"list" => inner}), do: "list[#{py_type_expr(inner)}]"
-  defp py_type_expr(%{"map" => inner}), do: "dict[str, #{py_type_expr(inner)}]"
-  defp py_type_expr(%{"option" => inner}), do: "#{py_type_expr(inner)} | None"
-  defp py_type_expr(_), do: "Any"
+  defp collect_handle_modules(%{"handle" => kind}, res_by_kind) do
+    case Map.get(res_by_kind, kind) do
+      nil ->
+        []
+
+      qualified ->
+        parts = String.split(qualified, ".")
+        if length(parts) >= 2, do: [parts |> Enum.drop(-1) |> Enum.join(".")], else: []
+    end
+  end
+
+  defp collect_handle_modules(%{"type" => t}, res_by_kind),
+    do: collect_handle_modules(t, res_by_kind)
+
+  defp collect_handle_modules(%{"option" => inner}, res_by_kind),
+    do: collect_handle_modules(inner, res_by_kind)
+
+  defp collect_handle_modules(%{"list" => inner}, res_by_kind),
+    do: collect_handle_modules(inner, res_by_kind)
+
+  defp collect_handle_modules(%{"map" => inner}, res_by_kind),
+    do: collect_handle_modules(inner, res_by_kind)
+
+  defp collect_handle_modules(_, _), do: []
+
+  defp py_type_expr(t, _res_by_kind) when is_binary(t), do: Map.get(@snake_to_py, t, "Any")
+  defp py_type_expr(%{"handle" => kind}, res_by_kind), do: Map.get(res_by_kind, kind, "Any")
+  defp py_type_expr(%{"list" => inner}, r), do: "list[#{py_type_expr(inner, r)}]"
+  defp py_type_expr(%{"map" => inner}, r), do: "dict[str, #{py_type_expr(inner, r)}]"
+  defp py_type_expr(%{"option" => inner}, r), do: "#{py_type_expr(inner, r)} | None"
+  defp py_type_expr(_, _), do: "Any"
 
   defp command(exe, args, module) do
     System.cmd(exe, args)

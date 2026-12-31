@@ -952,7 +952,7 @@ fn collect_external_reexports(
             .ok_or_else(|| anyhow!("rustdoc JSON missing root"))?,
     );
     let mut mod_id = root_id;
-    for seg in scope_tail {
+    for (seg_idx, seg) in scope_tail.iter().enumerate() {
         let Some(children) = loaded
             .raw
             .pointer(&format!("/index/{mod_id}/inner/module/items"))
@@ -983,6 +983,83 @@ fn collect_external_reexports(
                         {
                             next_mod = Some(tid_str);
                             break;
+                        }
+                        // External module-alias re-export (`pub use dep::sub as alias;`)
+                        if child.get("visibility").and_then(Value::as_str) == Some("public")
+                            && !has_doc_hidden_attr(child)
+                        {
+                            if let Some(path_entry) = loaded.raw.pointer(&format!("/paths/{tid_str}"))
+                            {
+                                if path_entry.get("kind").and_then(Value::as_str) == Some("module")
+                                {
+                                    let crate_id = path_entry
+                                        .get("crate_id")
+                                        .and_then(Value::as_u64)
+                                        .unwrap_or(0);
+                                    let target_canon: Vec<String> = path_entry
+                                        .get("path")
+                                        .and_then(Value::as_array)
+                                        .map(|a| {
+                                            a.iter()
+                                                .filter_map(Value::as_str)
+                                                .map(str::to_owned)
+                                                .collect()
+                                        })
+                                        .unwrap_or_default();
+                                    let ext_path = loaded
+                                        .raw
+                                        .pointer(&format!("/external_crates/{crate_id}/path"))
+                                        .and_then(Value::as_str)
+                                        .map(PathBuf::from);
+                                    let artifact = ext_path.as_ref().and_then(|p| {
+                                        let canon = fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+                                        rmeta_map.get(&canon).cloned()
+                                    });
+                                    if let Some(art) = artifact {
+                                        if !crate_cache.contains_key(&art.package_id) {
+                                            let mut ext_pkg =
+                                                package_ctx_by_id(metadata, &art.package_id)?;
+                                            let (ext_json, ext_rmeta) = generate_rustdoc_json(
+                                                manifest, metadata, &ext_pkg, tc, rmeta_map,
+                                            )?;
+                                            ext_pkg.rmeta_hash =
+                                                art.rmeta_hash.clone().or(ext_rmeta);
+                                            let ext_loaded =
+                                                load_crate_index(&ext_json, ext_pkg)?;
+                                            crate_cache.insert(art.package_id.clone(), ext_loaded);
+                                        }
+                                        let ext_loaded =
+                                            crate_cache.get(&art.package_id).unwrap().clone();
+                                        let mut ext_scope = if target_canon.len() > 1 {
+                                            target_canon[1..].to_vec()
+                                        } else {
+                                            vec![]
+                                        };
+                                        ext_scope.extend(scope_tail[seg_idx + 1..].iter().cloned());
+                                        collect_namespace_items(
+                                            &ext_loaded,
+                                            &ext_scope,
+                                            tc,
+                                            root_alias,
+                                            items,
+                                            visited_files,
+                                        );
+                                        return collect_external_reexports(
+                                            manifest,
+                                            metadata,
+                                            tc,
+                                            &ext_loaded,
+                                            &ext_scope,
+                                            root_alias,
+                                            rmeta_map,
+                                            crate_cache,
+                                            items,
+                                            unprojected,
+                                            visited_files,
+                                        );
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1321,10 +1398,10 @@ fn build_function_item(
         )
     };
 
-    let borrowed_return = !output_val.is_null() && contains_borrowed_lifetime(output_val);
+    let borrowed_return = !output_val.is_null() && output_borrows_lifetime(loaded, output_val);
     let generic_conversion = detect_generic_conversion(generics, &inputs, output_val);
 
-    let restricted = is_unsafe || is_async || abi_non_rust || is_c_variadic || deprecated;
+    let restricted = is_unsafe || is_async || abi_non_rust || is_c_variadic;
 
     let mut loss_reasons = Vec::new();
     if is_unsafe {
@@ -1359,7 +1436,7 @@ fn build_function_item(
 
     let eligibility = if restricted || has_closure || has_raw_ptr || borrowed_return {
         "unsupported"
-    } else if generic {
+    } else if generic || deprecated {
         "needs_declaration"
     } else if owner_name.is_some() {
         "needs_handle"
@@ -1448,6 +1525,7 @@ fn build_function_item(
         "generic_conversion": generic_conversion,
         "receiver": receiver,
         "restricted": restricted,
+        "deprecated": deprecated,
         "conditions": [],
         "eligibility": eligibility,
         "loss_reasons": loss_reasons,
@@ -1705,6 +1783,21 @@ fn build_type_ast(
                         owner_canon,
                         auto,
                     ));
+                } else if let Some(c) = item.get("const") {
+                    let expr = c
+                        .get("expr")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    let val = c.get("value").and_then(Value::as_str).map(str::trim);
+                    if let Some(idx) = owner_params.iter().position(|p| p == expr) {
+                        args.push(json!({"kind": "generic", "name": expr, "binder": "owner", "index": idx, "is_const": true}));
+                    } else if let Some(idx) = method_params.iter().position(|p| p == expr) {
+                        args.push(json!({"kind": "generic", "name": expr, "binder": "method", "index": idx, "is_const": true}));
+                    } else {
+                        let rendered = val.filter(|v| !v.is_empty()).unwrap_or(expr);
+                        args.push(json!({"kind": "const", "expr": rendered}));
+                    }
                 }
             }
         }
@@ -1823,6 +1916,14 @@ fn render_generic_args(args: Option<&Value>) -> String {
     for item in list {
         if let Some(t) = item.get("type") {
             rendered.push(render_type_string(t));
+        } else if let Some(c) = item.get("const") {
+            let expr = c
+                .get("value")
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())
+                .or_else(|| c.get("expr").and_then(Value::as_str))
+                .unwrap_or("_");
+            rendered.push(expr.to_owned());
         } else if let Some(lt) = item.get("lifetime").and_then(Value::as_str) {
             // Omit lifetime args from short owned/Result spelling (matches `Result<T,String>`)
             if lt != "'_" && lt != "'static" && !lt.starts_with('\'') {
@@ -1858,6 +1959,8 @@ fn extract_type_param_names(generics: Option<&Value>) -> Vec<String> {
                 } else {
                     p.get("name").and_then(Value::as_str).map(str::to_owned)
                 }
+            } else if kind.get("const").is_some() {
+                p.get("name").and_then(Value::as_str).map(str::to_owned)
             } else {
                 None
             }
@@ -2086,6 +2189,41 @@ fn resolve_auto_monomorph_arg(
         return resolve_bounds_to_concrete(loaded, &refs);
     }
     None
+}
+
+/// Check whether a function's returned Ok value borrows a non-'static lifetime.
+/// For `Result<Ok, Err>` (including Result type aliases), `Err` is formatted to an
+/// owned String inside the call frame and never escapes, so only `Ok` is checked.
+fn output_borrows_lifetime(loaded: &LoadedCrate, ty: &Value) -> bool {
+    if let Some(rp) = ty.get("resolved_path") {
+        let (_, path, short) = resolve_path_info(loaded, rp);
+        let is_std_result = short == "Result"
+            && (path.first().map(String::as_str) == Some("core")
+                || path.first().map(String::as_str) == Some("std")
+                || path.len() == 1);
+        if is_std_result {
+            return rp
+                .pointer("/args/angle_bracketed/args/0/type")
+                .is_some_and(contains_borrowed_lifetime);
+        }
+        if let Some(id_val) = rp.get("id") {
+            let id_str = json_id_to_string(id_val);
+            if let Some(alias_ty) = loaded
+                .raw
+                .pointer(&format!("/index/{id_str}/inner/type_alias/type"))
+            {
+                if let Some(alias_rp) = alias_ty.get("resolved_path") {
+                    let alias_path = alias_rp.get("path").and_then(Value::as_str).unwrap_or("");
+                    if alias_path.rsplit("::").next() == Some("Result") {
+                        return rp
+                            .pointer("/args/angle_bracketed/args/0/type")
+                            .is_some_and(contains_borrowed_lifetime);
+                    }
+                }
+            }
+        }
+    }
+    contains_borrowed_lifetime(ty)
 }
 
 fn contains_borrowed_lifetime(ty: &Value) -> bool {
@@ -2629,6 +2767,81 @@ pub fn nested_ret(_xs: Vec<Option<i32>>) -> AliasResult<Option<Vec<bool>>> { Ok(
         assert_eq!(new_fn["owner_canon"], json!(["ast_demo", "alpha", "Widget"]));
         assert_eq!(new_fn["result_ast"]["path"], json!(["ast_demo", "alpha", "Widget"]));
         assert_eq!(new_fn["result_ast"]["args"][0]["binder"], json!("owner"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn handles_const_generics_deprecation_and_borrowed_err_semantics() {
+        let root = unique_tmp("sb-rust-s41");
+        let app_dir = root.join("s41_demo");
+        fs::create_dir_all(app_dir.join("src")).unwrap();
+        fs::write(
+            app_dir.join("Cargo.toml"),
+            r#"[package]
+name = "s41_demo"
+version = "0.1.0"
+edition = "2021"
+"#,
+        )
+        .unwrap();
+        fs::write(
+            app_dir.join("src/lib.rs"),
+            r#"pub struct CapErr<'a>(pub &'a str);
+pub struct Fixed<const CAP: usize>([u8; CAP]);
+impl<const CAP: usize> Fixed<CAP> {
+    pub fn from_text(s: &str) -> Result<Self, CapErr<'_>> {
+        let _ = s;
+        Ok(Self([0u8; CAP]))
+    }
+    pub fn size(&self) -> usize { CAP }
+}
+
+pub fn borrowed_ok(s: &str) -> Result<&str, ()> { Ok(s) }
+
+#[deprecated(note = "use modern")]
+pub fn legacy_add(a: i64, b: i64) -> i64 { a + b }
+"#,
+        )
+        .unwrap();
+
+        let status = Command::new("cargo")
+            .args(["generate-lockfile", "--manifest-path"])
+            .arg(app_dir.join("Cargo.toml"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let out_str = inspect(&app_dir.join("Cargo.toml"), "s41_demo", None).unwrap();
+        let out: Value = serde_json::from_str(&out_str).unwrap();
+        let items = out["items"].as_array().unwrap();
+
+        // Const-generic owner + Result<Self, CapErr<'_>> (Err borrows, Ok is owned!)
+        let from_text = items
+            .iter()
+            .find(|i| i["owner_name"] == "Fixed" && i["name"] == "from_text")
+            .expect("Fixed::from_text");
+        assert_eq!(from_text["owner_generics"], json!(["CAP"]));
+        assert_eq!(from_text["parameterized_owner"], json!(true));
+        assert_eq!(from_text["eligibility"], json!("needs_handle"));
+        assert_eq!(from_text["result_ast"]["args"][0]["args"][0]["name"], json!("CAP"));
+        assert_eq!(from_text["result_ast"]["args"][0]["args"][0]["binder"], json!("owner"));
+
+        // Result<&str, ()> still rejected as borrowed_return_lifetime
+        let bad = items
+            .iter()
+            .find(|i| i["name"] == "borrowed_ok")
+            .expect("borrowed_ok");
+        assert_eq!(bad["eligibility"], json!("unsupported"));
+
+        // #[deprecated] separated from restricted (explicit opt-in policy)
+        let dep = items
+            .iter()
+            .find(|i| i["name"] == "legacy_add")
+            .expect("legacy_add");
+        assert_eq!(dep["deprecated"], json!(true));
+        assert_eq!(dep["restricted"], json!(false));
+        assert_eq!(dep["eligibility"], json!("needs_declaration"));
 
         let _ = fs::remove_dir_all(&root);
     }

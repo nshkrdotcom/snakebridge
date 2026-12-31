@@ -223,7 +223,12 @@ def observe(module, qualified, annotation=_annotation):
                         "default": _default(p.default)} for p in parameters],
         "returns": annotation(signature.return_annotation),
     }]
-    result["activity"] = "async" if inspect.iscoroutinefunction(subject) else "sync"
+    if inspect.isasyncgenfunction(subject) or inspect.isgeneratorfunction(subject):
+        result["activity"] = "stream"
+    elif inspect.iscoroutinefunction(subject):
+        result["activity"] = "async"
+    else:
+        result["activity"] = "sync"
     return result
 
 

@@ -411,10 +411,21 @@ def run_mypy_oracle(
         "from __future__ import annotations",
         "from typing import Any, Literal, Sequence, Mapping",
     ]
-    modules = sorted({p["module"] for p in projections})
+    modules_set = {p["module"] for p in projections}
+    for p in projections:
+        for extra in p.get("extra_modules") or []:
+            modules_set.add(extra)
+    modules = sorted(modules_set)
     for idx, mod in enumerate(modules):
         lines.append(f"import {mod} as _mod_{idx}")
     mod_alias = {mod: f"_mod_{idx}" for idx, mod in enumerate(modules)}
+
+    def _rewrite_type_expr(ty_expr: str) -> str:
+        # Replace longest module prefixes first so `xml.etree.ElementTree.Element` -> `_mod_0.Element`
+        out = ty_expr
+        for mod in sorted(mod_alias.keys(), key=len, reverse=True):
+            out = out.replace(mod + ".", mod_alias[mod] + ".")
+        return out
 
     # Collect parameter declarations for `def _verify(...) -> None:` (Phase 1.5 harness rule:
     # typed function parameters prevent Unbound errors and keep mypy/pyright consistent)
@@ -427,6 +438,7 @@ def run_mypy_oracle(
         pid = proj["id"]
         alias = mod_alias[proj["module"]]
         sym = proj["symbol"]
+        receiver = proj.get("receiver")
         pos_types: list[str] = proj.get("positional", [])
         kw_types: dict[str, str] = proj.get("keywords", {})
         split_bool_kw = proj.get("split_bool_kw")
@@ -434,6 +446,11 @@ def run_mypy_oracle(
         variants = [("true", "True"), ("false", "False")] if split_bool_kw else [("main", None)]
         for vtag, bool_lit in variants:
             call_args = []
+            recv_name = None
+            if receiver:
+                recv_name = f"_r{p_counter}"
+                p_counter += 1
+                fn_params.append(f"{recv_name}: {_rewrite_type_expr(receiver)}")
             for ty in pos_types:
                 if ty.startswith("Literal[") and ty.endswith("]"):
                     inner = ty[len("Literal[") : -1]
@@ -442,7 +459,7 @@ def run_mypy_oracle(
                         continue
                 pname = f"_p{p_counter}"
                 p_counter += 1
-                fn_params.append(f"{pname}: {ty}")
+                fn_params.append(f"{pname}: {_rewrite_type_expr(ty)}")
                 call_args.append(pname)
             for k, ty in sorted(kw_types.items()):
                 if split_bool_kw and k == split_bool_kw and bool_lit is not None:
@@ -453,9 +470,13 @@ def run_mypy_oracle(
                 else:
                     pname = f"_p{p_counter}"
                     p_counter += 1
-                    fn_params.append(f"{pname}: {ty}")
+                    fn_params.append(f"{pname}: {_rewrite_type_expr(ty)}")
                     call_args.append(f"{k}={pname}")
-            body_lines.append((pid, vtag, f"    reveal_type({alias}.{sym}({', '.join(call_args)}))"))
+            if recv_name is not None:
+                meth = sym.split(".")[-1]
+                body_lines.append((pid, vtag, f"    reveal_type({recv_name}.{meth}({', '.join(call_args)}))"))
+            else:
+                body_lines.append((pid, vtag, f"    reveal_type({alias}.{sym}({', '.join(call_args)}))"))
 
     lines.append(f"def _verify({', '.join(fn_params)}) -> None:")
     for pid, vtag, code_line in body_lines:
@@ -537,6 +558,14 @@ def run_mypy_oracle(
             entry["ok"] = False
             entry["errors"].append({"code": code, "message": msg})
 
+    def _is_multi_type_union(raw_ty: str) -> bool:
+        if "|" not in raw_ty:
+            return False
+        arms = [a.strip() for a in raw_ty.split("|")]
+        non_none = [a for a in arms if a not in ("None", "builtins.NoneType", "NoneType")]
+        # Optional[T] (`T | None`) on a single revealed type is monomorphic, not a multi-type union.
+        return len(non_none) != 1
+
     # Post-process bool-split unions and catch-all overload fallback guardrail
     for proj in projections:
         pid = proj["id"]
@@ -547,11 +576,11 @@ def run_mypy_oracle(
         entry["revealed_normalized"] = uniq_norm
         if not uniq_raw or any(re.search(r"\bAny\b", r) for r in uniq_raw):
             entry["overload_policy"] = "unverified"
-        elif len(uniq_raw) > 1 or any("|" in r for r in uniq_raw):
+        elif len(uniq_raw) > 1 or any(_is_multi_type_union(r) for r in uniq_raw):
             entry["overload_policy"] = "union_fallback"
         # Catch-all guardrail: if a Literal discriminant (e.g. mode="rb") yielded a union
         # return type (meaning mypy fell through to a wide `mode: str` catch-all overload), flag it!
-        if proj.get("literal_discriminants") and any("|" in r for r in uniq_raw):
+        if proj.get("literal_discriminants") and any(_is_multi_type_union(r) for r in uniq_raw):
             entry["warnings"].append({
                 "reason": "catchall_overload_fallback",
                 "detail": f"Literal discriminant fell through to union return `{uniq_raw[0]}`",

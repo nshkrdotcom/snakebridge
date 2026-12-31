@@ -118,11 +118,12 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
   end
 
   defp policy_validation_sets(:rust, policy) do
-    reserved = [:documents, :resources, :monomorphize, :rename]
+    reserved = [:documents, :resources, :monomorphize, :rename, :allow_deprecated]
     route_rules = Map.drop(policy, reserved)
     monos = Map.get(policy, :monomorphize, %{})
     renames = Map.keys(Map.get(policy, :rename, %{}))
-    {Map.keys(monos) ++ renames ++ Map.get(policy, :documents, []), route_rules, []}
+    allow_dep = if is_list(policy[:allow_deprecated]), do: policy[:allow_deprecated], else: []
+    {Map.keys(monos) ++ renames ++ allow_dep ++ Map.get(policy, :documents, []), route_rules, []}
   end
 
   @impl true
@@ -345,9 +346,16 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           _ -> "invalid_reader_projection"
         end
 
-      # A single revealed result cannot rule out overlapping definitions.
-      length(item["overloads"] || []) > 1 ->
+      # Unverified multi-overload stubs remain blocked; an explicit mypy-verified
+      # monomorphic call projection may select a concrete overload safely.
+      length(item["overloads"] || []) > 1 and not mypy_verified_overload?(mypy_res) ->
         "ambiguous_stub_overload"
+
+      item["activity"] == "async" ->
+        "unsupported_async_callable"
+
+      item["activity"] == "stream" ->
+        "unsupported_stream_callable"
 
       kind == "attr" and length(rel_parts) == 2 ->
         plan_python_attr(lib, rel_parts, route, item, griffe_item, mypy_res, policy, resources)
@@ -394,10 +402,25 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
           constants
         )
 
+      kind in ["call", "method", "construct"] and item["signatures"] == "unknown" ->
+        "uninspectable_signature"
+
       true ->
         "requires_supported_python_callable"
     end
   end
+
+  defp mypy_verified_overload?(
+         %{
+           "ok" => true,
+           "overload_policy" => "monomorphic",
+           "revealed_normalized" => [_]
+         } = mypy_res
+       ) do
+    not Enum.any?(mypy_res["warnings"] || [], &(&1["reason"] == "catchall_overload_fallback"))
+  end
+
+  defp mypy_verified_overload?(_), do: false
 
   defp valid_python_route?(lib, rel_parts) do
     Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/, lib) and
@@ -748,9 +771,12 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                     for p <- parameters, not p.required or p.name in native_kw, do: p.name
 
                   members =
-                    case output_finalizer(out, resources) do
-                      nil -> nil
-                      fin -> %{"finalizer" => fin}
+                    %{}
+                    |> maybe_put("receiver_type", output_receiver_type(out, resources, lib))
+                    |> maybe_put("finalizer", output_finalizer(out, resources))
+                    |> case do
+                      m when map_size(m) == 0 -> nil
+                      m -> m
                     end
 
                   %{
@@ -905,7 +931,29 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
     end)
   end
 
+  defp output_finalizer(%{"option" => inner}, resources), do: output_finalizer(inner, resources)
   defp output_finalizer(_, _), do: nil
+
+  defp output_receiver_type(%{"handle" => kind}, resources, lib) do
+    prefix = lib <> "."
+
+    Enum.find_value(resources, fn
+      {key, %{"kind" => ^kind}} ->
+        cond do
+          String.starts_with?(key, prefix) -> String.trim_leading(key, prefix)
+          not String.contains?(key, ".") -> key
+          true -> nil
+        end
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp output_receiver_type(%{"option" => inner}, resources, lib),
+    do: output_receiver_type(inner, resources, lib)
+
+  defp output_receiver_type(_, _, _), do: nil
 
   defp maybe_put(map, _key, nil), do: map
   defp maybe_put(map, key, val), do: Map.put(map, key, val)
@@ -1667,6 +1715,9 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
       item["restricted"] ->
         "restricted_declaration"
 
+      item["deprecated"] == true and not allow_deprecated?(policy, route) ->
+        "deprecated_declaration"
+
       borrowed_return?(item) ->
         "borrowed_return_lifetime"
 
@@ -1687,6 +1738,13 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         do_plan_rust_item(lib, prefix, symbol, route, item, policy, resources, monomorphs)
     end
   end
+
+  defp allow_deprecated?(%{allow_deprecated: true}, _route), do: true
+
+  defp allow_deprecated?(%{allow_deprecated: routes}, route) when is_list(routes),
+    do: route in routes
+
+  defp allow_deprecated?(_, _), do: false
 
   defp borrowed_return?(%{"loss_reasons" => reasons}) when is_list(reasons),
     do: Enum.any?(reasons, &(&1["reason"] == "borrowed_return_lifetime"))

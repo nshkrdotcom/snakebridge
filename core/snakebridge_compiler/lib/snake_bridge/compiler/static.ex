@@ -398,7 +398,7 @@ defmodule SnakeBridge.Compiler.Static do
       end
 
     """
-    #![allow(irrefutable_let_patterns, unused_variables, dead_code)]
+    #![allow(deprecated, irrefutable_let_patterns, unused_variables, dead_code)]
     use snakebridge_guest::linked::{CopyValue, Export, Resource, Table};
     #{resource_enum}
     static EXPORTS: &[Export<ResourceSlot>] = &[

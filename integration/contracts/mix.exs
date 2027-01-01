@@ -14,7 +14,8 @@ defmodule SnakeBridge.Contracts.MixProject do
         {:sub_core, "0.2.0", path: "../../../sub/core/sub_core"},
         {:snakepit_pool, "2.0.0", path: "../../../snakepit/core/snakepit_pool"},
         {:snakebridge, "2.0.0", path: "../../apps/snakebridge"},
-        {:snakebridge_observer, "2.0.0", path: "../../tools/snakebridge_observer", only: [:dev, :test], runtime: false},
+        {:snakebridge_observer, "2.0.0",
+         path: "../../tools/snakebridge_observer", only: [:dev, :test], runtime: false},
         {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
       ]
     ]

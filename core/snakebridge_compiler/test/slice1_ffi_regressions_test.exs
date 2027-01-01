@@ -6,12 +6,30 @@ defmodule SnakeBridge.Slice1FFIRegressionsTest do
   @digest String.duplicate("a", 64)
 
   test "class and static methods bind their observed signature without requiring an instance resource" do
-    symbols = for kind <- ~w(class_method static_method) do
-      %{"identity" => ["status_codes", "Codes", kind], "kind" => kind,
-        "activity" => "sync", "origin" => ["status_codes"], "doc" => "bound code predicate",
-        "signatures" => [%{"parameters" => [%{"name" => "value", "kind" => "positional_or_keyword",
-          "type" => "int", "default" => %{"status" => "missing"}}], "returns" => "bool"}]}
-    end
+    symbols =
+      for kind <- ~w(class_method static_method) do
+        %{
+          "identity" => ["status_codes", "Codes", kind],
+          "kind" => kind,
+          "activity" => "sync",
+          "origin" => ["status_codes"],
+          "doc" => "bound code predicate",
+          "signatures" => [
+            %{
+              "parameters" => [
+                %{
+                  "name" => "value",
+                  "kind" => "positional_or_keyword",
+                  "type" => "int",
+                  "default" => %{"status" => "missing"}
+                }
+              ],
+              "returns" => "bool"
+            }
+          ]
+        }
+      end
+
     spec = LinkedFrontend.library(:python, "BoundCodes", [py_obs("status_codes", symbols)], %{})
     {:ok, plan} = Surface.plan([Map.put(spec, :preferred, Enum.map(symbols, & &1["identity"]))])
     [report] = Surface.review(plan).libraries
@@ -20,6 +38,7 @@ defmodule SnakeBridge.Slice1FFIRegressionsTest do
     [exports] = build.guest
     rows = JSON.decode!(exports.source)
     assert Enum.sort(Enum.map(rows, & &1["call_kind"])) == ~w(class_method static_method)
+
     for row <- rows do
       assert Enum.map(row["parameters"], & &1["name"]) == ["value"]
       assert hd(row["parameters"])["passing"] == "keyword"
@@ -195,8 +214,18 @@ defmodule SnakeBridge.Slice1FFIRegressionsTest do
 
     for row <- entries do
       refute Map.has_key?(row, "keywords")
-      assert Enum.all?(row["parameters"], &(Map.has_key?(&1, "kind") and &1["passing"] in ["positional", "keyword", "receiver"]))
-      assert Enum.all?(row["parameters"], fn parameter -> Enum.all?(~w(name type required nullable mode kind passing), fn key -> Map.has_key?(parameter, key) end) end)
+
+      assert Enum.all?(
+               row["parameters"],
+               &(Map.has_key?(&1, "kind") and
+                   &1["passing"] in ["positional", "keyword", "receiver"])
+             )
+
+      assert Enum.all?(row["parameters"], fn parameter ->
+               Enum.all?(~w(name type required nullable mode kind passing), fn key ->
+                 Map.has_key?(parameter, key)
+               end)
+             end)
     end
   end
 

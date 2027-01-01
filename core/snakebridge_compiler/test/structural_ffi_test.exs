@@ -390,12 +390,14 @@ defmodule SnakeBridge.StructuralFFITest do
       assert Enum.sort(Map.keys(parameter)) == ~w(kind mode name nullable passing required type)
       assert parameter["passing"] in ["positional", "keyword", "receiver"]
     end
+
     assert by_name["untyped"]["output"] == "dynamic"
 
-    assert Enum.map(by_name["typed_nested"]["parameters"], &Map.take(&1, ~w(name required type))) == [
-             %{"name" => "xs", "required" => true, "type" => %{"list" => "i64"}},
-             %{"name" => "cfg", "required" => true, "type" => %{"map" => "string"}}
-           ]
+    assert Enum.map(by_name["typed_nested"]["parameters"], &Map.take(&1, ~w(name required type))) ==
+             [
+               %{"name" => "xs", "required" => true, "type" => %{"list" => "i64"}},
+               %{"name" => "cfg", "required" => true, "type" => %{"map" => "string"}}
+             ]
 
     assert by_name["typed_nested"]["output"] == %{"tuple" => ["i64", "string"]}
     assert by_name["box_size"]["output"] == %{"tuple" => ["i64", "i64"]}

@@ -68,19 +68,31 @@ defmodule SnakeBridge.Compiler.SemanticIR do
       eligibility: Keyword.get(opts, :eligibility, :direct),
       loss_reasons: Keyword.get(opts, :loss_reasons, []),
       abi: plan.abi,
-      semantic: %{parameters: parameters, output: output, errors: errors,
-                  conversion: %{projection: projection, losses: conversion_losses(parameters, output),
-                                limits: %{depth: 32, nodes: 10_000, bytes: 1_048_576}}},
+      semantic: %{
+        parameters: parameters,
+        output: output,
+        errors: errors,
+        conversion: %{
+          projection: projection,
+          losses: conversion_losses(parameters, output),
+          limits: %{depth: 32, nodes: 10_000, bytes: 1_048_576}
+        }
+      },
       lowering: plan
     }
   end
 
   defp native_order(parameters, [%{"parameters" => signature}]) when is_list(signature) do
     positions = signature |> Enum.with_index() |> Map.new(fn {p, index} -> {p["name"], index} end)
-    parameters |> Enum.with_index() |> Enum.sort_by(fn {p, index} ->
+
+    parameters
+    |> Enum.with_index()
+    |> Enum.sort_by(fn {p, index} ->
       Map.get(positions, p.name, index)
-    end) |> Enum.map(&elem(&1, 0))
+    end)
+    |> Enum.map(&elem(&1, 0))
   end
+
   defp native_order(parameters, _), do: parameters
 
   # Only this projection resolves the native parameter convention. Every
@@ -90,42 +102,90 @@ defmodule SnakeBridge.Compiler.SemanticIR do
       case plan.signature do
         [%{"parameters" => entries}] when is_list(entries) ->
           Enum.find(entries, &(&1["name"] == parameter.name))
-        _ -> nil
+
+        _ ->
+          nil
       end
 
     receiver = language == :python and call_kind in [:method, :attr, :set_attr] and index == 0
-    kind = if language == :rust or receiver, do: "positional_only",
-              else: (signature && signature["kind"]) || "positional_only"
-    passing = cond do
-      receiver -> "receiver"
-      kind == "positional_only" -> "positional"
-      kind in ["positional_or_keyword", "keyword_only"] -> "keyword"
-      true -> raise ArgumentError, "unsupported resolved parameter kind"
-    end
+
+    kind =
+      if language == :rust or receiver,
+        do: "positional_only",
+        else: (signature && signature["kind"]) || "positional_only"
+
+    passing =
+      cond do
+        receiver -> "receiver"
+        kind == "positional_only" -> "positional"
+        kind in ["positional_or_keyword", "keyword_only"] -> "keyword"
+        true -> raise ArgumentError, "unsupported resolved parameter kind"
+      end
+
     default = if signature, do: signature["default"], else: nil
-    default = default || %{ "status" => if(parameter.required, do: "missing", else: "present_unknown") }
+
+    default =
+      default || %{"status" => if(parameter.required, do: "missing", else: "present_unknown")}
+
     unless default["status"] in ["missing", "present_unknown", "literal"],
       do: raise(ArgumentError, "invalid default evidence")
-    mode = Map.get(parameter, :mode, if(match?(%{"handle" => _}, parameter.type), do: "borrow", else: "copy"))
+
+    mode =
+      Map.get(
+        parameter,
+        :mode,
+        if(match?(%{"handle" => _}, parameter.type), do: "borrow", else: "copy")
+      )
+
     parameter
-    |> Map.merge(%{kind: kind, passing: passing, mode: mode,
-                   nullable: Map.get(parameter, :nullable, match?(%{"option" => _}, parameter.type)),
-                   default: default})
+    |> Map.merge(%{
+      kind: kind,
+      passing: passing,
+      mode: mode,
+      nullable: Map.get(parameter, :nullable, match?(%{"option" => _}, parameter.type)),
+      default: default
+    })
   end
 
   defp conversion_losses(parameters, output) do
     types = [output | Enum.map(parameters, & &1.type)]
     dynamic = Enum.any?(types, &contains_type?(&1, "dynamic"))
     float32 = Enum.any?(types, &contains_type?(&1, "f32"))
-    (if dynamic, do: [%{projection: "bounded_dynamic", integers: "signed64", floats: "finite_binary64",
-                        tuple: "list", bytearray: "bytes", map: "unordered_string_keys"}], else: []) ++
-      (if float32, do: [%{projection: "f32", rounding: "nearest_ties_even",
-                          signed_zero: "preserve", underflow: "permit", nonfinite: "refuse"}], else: [])
+
+    if(dynamic,
+      do: [
+        %{
+          projection: "bounded_dynamic",
+          integers: "signed64",
+          floats: "finite_binary64",
+          tuple: "list",
+          bytearray: "bytes",
+          map: "unordered_string_keys"
+        }
+      ],
+      else: []
+    ) ++
+      if float32,
+        do: [
+          %{
+            projection: "f32",
+            rounding: "nearest_ties_even",
+            signed_zero: "preserve",
+            underflow: "permit",
+            nonfinite: "refuse"
+          }
+        ],
+        else: []
   end
 
   defp contains_type?(type, target) when type == target, do: true
-  defp contains_type?(type, target) when is_map(type), do: Enum.any?(Map.values(type), &contains_type?(&1, target))
-  defp contains_type?(type, target) when is_list(type), do: Enum.any?(type, &contains_type?(&1, target))
+
+  defp contains_type?(type, target) when is_map(type),
+    do: Enum.any?(Map.values(type), &contains_type?(&1, target))
+
+  defp contains_type?(type, target) when is_list(type),
+    do: Enum.any?(type, &contains_type?(&1, target))
+
   defp contains_type?(_, _), do: false
 
   def linked_projection(ir, name, source, evidence, doc) do
@@ -188,7 +248,9 @@ defmodule SnakeBridge.Compiler.SemanticIR do
   def binding_index(rows) do
     Map.new(rows, fn row ->
       ids = identity(row.ir)
-      {%{"operation_id" => ids.operation_id, "interface_hash" => ids.interface_id}, ids.binding_id}
+
+      {%{"operation_id" => ids.operation_id, "interface_hash" => ids.interface_id},
+       ids.binding_id}
     end)
   end
 

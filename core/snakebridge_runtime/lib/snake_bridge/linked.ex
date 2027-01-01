@@ -40,7 +40,11 @@ defmodule SnakeBridge.Linked do
 
   @impl true
   def validate_result(%{spec: spec}, v),
-    do: if(supported?(spec) and Value.validate(v) == :ok and valid?(spec["output"], v, 32), do: :ok, else: :error)
+    do:
+      if(supported?(spec) and Value.validate(v) == :ok and valid?(spec["output"], v, 32),
+        do: :ok,
+        else: :error
+      )
 
   @doc "Return true when the output type directly or optionally produces a Handle."
   def returns_handle?(%{"handle" => _}), do: true
@@ -72,11 +76,13 @@ defmodule SnakeBridge.Linked do
   defp parameters?(values, rules) do
     Enum.reduce_while(rules, {values, false}, fn rule, {left, hole} ->
       positional = rule["passing"] == "positional"
+
       case Map.fetch(left, rule["name"]) do
         :error ->
           if rule["required"], do: {:halt, :error}, else: {:cont, {left, hole or positional}}
+
         {:ok, value} ->
-          if (not (hole and positional)) and parameter?(rule, value),
+          if not (hole and positional) and parameter?(rule, value),
             do: {:cont, {Map.delete(left, rule["name"]), hole}},
             else: {:halt, :error}
       end
@@ -111,9 +117,11 @@ defmodule SnakeBridge.Linked do
       Enum.uniq_by(rules, & &1["name"]) == rules and
       not Map.has_key?(spec, "keywords") and
       Enum.all?(Enum.with_index(rules), fn {rule, index} ->
-        rule["passing"] != "receiver" or (index == 0 and rule["required"] and call_kind in ["method", "attr", "set_attr"])
+        rule["passing"] != "receiver" or
+          (index == 0 and rule["required"] and call_kind in ["method", "attr", "set_attr"])
       end) and
-      (lang != "rust" or Enum.all?(rules, &(&1["kind"] == "positional_only" and &1["passing"] == "positional"))) and
+      (lang != "rust" or
+         Enum.all?(rules, &(&1["kind"] == "positional_only" and &1["passing"] == "positional"))) and
       type_spec?(output, 32) and
       output_handle_shape?(output)
   end
@@ -143,8 +151,12 @@ defmodule SnakeBridge.Linked do
   defp valid_nullable?(%{"nullable" => n}), do: is_boolean(n)
   defp valid_nullable?(_), do: false
 
-  defp valid_passing?(%{"kind" => "positional_only", "passing" => p}), do: p in ["positional", "receiver"]
-  defp valid_passing?(%{"kind" => k, "passing" => "keyword"}), do: k in ["positional_or_keyword", "keyword_only"]
+  defp valid_passing?(%{"kind" => "positional_only", "passing" => p}),
+    do: p in ["positional", "receiver"]
+
+  defp valid_passing?(%{"kind" => k, "passing" => "keyword"}),
+    do: k in ["positional_or_keyword", "keyword_only"]
+
   defp valid_passing?(_), do: false
 
   defp valid_bounds?(%{"min" => lo, "max" => hi}, t) when is_integer(lo) and is_integer(hi) do
@@ -228,6 +240,7 @@ defmodule SnakeBridge.Linked do
   defp valid?(_, _, depth) when depth < 0, do: false
   defp valid?("unit", nil, _), do: true
   defp valid?("boolean", v, _), do: is_boolean(v)
+
   defp valid?("f32", v, _) when is_float(v) do
     try do
       <<rounded::float-32>> = <<v::float-32>>
@@ -237,6 +250,7 @@ defmodule SnakeBridge.Linked do
       MatchError -> false
     end
   end
+
   defp valid?("f64", v, _), do: is_float(v)
   defp valid?(%{"positive" => _, "max" => n}, v, _), do: is_integer(v) and v > 0 and v <= n
   defp valid?(%{"json_document" => repr}, v, depth), do: valid?(repr, v, depth)

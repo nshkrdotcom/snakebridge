@@ -116,67 +116,120 @@ defmodule SnakeBridge.Launch do
 
   defp binding_path?(p) do
     case p.binding do
-      {:local, path} -> absolute?(path)
+      {:local, path} ->
+        absolute?(path)
+
       {:remote, %{manifest: manifest, transport: transport} = paths} ->
         map_size(paths) == 2 and target_absolute?(manifest) and target_absolute?(transport)
-      _ -> false
+
+      _ ->
+        false
     end
   end
 
   defp manifest_shape(m, p) when is_map(m) do
-    valid = Enum.sort(Map.keys(m)) == ~w(contracts environment executable_sha256 files handler language provenance schema target) and
-      m["schema"] === 3 and m["language"] == p.language and identifier?(m["target"], 256) and
-      sha?(m["executable_sha256"]) and contracts?(m["contracts"]) and provenance?(m["provenance"]) and
-      policy?(m["language"], m["contracts"]["binding_abi"], m["handler"]) and
-      manifest_files?(m, p) and environment_shape(m["environment"], p.language) and application_profile?(m)
+    valid =
+      Enum.sort(Map.keys(m)) ==
+        ~w(contracts environment executable_sha256 files handler language provenance schema target) and
+        m["schema"] === 3 and m["language"] == p.language and identifier?(m["target"], 256) and
+        sha?(m["executable_sha256"]) and contracts?(m["contracts"]) and
+        provenance?(m["provenance"]) and
+        policy?(m["language"], m["contracts"]["binding_abi"], m["handler"]) and
+        manifest_files?(m, p) and environment_shape(m["environment"], p.language) and
+        application_profile?(m)
+
     if valid, do: :ok, else: error(:invalid_manifest)
   end
+
   defp manifest_shape(_, _), do: error(:invalid_manifest)
-  defp application_profile?(%{"handler" => %{"allowed_access_profiles" => ["constrained_service"]},
-      "environment" => %{"files" => files}}), do: sha?(files["snakebridge_application.py"])
+
+  defp application_profile?(%{
+         "handler" => %{"allowed_access_profiles" => ["constrained_service"]},
+         "environment" => %{"files" => files}
+       }),
+       do: sha?(files["snakebridge_application.py"])
+
   defp application_profile?(_), do: true
 
-  defp contracts?(c) when is_map(c), do: Enum.sort(Map.keys(c)) == ~w(binding_abi guest_message handler_abi value_encoding) and
-    c["guest_message"] === 4 and c["value_encoding"] == "pg3/1" and c["handler_abi"] == "snakepit.handler/2" and
-    c["binding_abi"] in ~w(snakebridge.owned/3 snakebridge.python/2)
+  defp contracts?(c) when is_map(c),
+    do:
+      Enum.sort(Map.keys(c)) == ~w(binding_abi guest_message handler_abi value_encoding) and
+        c["guest_message"] === 4 and c["value_encoding"] == "pg3/1" and
+        c["handler_abi"] == "snakepit.handler/2" and
+        c["binding_abi"] in ~w(snakebridge.owned/3 snakebridge.python/2)
+
   defp contracts?(_), do: false
-  defp provenance?(p) when is_map(p), do: Enum.sort(Map.keys(p)) == ~w(bridge_guest_sdk_version compiler_id pit_guest_sdk_version plan_id plan_schema) and
-    sha?(p["plan_id"]) and p["plan_schema"] == "snakebridge.surface/3" and p["compiler_id"] == "snakebridge.compiler/5" and
-    p["pit_guest_sdk_version"] == "2.0.0" and p["bridge_guest_sdk_version"] == "2.0.0"
+
+  defp provenance?(p) when is_map(p),
+    do:
+      Enum.sort(Map.keys(p)) ==
+        ~w(bridge_guest_sdk_version compiler_id pit_guest_sdk_version plan_id plan_schema) and
+        sha?(p["plan_id"]) and p["plan_schema"] == "snakebridge.surface/3" and
+        p["compiler_id"] == "snakebridge.compiler/5" and
+        p["pit_guest_sdk_version"] == "2.0.0" and p["bridge_guest_sdk_version"] == "2.0.0"
+
   defp provenance?(_), do: false
-  @limits %{"frame_bytes" => 8_388_608, "wire_nodes" => 131_072, "wire_depth" => 112,
-    "metadata_field_bytes" => 1_048_576, "metadata_total_bytes" => 2_097_152,
-    "value_nodes" => 10_000, "value_bytes" => 1_048_576, "value_depth" => 32,
-    "argument_slots" => 64, "payload_handles" => 64, "live_handles" => 32, "scopes" => 1,
-    "release_batch_handles" => 32}
+
+  @limits %{
+    "frame_bytes" => 8_388_608,
+    "wire_nodes" => 131_072,
+    "wire_depth" => 112,
+    "metadata_field_bytes" => 1_048_576,
+    "metadata_total_bytes" => 2_097_152,
+    "value_nodes" => 10_000,
+    "value_bytes" => 1_048_576,
+    "value_depth" => 32,
+    "argument_slots" => 64,
+    "payload_handles" => 64,
+    "live_handles" => 32,
+    "scopes" => 1,
+    "release_batch_handles" => 32
+  }
   defp policy?(language, abi, h) when is_map(h) do
-    with true <- Enum.sort(Map.keys(h)) == ~w(allowed_access_profiles capabilities configured_hard_ms session_principal_policy_ref supported_limits),
-      [profile] <- h["allowed_access_profiles"],
-      true <- (abi == "snakebridge.owned/3" and profile == "contract_bound") or
-        (language == "python" and abi == "snakebridge.python/2" and profile in ~w(contract_bound constrained_service trusted_dynamic)),
-      %{"copied" => true, "serial" => true, "scoped_buffer" => resources} = caps <- h["capabilities"],
-      true <- map_size(caps) == 3 and is_boolean(resources) and (profile != "constrained_service" or not resources),
-      hard when is_integer(hard) and hard > 0 and hard <= 86_400_000 <- h["configured_hard_ms"],
-      true <- identifier?(h["session_principal_policy_ref"], 256),
-      limits when is_map(limits) <- h["supported_limits"],
-      max = if(abi == "snakebridge.python/2", do: Map.merge(@limits, %{"live_handles" => 1024, "scopes" => 4096}), else: @limits),
-      true <- Enum.sort(Map.keys(limits)) == Enum.sort(Map.keys(max)) do
+    with true <-
+           Enum.sort(Map.keys(h)) ==
+             ~w(allowed_access_profiles capabilities configured_hard_ms session_principal_policy_ref supported_limits),
+         [profile] <- h["allowed_access_profiles"],
+         true <-
+           (abi == "snakebridge.owned/3" and profile == "contract_bound") or
+             (language == "python" and abi == "snakebridge.python/2" and
+                profile in ~w(contract_bound constrained_service trusted_dynamic)),
+         %{"copied" => true, "serial" => true, "scoped_buffer" => resources} = caps <-
+           h["capabilities"],
+         true <-
+           map_size(caps) == 3 and is_boolean(resources) and
+             (profile != "constrained_service" or not resources),
+         hard when is_integer(hard) and hard > 0 and hard <= 86_400_000 <- h["configured_hard_ms"],
+         true <- identifier?(h["session_principal_policy_ref"], 256),
+         limits when is_map(limits) <- h["supported_limits"],
+         max =
+           if(abi == "snakebridge.python/2",
+             do: Map.merge(@limits, %{"live_handles" => 1024, "scopes" => 4096}),
+             else: @limits
+           ),
+         true <- Enum.sort(Map.keys(limits)) == Enum.sort(Map.keys(max)) do
       Enum.all?(max, fn {key, cap} ->
         if key in ~w(live_handles scopes payload_handles) and not resources,
-          do: limits[key] === 0, else: is_integer(limits[key]) and limits[key] in 1..cap
+          do: limits[key] === 0,
+          else: is_integer(limits[key]) and limits[key] in 1..cap
       end)
     else
       _ -> false
     end
   end
+
   defp policy?(_, _, _), do: false
 
   defp manifest_files?(m, p) do
     generated = m["handler"]["allowed_access_profiles"] == ["contract_bound"]
-    is_map(m["files"]) and Enum.sort(Map.keys(m["files"])) == if(generated, do: ~w(exports.json wrapper.ex), else: []) and
+
+    is_map(m["files"]) and
+      Enum.sort(Map.keys(m["files"])) == if(generated, do: ~w(exports.json wrapper.ex), else: []) and
       Enum.all?(Map.values(m["files"]), &sha?/1) and
-      (if generated, do: m["files"]["exports.json"] == p.digest,
-       else: sha256(["snakebridge.runtime-release/1", <<0>>, m["provenance"]["plan_id"]]) == p.digest)
+      if generated,
+        do: m["files"]["exports.json"] == p.digest,
+        else:
+          sha256(["snakebridge.runtime-release/1", <<0>>, m["provenance"]["plan_id"]]) == p.digest
   end
 
   defp profile_exports(m, p) do
@@ -184,28 +237,49 @@ defmodule SnakeBridge.Launch do
       {:ok, []}
     else
       with {:ok, exports} <- read(p.exports, @metadata_limit, "exports"),
-        :ok <- matches(exports, p.digest, "exports"),
-        {:ok, entries} <- json(exports, :invalid_exports),
-        :ok <- profile_table(entries, p.language, m["contracts"]["binding_abi"]) do
+           :ok <- matches(exports, p.digest, "exports"),
+           {:ok, entries} <- json(exports, :invalid_exports),
+           :ok <- profile_table(entries, p.language, m["contracts"]["binding_abi"]) do
         {:ok, entries}
       end
     end
   end
-  defp profile_table(entries, language, "snakebridge.owned/3"), do: export_table(entries, language)
-  defp profile_table(%{"schema" => "snakebridge.python.exports/2", "generation_id" => id, "exports" => entries} = table, "python", "snakebridge.python/2") do
-    if map_size(table) == 3 and identifier?(id, 256) and is_list(entries) and length(entries) in 1..4096 and
-      Enum.all?(entries, &reflection_entry?/1) and
-      length(Enum.uniq_by(entries, &{&1["operation_id"], &1["interface_id"]})) == length(entries),
-      do: :ok, else: error(:invalid_exports)
+
+  defp profile_table(entries, language, "snakebridge.owned/3"),
+    do: export_table(entries, language)
+
+  defp profile_table(
+         %{
+           "schema" => "snakebridge.python.exports/2",
+           "generation_id" => id,
+           "exports" => entries
+         } = table,
+         "python",
+         "snakebridge.python/2"
+       ) do
+    if map_size(table) == 3 and identifier?(id, 256) and is_list(entries) and
+         length(entries) in 1..4096 and
+         Enum.all?(entries, &reflection_entry?/1) and
+         length(Enum.uniq_by(entries, &{&1["operation_id"], &1["interface_id"]})) ==
+           length(entries), do: :ok, else: error(:invalid_exports)
   end
+
   defp profile_table(_, _, _), do: error(:invalid_exports)
+
   defp reflection_entry?(e) when is_map(e) do
-    Enum.sort(Map.keys(e)) == ~w(binding_id interface_id kind module name operation_id path receiver) and
-      Enum.all?(~w(binding_id interface_id operation_id), &sha?(e[&1])) and identifier?(e["name"], 120) and is_boolean(e["receiver"]) and
+    Enum.sort(Map.keys(e)) ==
+      ~w(binding_id interface_id kind module name operation_id path receiver) and
+      Enum.all?(~w(binding_id interface_id operation_id), &sha?(e[&1])) and
+      identifier?(e["name"], 120) and is_boolean(e["receiver"]) and
       e["kind"] in ~w(call construct class_method static_method get method attr set_attr) and
-      (if e["receiver"], do: is_nil(e["module"]) or identifier?(e["module"], 1024), else: identifier?(e["module"], 1024)) and
-      is_list(e["path"]) and length(e["path"]) in 1..32 and Enum.all?(e["path"], &identifier?(&1, 1024))
+      if(e["receiver"],
+        do: is_nil(e["module"]) or identifier?(e["module"], 1024),
+        else: identifier?(e["module"], 1024)
+      ) and
+      is_list(e["path"]) and length(e["path"]) in 1..32 and
+      Enum.all?(e["path"], &identifier?(&1, 1024))
   end
+
   defp reflection_entry?(_), do: false
   defp sha256(data), do: :crypto.hash(:sha256, data) |> Base.encode16(case: :lower)
 
@@ -496,8 +570,11 @@ defmodule SnakeBridge.Launch do
       is_binary(value) and byte_size(value) in 1..max and String.valid?(value) and
         not String.contains?(value, <<0>>)
 
-  defp absolute?(value), do: identifier?(value, 4096) and Path.type(value) == :absolute and
-    Enum.all?(Path.split(value), &(&1 not in [".", ".."]))
+  defp absolute?(value),
+    do:
+      identifier?(value, 4096) and Path.type(value) == :absolute and
+        Enum.all?(Path.split(value), &(&1 not in [".", ".."]))
+
   # The controller's path parser cannot classify the other supported target OS.
   defp target_absolute?(value),
     do:
@@ -507,6 +584,7 @@ defmodule SnakeBridge.Launch do
 
   defp plain_parents(path) do
     parent = Path.dirname(path)
+
     case File.lstat(parent) do
       {:ok, %{type: :directory}} when parent == path -> :ok
       {:ok, %{type: :directory}} -> plain_parents(parent)

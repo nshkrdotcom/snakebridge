@@ -36,7 +36,11 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
               Map.merge(m["resolution"], Map.take(m, ~w(namespace sources module_conditions)))
               |> Map.put("unresolved", exports)
             end),
-          else: Enum.map(modules, &Map.take(&1, ~w(root environment interpreter_sha256 authoring_environment)))
+          else:
+            Enum.map(
+              modules,
+              &Map.take(&1, ~w(root environment interpreter_sha256 authoring_environment))
+            )
         ),
       "coverage" =>
         if(language == :python,
@@ -491,7 +495,7 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
                 %{name: "self", type: %{"handle" => rkind}, required: true, mode: "borrow"}
               ],
               output: out,
-                members: members,
+              members: members,
               overload_policy: :monomorphic
             }
 
@@ -582,10 +586,27 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
         # The observed class-bound signature already excludes cls; a static
         # signature never has an instance receiver. Reuse the same reviewed
         # scalar/optional/conversion planner with the declaring Self context.
-        case plan_python_call(lib, route, item, griffe_item, mypy_res, policy,
-               rules, resources, constants, cls_name) do
-          plan when is_map(plan) -> Map.put(plan, :call_kind, if(static_kind == "class_method", do: :class_method, else: :static_method))
-          reason -> reason
+        case plan_python_call(
+               lib,
+               route,
+               item,
+               griffe_item,
+               mypy_res,
+               policy,
+               rules,
+               resources,
+               constants,
+               cls_name
+             ) do
+          plan when is_map(plan) ->
+            Map.put(
+              plan,
+              :call_kind,
+              if(static_kind == "class_method", do: :class_method, else: :static_method)
+            )
+
+          reason ->
+            reason
         end
 
       {"method", %{"kind" => rkind}} ->
@@ -717,8 +738,11 @@ defmodule SnakeBridge.Compiler.LinkedFrontend do
 
               mypy_out =
                 case mypy_res && mypy_res["revealed_normalized"] do
-                  [single] -> resolve_static_domain(single, preferences, resources, lib, owner_cls)
-                  _ -> nil
+                  [single] ->
+                    resolve_static_domain(single, preferences, resources, lib, owner_cls)
+
+                  _ ->
+                    nil
                 end
 
               griffe_out =

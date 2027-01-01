@@ -23,7 +23,11 @@ defmodule SnakeBridge.AdmissionTest do
            namespace: "custom",
            name: "call",
            payload: nil,
-           ref: OperationRef.new("op", "ed33f8b12cf979bc58b40ac9c4f668ba2c447a5fd090646c12edc3b476764df5")
+           ref:
+             OperationRef.new(
+               "op",
+               "ed33f8b12cf979bc58b40ac9c4f668ba2c447a5fd090646c12edc3b476764df5"
+             )
          }, nil}
 
     def validate_result(_, _), do: :ok
@@ -49,9 +53,18 @@ defmodule SnakeBridge.AdmissionTest do
   defp canonical(spec) do
     Map.update!(spec, "parameters", fn parameters ->
       Enum.map(parameters, fn parameter ->
-        Map.merge(%{"nullable" => false, "mode" => "copy", "kind" => "positional_only", "passing" => "positional"}, parameter)
+        Map.merge(
+          %{
+            "nullable" => false,
+            "mode" => "copy",
+            "kind" => "positional_only",
+            "passing" => "positional"
+          },
+          parameter
+        )
       end)
     end)
+  end
 
   test "direct Rust and explicitly referenced lowering never invoke executor" do
     ctx = context()
@@ -76,13 +89,25 @@ defmodule SnakeBridge.AdmissionTest do
     refute_received {:invoked, _}
 
     assert %{status: :completed} =
-             Runtime.call(ctx, OperationRef.new("op", "587e4c15aa26b344725a50c600cd2d365a5b8ee8787f0412607ad391f1637212"), %{"arg0" => 1}, :copy)
+             Runtime.call(
+               ctx,
+               OperationRef.new(
+                 "op",
+                 "587e4c15aa26b344725a50c600cd2d365a5b8ee8787f0412607ad391f1637212"
+               ),
+               %{"arg0" => 1},
+               :copy
+             )
 
     assert_receive {:invoked, %{operation: %Snakepit.Core.Invocation{}}}
   end
 
   test "reviewed retain uses scope under default or ref policy and refuses strict copy" do
-    ref = OperationRef.new("retain", "c158187c49e0ce927fe0848651efa5954b781eec0acd9b66f605f7cc2a3c1bd9")
+    ref =
+      OperationRef.new(
+        "retain",
+        "c158187c49e0ce927fe0848651efa5954b781eec0acd9b66f605f7cc2a3c1bd9"
+      )
 
     for policy <- [:copy, :ref] do
       ctx = context(scope: scope(), result_policy: policy)
@@ -109,7 +134,13 @@ defmodule SnakeBridge.AdmissionTest do
 
   test "invalid scope and excessive semantic values reject before the executor" do
     ctx = context()
-    reference = OperationRef.new("retain", "c158187c49e0ce927fe0848651efa5954b781eec0acd9b66f605f7cc2a3c1bd9")
+
+    reference =
+      OperationRef.new(
+        "retain",
+        "c158187c49e0ce927fe0848651efa5954b781eec0acd9b66f605f7cc2a3c1bd9"
+      )
+
     invalid = %{scope() | generation: -1}
 
     handle = %Snakepit.Core.Handle{
@@ -154,12 +185,31 @@ defmodule SnakeBridge.AdmissionTest do
     assert %{status: :rejected, error: %{code: :scope_required}} =
              Runtime.invoke(ref_ctx, descriptor, [], %{})
 
-    ref = OperationRef.new("op", "587e4c15aa26b344725a50c600cd2d365a5b8ee8787f0412607ad391f1637212")
+    ref =
+      OperationRef.new("op", "587e4c15aa26b344725a50c600cd2d365a5b8ee8787f0412607ad391f1637212")
+
     assert %{status: :rejected, error: %{code: :scope_required}} =
              Runtime.call(ref_ctx, ref, {:python, [], []}, :dynamic)
+
     refute_received {:invoked, _}
-    assert %{status: :completed} = Runtime.call(%{ref_ctx | scope: scope()}, ref, {:python, [], [{"first", 1}, {"second", nil}]}, :dynamic)
-    assert_receive {:invoked, %{operation: %{input: %{"result_policy" => "ref", "kwargs" => [["first", 1], ["second", nil]]}}}}
+
+    assert %{status: :completed} =
+             Runtime.call(
+               %{ref_ctx | scope: scope()},
+               ref,
+               {:python, [], [{"first", 1}, {"second", nil}]},
+               :dynamic
+             )
+
+    assert_receive {:invoked,
+                    %{
+                      operation: %{
+                        input: %{
+                          "result_policy" => "ref",
+                          "kwargs" => [["first", 1], ["second", nil]]
+                        }
+                      }
+                    }}
   end
 
   test "text is validated without coercing opaque bytes or foreign handle shape" do
@@ -172,7 +222,8 @@ defmodule SnakeBridge.AdmissionTest do
         "language" => "python",
         "name" => "copy"
       },
-      ref: OperationRef.new("op", "587e4c15aa26b344725a50c600cd2d365a5b8ee8787f0412607ad391f1637212")
+      ref:
+        OperationRef.new("op", "587e4c15aa26b344725a50c600cd2d365a5b8ee8787f0412607ad391f1637212")
     }
 
     definition = Map.update!(definition, :spec, &canonical/1)
@@ -185,7 +236,8 @@ defmodule SnakeBridge.AdmissionTest do
     end
 
     shared = %Snakepit.Core.Definition{
-      ref: OperationRef.new("op", "587e4c15aa26b344725a50c600cd2d365a5b8ee8787f0412607ad391f1637212"),
+      ref:
+        OperationRef.new("op", "587e4c15aa26b344725a50c600cd2d365a5b8ee8787f0412607ad391f1637212"),
       binding_id: "implementation",
       adapter: SnakeBridge.Authority,
       spec: %{
@@ -215,6 +267,8 @@ defmodule SnakeBridge.AdmissionTest do
             "output" => "bytes"
         }
     }
+
+    bytes = Map.update!(bytes, :spec, &canonical/1)
 
     assert {:ok, _} =
              SnakeBridge.Linked.lower(bytes, %{"value" => %Value.Bytes{data: bad}}, false)
@@ -273,7 +327,12 @@ defmodule SnakeBridge.AdmissionTest do
       "output" => %{"handle" => "gz_encoder"}
     }
 
-    defn = %{spec: canonical(spec), ref: OperationRef.new("op", "587e4c15aa26b344725a50c600cd2d365a5b8ee8787f0412607ad391f1637212")}
+    defn = %{
+      spec: canonical(spec),
+      ref:
+        OperationRef.new("op", "587e4c15aa26b344725a50c600cd2d365a5b8ee8787f0412607ad391f1637212")
+    }
+
     assert SnakeBridge.Linked.returns_handle?(spec["output"])
     assert SnakeBridge.Linked.handle_slots(spec["parameters"], "consume") == ["self"]
 
@@ -299,7 +358,14 @@ defmodule SnakeBridge.AdmissionTest do
       "output" => "dynamic"
     }
 
-    defn = %{spec: canonical(spec), ref: OperationRef.new("op_dyn", "5c47662bc68e81a7e6496b0f090ee97a6d2f3f266a72fafae6d9736495063e09")}
+    defn = %{
+      spec: canonical(spec),
+      ref:
+        OperationRef.new(
+          "op_dyn",
+          "5c47662bc68e81a7e6496b0f090ee97a6d2f3f266a72fafae6d9736495063e09"
+        )
+    }
 
     for ok_val <- [
           nil,

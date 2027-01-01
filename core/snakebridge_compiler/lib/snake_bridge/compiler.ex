@@ -484,10 +484,16 @@ defmodule SnakeBridge.Compiler do
   defp definition(%{receiver?: true} = binding) do
     ref = inspect(reference(SemanticIR.identity(binding.ir)))
     origin = Enum.join(binding.symbol.identity, ".")
-    wrapper(binding.name, "context, receiver, args, kwargs",
-      ", Snakepit.Core.Handle.t(), list(), map() | list()", "Snakepit.Core.Value.t()",
-      "Calls #{origin} on the same scoped receiver. Omitted arguments remain absent; nil means Python None.\n\n" <> (binding.symbol.doc || ""),
-      "SnakeBridge.Runtime.call(context, #{ref}, {:python, receiver, args, kwargs}, :dynamic)")
+
+    wrapper(
+      binding.name,
+      "context, receiver, args, kwargs",
+      ", Snakepit.Core.Handle.t(), list(), map() | list()",
+      "Snakepit.Core.Value.t()",
+      "Calls #{origin} on the same scoped receiver. Omitted arguments remain absent; nil means Python None.\n\n" <>
+        (binding.symbol.doc || ""),
+      "SnakeBridge.Runtime.call(context, #{ref}, {:python, receiver, args, kwargs}, :dynamic)"
+    )
   end
 
   defp definition(binding) do

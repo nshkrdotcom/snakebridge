@@ -42,7 +42,9 @@ defmodule SnakeBridge.Compiler.PublicAPI do
   end
 
   defp shape(%{ir: %{language: :python}, symbol: symbol} = p, "args_kwargs"),
-    do: {:ok, %{p | fixed: nil, arity: if(symbol.kind in [:method, :attr, :set_attr], do: 4, else: 3)}}
+    do:
+      {:ok,
+       %{p | fixed: nil, arity: if(symbol.kind in [:method, :attr, :set_attr], do: 4, else: 3)}}
 
   defp shape(%{ir: %{language: :python}, symbol: symbol} = p, "positional") do
     case Compiler.fixed_args(symbol) do

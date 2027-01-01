@@ -61,7 +61,11 @@ defmodule PooledConsumer do
 
   defp with_member(profile, custody, name, check) do
     record = Path.join(custody.record, name <> ".json")
-    {:ok, pid} = Direct.start_link(FixtureInstallation.options(profile: profile, custody: %{custody | record: record}))
+
+    {:ok, pid} =
+      Direct.start_link(
+        FixtureInstallation.options(profile: profile, custody: %{custody | record: record})
+      )
 
     try do
       :ok = Direct.await_ready(pid, 10_000)

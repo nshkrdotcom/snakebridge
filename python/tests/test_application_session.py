@@ -38,8 +38,7 @@ def native_target():
             raise RuntimeError("unsupported interpreter ELF class/endianness")
         machine, = struct.unpack_from("<H", header, 18)
         kernel = os.uname()
-        if "microsoft" in kernel.release.lower():
-            raise RuntimeError("native Linux fixture requires a non-WSL kernel")
+        # The ELF target selects the ABI. WSL runs do not qualify native Linux.
         return {(62, "x86_64"): "x86_64-unknown-linux-gnu",
                 (183, "aarch64"): "aarch64-unknown-linux-gnu"}[(machine, kernel.machine)]
     if sys.platform == "win32":

@@ -95,6 +95,17 @@ defmodule SnakeBridge.Compiler.Schema do
   ]
 
   def version, do: "snakebridge.schema/2"
+  # Native call placement affects lowering only. Keep ownership, omission, and defaults.
+  def projection(%{parameters: params} = semantic) when is_list(params) do
+    fields =
+      Enum.map(params, fn
+        %{} = field -> Map.drop(field, [:kind, :passing])
+        other -> other
+      end)
+
+    %{schema: version(), contract: %{semantic | parameters: fields}}
+  end
+
   def projection(semantic), do: %{schema: version(), contract: semantic}
 
   @doc "Review one declared callable against captured native evidence before selection."

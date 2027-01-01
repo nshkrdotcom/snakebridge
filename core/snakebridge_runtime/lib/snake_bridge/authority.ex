@@ -16,7 +16,8 @@ defmodule SnakeBridge.Authority do
           binding_id: row.binding_id,
           adapter: __MODULE__,
           spec: row.spec,
-          result: if(row.spec.native[:abi] == 2 and not row.spec.shared, do: :dynamic, else: :copy)
+          result:
+            if(row.spec.native[:abi] == 2 and not row.spec.shared, do: :dynamic, else: :copy)
         }
       end
 
@@ -50,12 +51,18 @@ defmodule SnakeBridge.Authority do
          %Definition{ref: ref, spec: %{native: %{abi: 2} = desc}},
          %{"args" => args, "kwargs" => pairs} = input,
          scoped
-       ) when is_list(args) and is_list(pairs) do
+       )
+       when is_list(args) and is_list(pairs) do
     mode = Map.get(input, "result_policy", "copy")
     instance = desc.kind in [:method, :attr, :set_attr]
-    expected = ["args", "kwargs"] ++ if(Map.has_key?(input, "result_policy"), do: ["result_policy"], else: []) ++
-      if(instance, do: ["receiver"], else: [])
+
+    expected =
+      ["args", "kwargs"] ++
+        if(Map.has_key?(input, "result_policy"), do: ["result_policy"], else: []) ++
+        if(instance, do: ["receiver"], else: [])
+
     desc = if instance, do: Map.put(desc, :receiver, input["receiver"]), else: desc
+
     with true <- Enum.sort(Map.keys(input)) == Enum.sort(expected),
          true <- mode in ~w(copy strict_copy ref) and (mode != "ref" or scoped),
          {:ok, %Operation{ref: ^ref} = op} <- Python.lower(desc, args, pairs) do

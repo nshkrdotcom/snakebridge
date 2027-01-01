@@ -72,13 +72,21 @@ defmodule Mix.Tasks.Snakebridge.Bind do
     compile = fn
       %{report: %{kind: "runtime_profile"} = report, elixir: [], guest: []} ->
         entry = Enum.find(entries, &(&1["module"] == report.module))
-        {entry, Linked.prepare_runtime(entry, root), nil, nil, Linked.approved(report, entry, root)}
+
+        {entry, Linked.prepare_runtime(entry, root), nil, nil,
+         Linked.approved(report, entry, root)}
+
       %{report: report, elixir: [wrapper], guest: [exports | source]} ->
         entry = Enum.find(entries, &(&1["module"] == report.module))
         native = fn artifact -> Path.join([dir, "native", artifact.path]) end
-        {launcher, _pre_sign_hash} = Linked.build_guest(entry, root, Enum.map(source, native), report)
+
+        {launcher, _pre_sign_hash} =
+          Linked.build_guest(entry, root, Enum.map(source, native), report)
+
         launcher = Linked.finalize_guest(entry, launcher, root)
-        {entry, launcher, Path.join([dir, "lib", wrapper.path]), native.(exports), Linked.approved(report, entry, root)}
+
+        {entry, launcher, Path.join([dir, "lib", wrapper.path]), native.(exports),
+         Linked.approved(report, entry, root)}
     end
 
     case SnakeBridge.Build.prepare(specs, dir, mode, pin, compile) do
@@ -87,10 +95,20 @@ defmodule Mix.Tasks.Snakebridge.Bind do
           releases = Path.join(dir <> ".releases", entry["module"])
           Linked.seal(entry["language"], launcher, digest, wrapper, exports, approved, releases)
           deployment = File.read!(Path.join(releases, entry["language"] <> ".pin"))
-          release = if exports, do: :crypto.hash(:sha256, File.read!(exports)) |> Base.encode16(case: :lower),
-            else: SnakeBridge.Compiler.Deployment.runtime_release(approved.plan_id)
-          Mix.shell().info(Identity.ordered_json(%{module: entry["module"], release_id: release,
-            deployment_sha256: deployment, releases: releases}))
+
+          release =
+            if exports,
+              do: :crypto.hash(:sha256, File.read!(exports)) |> Base.encode16(case: :lower),
+              else: SnakeBridge.Compiler.Deployment.runtime_release(approved.plan_id)
+
+          Mix.shell().info(
+            Identity.ordered_json(%{
+              module: entry["module"],
+              release_id: release,
+              deployment_sha256: deployment,
+              releases: releases
+            })
+          )
         end
 
       {:error, reason} ->
@@ -112,10 +130,19 @@ defmodule Mix.Tasks.Snakebridge.Bind do
     libraries
   end
 
-  defp library(%{"profile" => "runtime", "language" => "python", "module" => module,
-      "runtime_profile" => policy} = entry, _root, _) do
+  defp library(
+         %{
+           "profile" => "runtime",
+           "language" => "python",
+           "module" => module,
+           "runtime_profile" => policy
+         } = entry,
+         _root,
+         _
+       ) do
     if entry["handler"] != policy["handler"] or entry["binding_abi"] != policy["binding_abi"],
       do: Mix.raise("Runtime profile policy mismatch")
+
     %{language: :python, module: module, runtime_profile: policy}
   end
 

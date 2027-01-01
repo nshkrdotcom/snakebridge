@@ -72,8 +72,9 @@ defmodule SnakeBridge.Python do
 
   def cursor_operation(_, _), do: {:error, Error.new(:invalid_cursor)}
 
-  def keyword_pairs(kwargs) when is_map(kwargs) and not is_struct(kwargs) and map_size(kwargs) <= 64,
-    do: keyword_pairs(Map.to_list(kwargs))
+  def keyword_pairs(kwargs)
+      when is_map(kwargs) and not is_struct(kwargs) and map_size(kwargs) <= 64,
+      do: keyword_pairs(Map.to_list(kwargs))
 
   def keyword_pairs(kwargs) when is_list(kwargs) and length(kwargs) <= 64 do
     if Enum.all?(kwargs, fn

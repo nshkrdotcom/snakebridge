@@ -8,10 +8,18 @@ defmodule SnakeBridge.SemanticPropertiesTest do
 
   defp action do
     one_of([
-      map(binary(max_length: 64), &%{"kind" => "retain", "bytes_hex" => Base.encode16(&1, case: :lower)}),
-      map(list_of(integer(-100_000..100_000), max_length: 32), &%{"kind" => "sort", "values" => &1}),
+      map(
+        binary(max_length: 64),
+        &%{"kind" => "retain", "bytes_hex" => Base.encode16(&1, case: :lower)}
+      ),
+      map(
+        list_of(integer(-100_000..100_000), max_length: 32),
+        &%{"kind" => "sort", "values" => &1}
+      ),
       constant(%{"kind" => "error"}),
-      bind(member_of(~w(size release stale alias)), fn kind -> map(integer(0..127), &%{"kind" => kind, "index" => &1}) end)
+      bind(member_of(~w(size release stale alias)), fn kind ->
+        map(integer(0..127), &%{"kind" => kind, "index" => &1})
+      end)
     ])
   end
 
@@ -19,10 +27,17 @@ defmodule SnakeBridge.SemanticPropertiesTest do
     @language language
     property "#{language} values, native errors, aliases and ownership agree with independent native and pure models" do
       seed = ExUnit.configuration()[:seed]
-      output = System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") ||
-        Path.join(System.tmp_dir!(), "snakebridge-semantic-" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower))
+
+      output =
+        System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") ||
+          Path.join(
+            System.tmp_dir!(),
+            "snakebridge-semantic-" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower)
+          )
+
       source_identity = Map.take(System.get_env(), ["GIT_COMMIT"])
-      check all tail <- list_of(action(), max_length: 19), max_runs: 100 do
+
+      check all(tail <- list_of(action(), max_length: 19), max_runs: 100) do
         actions = [%{"kind" => "retain", "bytes_hex" => "00ff"} | tail]
         assert :ok == SemanticHistory.check!(@language, actions, seed, output, source_identity)
       end

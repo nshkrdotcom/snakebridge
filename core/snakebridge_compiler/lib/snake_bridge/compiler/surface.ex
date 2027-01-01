@@ -71,10 +71,19 @@ defmodule SnakeBridge.Compiler.Surface do
 
   defp library(%{language: :python, module: mod, runtime_profile: profile}, mode) do
     if Compiler.module?(mod) and SnakeBridge.Compiler.Deployment.runtime_profile?(profile) do
-      report = %{module: mod, language: "python", mode: to_string(mode),
-        kind: "runtime_profile", runtime_profile: profile, entries: [], blockers: [],
-        coverage: "explicit_runtime_profile", public_api: [],
-        evidence_id: digest(profile["installed_sources"])}
+      report = %{
+        module: mod,
+        language: "python",
+        mode: to_string(mode),
+        kind: "runtime_profile",
+        runtime_profile: profile,
+        entries: [],
+        blockers: [],
+        coverage: "explicit_runtime_profile",
+        public_api: [],
+        evidence_id: digest(profile["installed_sources"])
+      }
+
       {:ok, %{module: mod, report: report, emission: %{frontend: :runtime_profile, rows: []}}}
     else
       {:error, :invalid_runtime_profile}
@@ -296,8 +305,11 @@ defmodule SnakeBridge.Compiler.Surface do
     end
   end
 
-  defp emit_library(%{kind: "runtime_profile", blockers: []} = report,
-         %{frontend: :runtime_profile, rows: []}, plan_id) do
+  defp emit_library(
+         %{kind: "runtime_profile", blockers: []} = report,
+         %{frontend: :runtime_profile, rows: []},
+         plan_id
+       ) do
     {:ok, %{report: Map.put(report, :plan_id, plan_id), elixir: [], guest: []}}
   end
 
@@ -320,7 +332,8 @@ defmodule SnakeBridge.Compiler.Surface do
 
       expected_bindings =
         Map.new(ops, fn op ->
-          {%{"operation_id" => op.operation_id, "interface_hash" => op.interface_id}, op.binding_id}
+          {%{"operation_id" => op.operation_id, "interface_hash" => op.interface_id},
+           op.binding_id}
         end)
 
       expected = expected_bindings |> Map.keys() |> Enum.sort()

@@ -460,23 +460,30 @@ defmodule SnakeBridge.Compiler.Static do
 
     preflight = if checks == [], do: [], else: ["ctx.check_args(&[#{Enum.join(checks, ", ")}])?;"]
 
-    ordered = Enum.zip(indexed, decls) |> Enum.sort_by(fn {{p, _}, _} ->
-      cond do
-        not is_map(p["type"]) or not Map.has_key?(p["type"], "handle") -> 0
-        p["mode"] == "consume" -> 1
-        true -> 2
-      end
-    end)
-    copied = Enum.flat_map(ordered, fn
-      {_, {:construct, validation, _}} -> [validation]
-      {{%{"type" => %{"handle" => _}}, _}, _} -> []
-      {_, declaration} -> [declaration]
-    end)
-    ownership = Enum.flat_map(ordered, fn
-      {_, {:construct, _, construction}} -> [construction]
-      {{%{"type" => %{"handle" => _}}, _}, declaration} -> [declaration]
-      _ -> []
-    end)
+    ordered =
+      Enum.zip(indexed, decls)
+      |> Enum.sort_by(fn {{p, _}, _} ->
+        cond do
+          not is_map(p["type"]) or not Map.has_key?(p["type"], "handle") -> 0
+          p["mode"] == "consume" -> 1
+          true -> 2
+        end
+      end)
+
+    copied =
+      Enum.flat_map(ordered, fn
+        {_, {:construct, validation, _}} -> [validation]
+        {{%{"type" => %{"handle" => _}}, _}, _} -> []
+        {_, declaration} -> [declaration]
+      end)
+
+    ownership =
+      Enum.flat_map(ordered, fn
+        {_, {:construct, _, construction}} -> [construction]
+        {{%{"type" => %{"handle" => _}}, _}, declaration} -> [declaration]
+        _ -> []
+      end)
+
     # This marker precedes native defaults/takes/borrows. Putting it after a
     # borrowed reference would require another mutable borrow of the table.
     decls = preflight ++ copied ++ ["ctx.enter_foreign();"] ++ ownership
@@ -484,8 +491,10 @@ defmodule SnakeBridge.Compiler.Static do
     {decls, exprs} =
       if out_info[:writer],
         do:
-          {decls ++ ["let mut sink = snakebridge_guest::linked::BoundedWriter::new(output_budget.remaining_bytes());"],
-           List.insert_at(exprs, 1, "&mut sink")},
+          {decls ++
+             [
+               "let mut sink = snakebridge_guest::linked::BoundedWriter::new(output_budget.remaining_bytes());"
+             ], List.insert_at(exprs, 1, "&mut sink")},
         else: {decls, exprs}
 
     {decls, exprs} =
@@ -523,24 +532,42 @@ defmodule SnakeBridge.Compiler.Static do
 
     encode_stmt =
       cond do
-        limit = out_info[:read_limit] -> "snakebridge_guest::linked::bounded_read(out, #{limit}, output_budget)"
-        out_info[:writer] -> "let () = out; sink.into_inner().write(output_budget)"
-        true -> encode_rust_result(entry["output"], out_info)
+        limit = out_info[:read_limit] ->
+          "snakebridge_guest::linked::bounded_read(out, #{limit}, output_budget)"
+
+        out_info[:writer] ->
+          "let () = out; sink.into_inner().write(output_budget)"
+
+        true ->
+          encode_rust_result(entry["output"], out_info)
       end
 
-    budgets = ["let mut input_state = ctx.conversion_budget(); let input_budget = &mut input_state;",
-               "let mut output_state = ctx.conversion_budget(); let output_budget = &mut output_state;",
-               "input_budget.arguments(&[#{Enum.map_join(params, ", ", &inspect(&1["name"]))}])?;"]
+    budgets = [
+      "let mut input_state = ctx.conversion_budget(); let input_budget = &mut input_state;",
+      "let mut output_state = ctx.conversion_budget(); let output_budget = &mut output_state;",
+      "input_budget.arguments(&[#{Enum.map_join(params, ", ", &inspect(&1["name"]))}])?;"
+    ]
+
     Enum.join(budgets ++ decls ++ [call_stmt, encode_stmt], "\n")
   end
 
   defp decode_record(fields, path, i) do
-    values = Enum.with_index(fields, fn %{"name" => key, "type" => %{"positive" => type, "max" => cap}}, index ->
-      {key, "v#{i}_#{index}", "let v#{i}_#{index} = #{type}::read(fields.remove(\"#{key}\").ok_or(\"missing field\")?, b, input_budget)?; if v#{i}_#{index} == 0 || v#{i}_#{index} > #{cap} { return Err(\"limit outside policy\"); }"}
-    end)
-    names = Enum.map_join(values, ", ", &elem(&1, 1)) <> if(length(values) == 1, do: ",", else: "")
-    validation = "let mut fields = snakebridge_guest::linked::read_record_map(args[#{i}], input_budget)?; let (#{names}) = snakebridge_guest::linked::read_tuple(input_budget, |input_budget| { #{Enum.map_join(values, " ", &elem(&1, 2))} if !fields.is_empty() { return Err(\"unknown field\"); } Ok((#{names})) })?;"
-    assigns = Enum.map_join(values, " ", fn {key, value, _} -> "a#{i}.#{key} = Some(#{value});" end)
+    values =
+      Enum.with_index(fields, fn %{"name" => key, "type" => %{"positive" => type, "max" => cap}},
+                                 index ->
+        {key, "v#{i}_#{index}",
+         "let v#{i}_#{index} = #{type}::read(fields.remove(\"#{key}\").ok_or(\"missing field\")?, b, input_budget)?; if v#{i}_#{index} == 0 || v#{i}_#{index} > #{cap} { return Err(\"limit outside policy\"); }"}
+      end)
+
+    names =
+      Enum.map_join(values, ", ", &elem(&1, 1)) <> if(length(values) == 1, do: ",", else: "")
+
+    validation =
+      "let mut fields = snakebridge_guest::linked::read_record_map(args[#{i}], input_budget)?; let (#{names}) = snakebridge_guest::linked::read_tuple(input_budget, |input_budget| { #{Enum.map_join(values, " ", &elem(&1, 2))} if !fields.is_empty() { return Err(\"unknown field\"); } Ok((#{names})) })?;"
+
+    assigns =
+      Enum.map_join(values, " ", fn {key, value, _} -> "a#{i}.#{key} = Some(#{value});" end)
+
     {{:construct, validation, "let mut a#{i} = #{path}::default(); #{assigns}"}, "a#{i}"}
   end
 

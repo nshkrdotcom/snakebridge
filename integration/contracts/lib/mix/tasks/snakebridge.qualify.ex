@@ -16,33 +16,88 @@ defmodule Mix.Tasks.Snakebridge.Qualify do
   """
   def run([action | args]) do
     Mix.Task.run("compile")
-    {opts, []} = OptionParser.parse!(args, strict: [manifest: :string, out: :string, batch: :string,
-      frozen: :string, host: :string, results: :string, require_hosts: :string, require_batches: :string])
-    result = case action do
-      "tools" -> Freeze.capture_tools(Keyword.fetch!(opts, :manifest), Keyword.fetch!(opts, :out))
-      "develop" -> Runner.development(Keyword.fetch!(opts, :manifest), Keyword.fetch!(opts, :out))
-      "freeze" -> Freeze.create(Keyword.fetch!(opts, :manifest), Keyword.fetch!(opts, :out))
-      "run" ->
-        true = Keyword.fetch!(opts, :host) == Manifest.host!()
-        output = Keyword.fetch!(opts, :out)
-        record = Runner.run(Keyword.fetch!(opts, :batch), Keyword.fetch!(opts, :frozen), output <> ".artifacts")
-        Manifest.write!(output, record)
-        record
-      "verify" ->
-        hosts = String.split(Keyword.get(opts, :require_hosts, "linux,windows"), ",")
-        batches = String.split(Keyword.get(opts, :require_batches, "1,2"), ",") |> Enum.map(&String.to_integer/1)
-        Results.verify_directory(Keyword.fetch!(opts, :results), hosts, batches)
-      _ -> Mix.raise("expected develop, freeze, run or verify")
-    end
+
+    {opts, []} =
+      OptionParser.parse!(args,
+        strict: [
+          manifest: :string,
+          out: :string,
+          batch: :string,
+          frozen: :string,
+          host: :string,
+          results: :string,
+          require_hosts: :string,
+          require_batches: :string
+        ]
+      )
+
+    result =
+      case action do
+        "tools" ->
+          Freeze.capture_tools(Keyword.fetch!(opts, :manifest), Keyword.fetch!(opts, :out))
+
+        "develop" ->
+          Runner.development(Keyword.fetch!(opts, :manifest), Keyword.fetch!(opts, :out))
+
+        "freeze" ->
+          Freeze.create(Keyword.fetch!(opts, :manifest), Keyword.fetch!(opts, :out))
+
+        "run" ->
+          true = Keyword.fetch!(opts, :host) == Manifest.host!()
+          output = Keyword.fetch!(opts, :out)
+
+          record =
+            Runner.run(
+              Keyword.fetch!(opts, :batch),
+              Keyword.fetch!(opts, :frozen),
+              output <> ".artifacts"
+            )
+
+          Manifest.write!(output, record)
+          record
+
+        "verify" ->
+          hosts = String.split(Keyword.get(opts, :require_hosts, "linux,windows"), ",")
+
+          batches =
+            String.split(Keyword.get(opts, :require_batches, "1,2"), ",")
+            |> Enum.map(&String.to_integer/1)
+
+          Results.verify_directory(Keyword.fetch!(opts, :results), hosts, batches)
+
+        _ ->
+          Mix.raise("expected develop, freeze, run or verify")
+      end
+
     Mix.shell().info(Manifest.canonical(result))
-    passed = case result["schema"] do
-      "snakebridge.ffi.tools/1" -> result["state"] == "executed_passed"
-      "snakebridge.ffi.freeze/1" -> true
-      "snakebridge.ffi.oracle-inventory/1" -> result["status"] == "executed_passed"
-      "snakebridge.ffi.results/1" -> Enum.all?(~w(python rust), fn lang -> result["families"] |> Enum.filter(&(&1["language"] == lang)) |> Results.score() |> Results.passed?() end)
-      "snakebridge.ffi.aggregate/1" -> result["state"] == "passed" and Enum.sort(Enum.uniq(Enum.map(result["cells"], & &1["host"]))) == ~w(linux windows) and Enum.sort(Enum.uniq(Enum.map(result["cells"], & &1["batch"]))) == [1,2]
-    end
+
+    passed =
+      case result["schema"] do
+        "snakebridge.ffi.tools/1" ->
+          result["state"] == "executed_passed"
+
+        "snakebridge.ffi.freeze/1" ->
+          true
+
+        "snakebridge.ffi.oracle-inventory/1" ->
+          result["status"] == "executed_passed"
+
+        "snakebridge.ffi.results/1" ->
+          Enum.all?(~w(python rust), fn lang ->
+            result["families"]
+            |> Enum.filter(&(&1["language"] == lang))
+            |> Results.score()
+            |> Results.passed?()
+          end)
+
+        "snakebridge.ffi.aggregate/1" ->
+          result["state"] == "passed" and
+            Enum.sort(Enum.uniq(Enum.map(result["cells"], & &1["host"]))) == ~w(linux windows) and
+            Enum.sort(Enum.uniq(Enum.map(result["cells"], & &1["batch"]))) == [1, 2]
+      end
+
     unless passed, do: Mix.raise("FFI qualification remains failed or open; receipts retained")
   end
+
   def run(_), do: Mix.raise("expected an FFI action")
 end

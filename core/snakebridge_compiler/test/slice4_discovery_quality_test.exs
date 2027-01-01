@@ -13,12 +13,18 @@ defmodule SnakeBridge.Compiler.Slice4DiscoveryQualityTest do
              RustType.lower_input("Option<&str>")
 
     {bytes_decl, bytes_expr} = RustType.emit_decode({:option, :byte_slice}, 1)
-    assert bytes_decl =~ "read_option_with(args[1], b, snakebridge_guest::linked::byte_slice)"
+
+    assert bytes_decl =~
+             "read_option_with(args[1], b, input_budget, snakebridge_guest::linked::byte_slice)"
+
     refute bytes_decl =~ "|v"
     assert bytes_expr == "a1"
 
     {str_decl, str_expr} = RustType.emit_decode({:option, :str_ref}, 2)
-    assert str_decl =~ "read_option_with(args[2], b, snakebridge_guest::linked::text_with)"
+
+    assert str_decl =~
+             "read_option_with(args[2], b, input_budget, snakebridge_guest::linked::text_with)"
+
     refute str_decl =~ "|v"
     assert str_expr == "a2"
   end

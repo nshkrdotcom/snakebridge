@@ -25,7 +25,9 @@ defmodule LinkedTest do
       end
 
       {:ok, pid} =
-        SnakeBridge.Direct.start_link(FixtureInstallation.options(custody: %{provider: Snakepit.Sub.Binding}, profile: p))
+        SnakeBridge.Direct.start_link(
+          FixtureInstallation.options(custody: %{provider: Snakepit.Sub.Binding}, profile: p)
+        )
 
       :ok = SnakeBridge.Direct.await_ready(pid, 10_000)
       {:ok, ctx} = SnakeBridge.Direct.context(pid)
@@ -214,8 +216,11 @@ defmodule LinkedTest do
             # SP3 bootstrap is inherited launch data. The local application
             # carrier must be the actual ready owner; a historical stdout
             # prefix length is neither a bootstrap nor an acquisition proof.
-            assert %{state: %{available: %{stdout: 0}, output: "", local_phase: :ready},
-              carrier: {Snakepit.Carrier.LocalPort, %{port: carrier_port}}} = :sys.get_state(pid)
+            assert %{
+                     state: %{available: %{stdout: 0}, output: "", local_phase: :ready},
+                     carrier: {Snakepit.Carrier.LocalPort, %{port: carrier_port}}
+                   } = :sys.get_state(pid)
+
             assert is_port(carrier_port)
             {pid, ctx}
           else
@@ -288,7 +293,10 @@ defmodule LinkedTest do
 
   defp original_session!(guest) do
     %{custody: %{original_handle: handle}} = :sys.get_state(guest)
-    [{session, {^handle, _slots}}] = Registry.lookup(Sub.Runtime.Registry, Sub.Contract.Handle.key(handle))
+
+    [{session, {^handle, _slots}}] =
+      Registry.lookup(Sub.Runtime.Registry, Sub.Contract.Handle.key(handle))
+
     %{client: %{handle: ^handle}} = :sys.get_state(session)
     session
   end
@@ -297,7 +305,10 @@ defmodule LinkedTest do
     {:os_pid, os_pid} = Port.info(port, :os_pid)
     {:ok, helper} = Sub.Transport.artifact()
     original = ContractWitness.identity!(helper, os_pid)
-    witness = ContractWitness.open(ContractPaths.startup_fixture(), ["kill", to_string(os_pid)], 64)
+
+    witness =
+      ContractWitness.open(ContractPaths.startup_fixture(), ["kill", to_string(os_pid)], 64)
+
     try do
       "ready" = ContractWitness.line!(witness, 5_000)
       ^original = ContractWitness.identity!(helper, os_pid)

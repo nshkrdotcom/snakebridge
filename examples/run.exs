@@ -67,7 +67,8 @@ defmodule Examples do
     command("mix", ~w(deps.get --check-locked))
 
     if "python" in languages do
-      command("uv", ~w(sync --locked --no-editable))
+      preference = if ExamplePaths.windows?(), do: ~w(--python-preference system), else: []
+      command("uv", ~w(sync --locked --no-editable) ++ preference)
 
       command("uv", ~w(sync --locked --project ../tools/snakebridge_observer),
         uv_env: Path.expand("../tools/snakebridge_observer/.venv", __DIR__)

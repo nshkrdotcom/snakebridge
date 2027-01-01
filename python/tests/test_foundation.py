@@ -39,7 +39,7 @@ class FoundationBoundaries(unittest.TestCase):
     def test_one_cumulative_input_budget_rejects_before_foreign_entry(self):
         calls = []
         h = handler()
-        h._input_budget = (100, 9, 32)
+        h._input_budget = (100, 7, 32)
         ref = dict(operation_id="a" * 64, interface_hash="b" * 64)
         row = dict(ref=ref, output="unit", parameters=[parameter("a"), parameter("b")])
         h.exports["call"] = row, lambda **kwargs: calls.append(kwargs), None
@@ -47,6 +47,10 @@ class FoundationBoundaries(unittest.TestCase):
                          payload=dict(type="slots", value=[["a", dump_value(b"1234", "bytes")], ["b", dump_value(b"5678", "bytes")]]))
         with self.assertRaises(Refused):
             h.prepare(operation, None)
+        # Slot names are structural. Both copied values share the eight bytes.
+        h._input_budget = (100, 8, 32)
+        _, (_, kwargs, _), _ = h.prepare(operation, None)
+        self.assertEqual(kwargs, {"a": b"1234", "b": b"5678"})
         self.assertEqual(calls, [])
         self.assertEqual(h.objects, {})
 

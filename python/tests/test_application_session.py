@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import socket
 import struct
@@ -25,6 +26,10 @@ from snakepit_guest.context import LIMITS
 from snakepit_guest.transport import TLSCredentials, TransportConfig, _context, _tls, read_exact, write_all
 from snakebridge_guest.values import Bytes, Extension, Handle, from_wire, to_wire
 
+
+# Only the checkout tests share certificate issuance. Guests use the installed SDK.
+_fixture = Path(__file__).resolve().parents[3] / "snakepit/python/tests/tls_fixture.py"
+issue_certificates = runpy.run_path(str(_fixture))["issue_certificates"]
 
 PRINCIPAL = dict(kind="authenticated", subject="controller", tenant=None, delegation_id=None)
 
@@ -63,23 +68,7 @@ class InstalledAuthenticatedApplication(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory(prefix="bridge-authenticated-application-")
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name).resolve()
-        self.openssl = os.environ.get("SNAKEPIT_TEST_OPENSSL") or shutil.which("openssl")
-        self.assertIsNotNone(self.openssl, "actual authentication fixture requires OpenSSL")
-        self.command("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-                     "-subj", "/CN=private-bridge-fixture", "-keyout", "ca.key", "-out", "ca.pem")
-        for serial, name in enumerate(("service", "controller"), 1):
-            (self.root / (name + ".ext")).write_text(
-                "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
-                "extendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=DNS:" + name + ".invalid\n")
-            self.command("req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=" + name + ".invalid",
-                         "-keyout", name + ".key", "-out", name + ".csr")
-            self.command("x509", "-req", "-in", name + ".csr", "-CA", "ca.pem", "-CAkey", "ca.key",
-                         "-set_serial", str(serial), "-days", "1", "-extfile", name + ".ext", "-out", name + ".pem")
-
-    def command(self, *arguments):
-        result = subprocess.run([self.openssl, *arguments], cwd=self.root, capture_output=True, timeout=15)
-        self.assertEqual(result.returncode, 0, "private certificate preparation failed")
-        self.assertLess(len(result.stdout) + len(result.stderr), 65_536)
+        issue_certificates(self.root)
 
     def installed(self, name, port, mode, profile="constrained_service"):
         import snakebridge_guest

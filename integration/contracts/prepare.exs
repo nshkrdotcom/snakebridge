@@ -1,7 +1,7 @@
 Code.require_file("paths.exs", __DIR__)
 alias SnakeBridge.Observer.Linked
 for {language, exe} <- [{"python", ContractPaths.python()}, {"rust", ContractPaths.guest()}] do
-  entry = ContractPaths.entry(language)
+  entry = ContractPaths.entry(language, SnakeBridge.Compiler.Deployment.limits())
   # Host signing policy is an explicit optional preparation input. Windows
   # requires it; signing without these approved credentials is never inferred.
   {opts, []} = OptionParser.parse!(System.argv(), strict: [windows_signing: :string])

@@ -243,9 +243,6 @@ defmodule Render do
     %{status: :completed, error: %{code: "foreign_error"}} =
       api.from_slice_outcome(ctx, %Bytes{data: "["})
 
-    %{status: :completed, error: %{code: "foreign_error"}} =
-      api.from_str_outcome(ctx, "9223372036854775808")
-
     gzip_members(&api.gz_decoder_new/2, ctx, :first)
     gzip_members(&api.multi_gz_decoder_new/2, ctx, :all)
     # General stateful Rust handles: flate2 (&mut self write_all + self finish consume),
@@ -453,7 +450,7 @@ defmodule Render do
   defp signed_json(parse, decode) do
     for number <- ["-9223372036854775809", "9223372036854775808", "18446744073709551616"],
         input <- [number, ~s([{"n":#{number}}]), ~s({"n":#{number},"n":1})] do
-      %{status: :completed, error: %{code: "foreign_error"}} = parse.(input)
+      %{status: :rejected, error: %{code: "invalid_arguments"}} = parse.(input)
     end
 
     for input <- ["1e999", "[1,]", JSON.encode!(List.duplicate(nil, 10_000))] do

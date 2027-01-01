@@ -6,7 +6,10 @@ defmodule SnakeBridge.Contracts.MixProject do
       app: :snakebridge_contracts,
       version: "0.1.0",
       elixir: "~> 1.20.5",
-      elixirc_paths: ["lib", "generated/lib"],
+      elixirc_paths: [
+        if(Mix.env() == :prod, do: "lib/foundation/consumer_history.ex", else: "lib"),
+        "generated/lib"
+      ],
       test_elixirc_options: [docs: true],
       deps: [
         {:stream_data, "1.4.0", only: :test},

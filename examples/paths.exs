@@ -1,4 +1,3 @@
-Code.require_file("../scripts/fixture_installation.exs", __DIR__)
 
 defmodule ExamplePaths do
   @windows match?({:win32, _}, :os.type())

@@ -172,4 +172,5 @@ pub fn invoke<'a>(exports: &[Export], call: Call<'a>) -> (Correlation<'a>, Dispa
 pub mod linked;
 
 /// Verified static entry inputs for generated one-shot guests.
+#[cfg(feature = "linked")]
 pub mod launch;

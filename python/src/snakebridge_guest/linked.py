@@ -693,7 +693,7 @@ class Handler:
 
         args, options, consumed_ids = [], {}, []
         budget = Budget(*getattr(self, "_input_budget", (MAX_NODES, MAX_BYTES)))
-        budget.node(0)
+        # The envelope owns names and handle roots. Share one budget across copied values.
         positional_hole = False
         for rule in row["parameters"]:
             name, kind = rule["name"], rule["type"]
@@ -705,20 +705,25 @@ class Handler:
                 continue
             if positional_hole and rule["passing"] == "positional":
                 raise ValueError("positional hole")
-            budget.string(name, 1, key=True)
             item = values.pop(name)
             if rule.get("nullable") and item == {"type": "null"}:
-                budget.node(1)
+                budget.node(0)
                 value = None
+            elif isinstance(kind, dict) and "handle" in kind:
+                value = lookup(_tag(item, "handle"), kind["handle"])
             else:
                 wire = kind.get("json_document",kind) if isinstance(kind,dict) else kind
-                value = load_value(item, wire, lookup, depth=31, budget=budget)
+                value = load_value(item, wire, lookup, budget=budget)
+                if isinstance(kind, dict) and "json_document" in kind:
+                    check_integer_tokens(value.encode() if isinstance(value, str) else value)
                 if "min" in rule and not rule["min"] <= value <= rule["max"]:
                     raise ValueError("argument range")
-                if rule.get("mode") == "consume":
-                    consumed_ids.append(item["value"]["id"])
+            if rule.get("mode") == "consume":
+                consumed_ids.append(item["value"]["id"])
             if rule["passing"] == "keyword":
-                options[name] = value
+                # Native vectorcall implementations may compare keyword names by identity.
+                # Intern only the bounded, reviewed names from the export.
+                options[sys.intern(name)] = value
             else:
                 args.append(value)
         if values:
@@ -815,12 +820,9 @@ class Handler:
         # runs a foreign destructor or revives a consumed identity.
         consumed = [self.objects.pop(cid) for cid in consumed_ids]
         try:
-            if row.get("parameters") and isinstance(row["parameters"][0]["type"], dict) and "json_document" in row["parameters"][0]["type"]:
-                value = args[0]
-                check_integer_tokens(value.encode() if isinstance(value, str) else value)
             if "read_limit" in row:
                 limit = row["read_limit"]
-                with io.BytesIO(args[0]) as source, target(fileobj=source, mode="rb") as reader:
+                with io.BytesIO(options["fileobj"]) as source, target(fileobj=source, mode="rb") as reader:
                     result = reader.read(limit + 1)
                     if len(result) > limit:
                         raise ConversionLimit("reader output limit")

@@ -21,8 +21,6 @@ expected = %{
      ]}
 }
 
-optional = %{}
-
 root = Path.expand("..", __DIR__)
 
 paths =
@@ -40,24 +38,23 @@ for path <- paths do
     ^app = config[:app]
     deps = config[:deps]
 
-    graph =
-      for {name, opts} <- deps, is_list(opts) do
+    selected =
+      for {name, requirement, opts} <- deps, name != :ex_doc do
         path = Keyword.fetch!(opts, :path)
         :relative = Path.type(path)
         true = File.regular?(Path.join(path, "mix.exs"))
-        {name, Keyword.get(opts, :optional, false)}
+        true = Version.parse_requirement(requirement) != :error
+        false = Keyword.get(opts, :optional, false)
+        name
       end
 
-    selected = for {dep, false} <- graph, do: dep
-    opts = for {dep, true} <- graph, do: dep
-    extras = for {dep, _, flags} <- deps, flags[:optional], do: dep
     true = Enum.sort(selected) == Enum.sort(required)
-    true = Enum.sort(opts ++ extras) == Map.get(optional, app, [])
 
-    for dep <- deps, elem(dep, 0) not in (required ++ opts ++ extras) do
-      true = app == :snakebridge and elem(dep, 0) == :ex_doc
+    for dep <- deps, elem(dep, 0) not in selected do
+      {:ex_doc, _, [only: :dev, runtime: false]} = dep
+      :snakebridge = app
     end
 
-    IO.puts(inspect({app, selected, opts ++ extras}))
+    IO.puts(inspect({app, selected}))
   end)
 end

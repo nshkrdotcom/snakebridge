@@ -80,8 +80,8 @@ defmodule Reference.GenerationTest do
                 do: {name, arity}
 
           assert primary in visible
-          # Full accounts for receiver routes but cannot expose them yet.
-          supported_nested = path == full and mod == Preview.Rust
+          # Full includes reviewed nested Python and Rust routes.
+          supported_nested = path == full
           assert nested in visible == supported_nested
           assert function_exported?(mod, elem(nested, 0), elem(nested, 1)) == supported_nested
         after

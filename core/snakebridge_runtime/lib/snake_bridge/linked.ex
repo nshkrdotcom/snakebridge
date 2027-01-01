@@ -27,7 +27,7 @@ defmodule SnakeBridge.Linked do
            scoped or
              (not contains_handle?(spec["output"]) and
                 not Enum.any?(spec["parameters"], &contains_handle?(&1["type"]))),
-         :ok <- Value.validate(slots),
+         :ok <- Value.validate_slots(slots),
          true <- parameters?(slots, spec["parameters"]) do
       payload = %Operation.Slots{values: slots}
 

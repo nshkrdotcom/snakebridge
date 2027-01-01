@@ -215,16 +215,9 @@ defmodule SnakeBridge.Foundation.ReflectionHistory do
       {pid, context} = start()
 
       {actual, proof} =
-        try do
-          actual = execute(context, actions)
-          {:ok, proof} = SnakeBridge.Direct.stop(pid)
-          {:confirmed, containment} = proof.cleanup
-          true = containment in [:strong, :group, :root]
-          {actual, %{"cleanup" => "confirmed", "containment" => to_string(containment)}}
-        after
-          if Process.alive?(pid),
-            do: {:ok, %{cleanup: {:confirmed, _}}} = SnakeBridge.Direct.stop(pid)
-        end
+        SnakeBridge.Foundation.SemanticHistory.with_cleanup(pid, fn ->
+          execute(context, actions)
+        end)
 
       state =
         if native == expected and actual == expected,

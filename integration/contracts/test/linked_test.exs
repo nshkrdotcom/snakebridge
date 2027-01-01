@@ -333,7 +333,9 @@ defmodule LinkedTest do
     :erlang.trace(pool, true, [:receive])
 
     assert {:error, %{code: :invalid_correlation}} =
-             Snakepit.Pool.open_scope(pool, "owner", request_id: "call")
+             Snakepit.Pool.open_scope(pool, "owner",
+               trace: %Snakepit.Core.Trace{trace_id: "bad", span_id: "bad"}
+             )
 
     assert_receive {:trace, ^pool, :receive, {:disposition, _, ^endpoint, :resolved}}, 2000
     assert %{active: 0, unresolved: 0} = Snakepit.Pool.status(pool)

@@ -2,6 +2,7 @@ alias SnakeBridge.Compiler.Surface
 alias SnakeBridge.Observer.Linked, as: Observer
 
 Code.require_file("paths.exs", __DIR__)
+Code.require_file("../scripts/fixture_installation.exs", __DIR__)
 
 files =
   for language <- System.argv() do

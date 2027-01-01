@@ -1,6 +1,5 @@
 {:ok, _} = Application.ensure_all_started(:snakebridge_contracts)
 Code.require_file("fixtures/live.exs", __DIR__)
-Code.require_file("fixtures/wire.exs", __DIR__)
 scope = Sub.Channel.containment()
 
 for lang <- ["rust", "python"], n <- [1, 2, 8] do
@@ -17,8 +16,9 @@ for lang <- ["rust", "python"], n <- [1, 2, 8] do
   Task.await_many(tasks, 30_000)
 
   if n == 1 do
-    [{pid, ctx}] = clients
-    WireTrial.run(lang, pid, ctx)
+    [{_, ctx}] = clients
+    api = if lang == "python", do: PyExample, else: RustExample
+    %{status: :completed, error: nil} = api.pressure_outcome(ctx, 2_097_152)
   end
 
   for {pid, _} <- clients,

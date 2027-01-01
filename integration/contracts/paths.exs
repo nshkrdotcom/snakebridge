@@ -2,11 +2,11 @@ Code.require_file("../../scripts/fixture_installation.exs", __DIR__)
 
 defmodule ContractPaths do
   @windows match?({:win32, _}, :os.type())
-  def entry(language) do
+  def entry(language, limits) do
     %{"language" => language, "handler" => %{
       "allowed_access_profiles" => ["contract_bound"],
       "capabilities" => %{"copied" => true, "serial" => true, "scoped_buffer" => true},
-      "supported_limits" => SnakeBridge.Compiler.Deployment.limits(),
+      "supported_limits" => limits,
       "configured_hard_ms" => 120_000, "session_principal_policy_ref" => "contract-fixture"},
       "guest_transport" => "generated/#{language}.transport.json"}
   end

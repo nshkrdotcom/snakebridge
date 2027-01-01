@@ -542,11 +542,16 @@ defmodule SnakeBridge.Compiler.Static do
           encode_rust_result(entry["output"], out_info)
       end
 
-    budgets = [
-      "let mut input_state = ctx.conversion_budget(); let input_budget = &mut input_state;",
-      "let mut output_state = ctx.conversion_budget(); let output_budget = &mut output_state;",
-      "input_budget.arguments(&[#{Enum.map_join(params, ", ", &inspect(&1["name"]))}])?;"
-    ]
+    budgets =
+      if copied == [] do
+        []
+      else
+        ["let mut input_state = ctx.conversion_budget(); let input_budget = &mut input_state;"]
+      end
+
+    budgets =
+      budgets ++
+        ["let mut output_state = ctx.conversion_budget(); let output_budget = &mut output_state;"]
 
     Enum.join(budgets ++ decls ++ [call_stmt, encode_stmt], "\n")
   end

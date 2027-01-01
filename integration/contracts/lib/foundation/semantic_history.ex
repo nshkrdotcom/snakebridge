@@ -131,17 +131,20 @@ defmodule SnakeBridge.Foundation.SemanticHistory do
     id = "semantic-" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower)
     {pid, context} = apply(Live, :start, [language, id])
 
-    try do
-      actual = execute_scope(api, language, context, actions)
-      {:ok, proof} = SnakeBridge.Direct.stop(pid)
-      {:confirmed, scope} = proof.cleanup
+    with_cleanup(pid, fn -> execute_scope(api, language, context, actions) end)
+  end
+
+  def with_cleanup(pid, action) do
+    action.()
+  catch
+    kind, reason ->
+      SnakeBridge.Direct.stop(pid)
+      :erlang.raise(kind, reason, __STACKTRACE__)
+  else
+    actual ->
+      {:ok, %{cleanup: {:confirmed, scope}}} = SnakeBridge.Direct.stop(pid)
       true = scope in [:group, :root, :strong]
       {actual, %{"containment" => to_string(scope), "cleanup" => "confirmed"}}
-    after
-      if Process.alive?(pid) do
-        {:ok, %{cleanup: {:confirmed, _}}} = SnakeBridge.Direct.stop(pid)
-      end
-    end
   end
 
   defp execute_scope(api, language, context, actions) do

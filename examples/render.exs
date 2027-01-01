@@ -1,4 +1,5 @@
 Code.require_file("paths.exs", __DIR__)
+Code.require_file("../scripts/fixture_installation.exs", __DIR__)
 
 if Application.get_env(:snakebridge_examples, :custody),
   do: Code.require_file("custody.exs", __DIR__)

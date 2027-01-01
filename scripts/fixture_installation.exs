@@ -47,6 +47,8 @@ defmodule FixtureInstallation do
           )
   end
 
+  def select(profile, custody, {:local, _relay}), do: select(profile, custody, :local)
+
   def select(%{binding: {:local, path}} = profile, _custody, :local),
     do: %{profile | binding: {:local, path <> ".local.json"}}
 

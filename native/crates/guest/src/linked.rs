@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 pub type Output = HandlerResult<(Value, Vec<u8>)>;
 
+const LIMIT: &str = "conversion limit";
+
 /// One direction of an invocation owns one shared cumulative conversion budget.
 #[derive(Debug, Clone)]
 pub struct Budget {
@@ -28,7 +30,7 @@ impl Default for Budget {
 impl Budget {
     pub fn new(nodes: usize, bytes: usize, max_depth: usize) -> Result<Self> {
         if nodes == 0 || nodes > 10_000 || bytes == 0 || bytes > 1_048_576 || max_depth > 32 {
-            return Err("conversion limit");
+            return Err(LIMIT);
         }
         Ok(Self {
             nodes,
@@ -39,30 +41,21 @@ impl Budget {
     }
     pub fn node(&mut self, bytes: usize) -> Result<()> {
         if self.depth > self.max_depth || self.nodes == 0 {
-            return Err("conversion depth/nodes");
+            return Err(LIMIT);
         }
         self.nodes -= 1;
         self.payload(bytes)
     }
     pub fn payload(&mut self, bytes: usize) -> Result<()> {
-        self.bytes = self.bytes.checked_sub(bytes).ok_or("conversion bytes")?;
+        self.bytes = self.bytes.checked_sub(bytes).ok_or(LIMIT)?;
         Ok(())
     }
     pub fn remaining_bytes(&self) -> usize {
         self.bytes
     }
-    pub fn arguments(&mut self, names: &[&str]) -> Result<()> {
-        self.node(0)?;
-        self.children(names.len().checked_mul(2).ok_or("argument limit")?)?;
-        self.depth = 1;
-        for name in names {
-            self.node(name.len())?;
-        }
-        Ok(())
-    }
     pub fn children(&self, count: usize) -> Result<()> {
         if count > self.nodes {
-            Err("conversion nodes")
+            Err(LIMIT)
         } else {
             Ok(())
         }
@@ -556,7 +549,7 @@ impl std::io::Seek for BoundedWriter {
 }
 pub fn bounded_read(mut reader: impl std::io::Read, limit: usize, budget: &mut Budget) -> Output {
     if limit > 1_048_576 || limit > budget.bytes {
-        return Err("reader limit".into());
+        return Err(HandlerError::Foreign(LIMIT.into()));
     }
     let mut bytes = vec![0u8; limit];
     let mut offset = 0;
@@ -574,7 +567,7 @@ pub fn bounded_read(mut reader: impl std::io::Read, limit: usize, budget: &mut B
         loop {
             match reader.read(&mut probe) {
                 Ok(0) => break,
-                Ok(_) => return Err(HandlerError::InvalidResult("reader output limit".into())),
+                Ok(_) => return Err(HandlerError::Foreign("reader output limit".into())),
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(_) => return Err(HandlerError::Foreign("reader failed".into())),
             }
@@ -1036,6 +1029,10 @@ impl<R: Resource> Handler for Table<R> {
                     Err(HandlerError::Refused(
                         json!({"code":"invalid_arguments","message":"invalid_arguments","details":{"type":"map","value":[]}}),
                     ))
+                } else if matches!(err, HandlerError::Protocol(LIMIT)) {
+                    // A bounded conversion can fail after the call completed.
+                    // Report it without retiring a healthy guest as a broken peer.
+                    Err(HandlerError::Foreign(LIMIT.into()))
                 } else {
                     Err(err)
                 }

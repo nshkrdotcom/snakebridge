@@ -46,9 +46,11 @@ defmodule Live do
 
     {:ok, 4} = RustExample.square(ctx, 2)
 
-    data = :binary.copy(<<0>>, 1_048_570)
-    %{value: %Bytes{data: result}} = RustExample.invert_outcome(ctx, %Bytes{data: data})
-    true = result == :binary.copy(<<255>>, 1_048_570)
+    for size <- [65_536, 1_048_576] do
+      data = :binary.copy(<<0>>, size)
+      {:ok, %Bytes{data: result}} = RustExample.invert(ctx, %Bytes{data: data})
+      true = result == :binary.copy(<<255>>, size)
+    end
   end
 
   def check("python", ctx) do
@@ -94,9 +96,11 @@ defmodule Live do
 
     true = request == failed.request_id and attempt == failed.attempt_id
     {:ok, 2.0} = PyExample.sqrt(ctx, 4)
-    data = :binary.part(:binary.copy(:crypto.strong_rand_bytes(1024), 1024), 0, 1_048_570)
-    %{value: %Bytes{data: result}} = PyExample.compress_outcome(ctx, %Bytes{data: data})
-    ^data = :zlib.uncompress(result)
+    for size <- [65_536, 1_048_576] do
+      data = :binary.copy(<<17>>, size)
+      {:ok, %Bytes{data: result}} = PyExample.compress(ctx, %Bytes{data: data})
+      ^data = :zlib.uncompress(result)
+    end
   end
 
   def resources(lang, ctx) do

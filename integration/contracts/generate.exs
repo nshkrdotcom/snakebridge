@@ -63,7 +63,7 @@ rust =
   ])
 
 libraries = for spec <- [python, rust] do
-  entry = ContractPaths.entry(to_string(spec.language)) |> FixtureInstallation.transport(__DIR__)
+  entry = ContractPaths.entry(to_string(spec.language), SnakeBridge.Compiler.Deployment.limits()) |> FixtureInstallation.transport(__DIR__)
   Map.put(spec, :deployment_policy, %{"handler" => entry["handler"], "binding_abi" => "snakebridge.owned/3"})
 end
 {:ok, plan} = Surface.plan(libraries)

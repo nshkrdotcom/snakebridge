@@ -110,17 +110,21 @@ defmodule SnakeBridge.Foundation.ConsumerHistory do
     try do
       :ok = SnakeBridge.await_ready(pid, 10_000)
       {:ok, context} = SnakeBridge.context(pid)
-      observation = run.(pid, context)
-      {:ok, proof} = SnakeBridge.stop(pid)
-      {:confirmed, containment} = proof.cleanup
-      true = containment in [:root, :group, :strong]
+      run.(pid, context)
+    catch
+      kind, reason ->
+        SnakeBridge.stop(pid)
+        :erlang.raise(kind, reason, __STACKTRACE__)
+    else
+      observation ->
+        {:ok, proof} = SnakeBridge.stop(pid)
+        {:confirmed, containment} = proof.cleanup
+        true = containment in [:root, :group, :strong]
 
-      %{
-        "observations" => observation,
-        "cleanup" => %{"state" => "confirmed", "containment" => to_string(containment)}
-      }
-    after
-      if Process.alive?(pid), do: {:ok, %{cleanup: {:confirmed, _}}} = SnakeBridge.stop(pid)
+        %{
+          "observations" => observation,
+          "cleanup" => %{"state" => "confirmed", "containment" => to_string(containment)}
+        }
     end
   end
 end

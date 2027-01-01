@@ -51,7 +51,7 @@ Use the combined plan’s `id` for `REVIEWED_ID`. The destination must be new. I
 | gzip | The compression policy projects an observed compressor and opens an in-memory reader for `decompress`. A read beyond 256 KiB completes with a foreign error. Raw one-shot decompression has no approved projection. |
 | Pillow and io | Open a BytesIO stream, inspect size and mode, crop, save to another stream, check channel bytes and close the objects. |
 | httpx | Build identical offline requests and read Request.extensions. Omission inherits 4.5 seconds and explicit nil disables all four timeouts. Verify close and stale use. |
-| serde_json | from_slice and from_str return structured data. Both reject signed integer overflow even under duplicate keys. to_string and to_vec serialize it. |
+| serde_json | from_slice and from_str return structured data. Both refuse out-of-range signed integer tokens before dispatch, including those hidden by duplicate keys. to_string and to_vec serialize it. |
 | flate2 | Write and finish gzip, zlib and deflate encoders. Verify stale handles through actual outcome calls. Bound each decoder to 256 KiB and cross-check with Erlang zlib. |
 | image | Guess format, inspect dimensions, decode under limits, crop and encode PNG through an enum-selected writer. |
 | regex | Construct a regex, match and reject inputs, and observe a construction error. |

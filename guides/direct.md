@@ -36,7 +36,9 @@ For managed interaction, `channel: :stdio` uses the protected inherited bootstra
 
 Independent custody is supplied as a map with provider `Snakepit.Sub.Independent`, the explicit local or authenticated remote client, namespace, exclusive durable record and selected containment. Its persistent record remains an obligation until actual matching cleanup evidence settles it. Root or helper exit does not by itself establish process-group or Windows Job cessation.
 
-Remote Direct uses the explicit remote provider and configured Sub agent profile. Remote installation evidence is:
+Remote Direct uses the explicit remote provider and configured Sub agent profile. Select managed stdio or an authenticated network carrier. Both local IPC forms require a peer PID on the controller host and fail before remote acquisition.
+
+Supply the remote installation evidence in this form.
 
 ```elixir
 %{language: "python", digest: MyBindings.digest(),

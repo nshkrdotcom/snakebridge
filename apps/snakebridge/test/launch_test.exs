@@ -430,15 +430,18 @@ defmodule SnakeBridge.LaunchTest do
     assert manifest_path == "C:\\prepared\\manifest.json" and
              transport_path == "C:\\prepared\\transport.json"
 
-    for channel <- [:stdio, :local] do
-      assert {:error, %{code: :provider_evidence}} =
-               start_direct(
-                 profile: remote,
-                 custody: %{provider: Recorder, owner: self(), profile: "reviewed"},
-                 channel: channel
-               )
+    custody = %{provider: Recorder, owner: self(), profile: "reviewed"}
 
-      assert_received {:acquire, %{exe: nil, channel: ^channel}}
+    assert {:error, %{code: :provider_evidence}} =
+             start_direct(profile: remote, custody: custody, channel: :stdio)
+
+    assert_received {:acquire, %{exe: nil, channel: :stdio}}
+
+    for channel <- [:local, {:local, __ENV__.file}] do
+      assert {:error, %{code: :invalid_channel}} =
+               start_direct(profile: remote, custody: custody, channel: channel)
+
+      refute_received {:acquire, _}
     end
   end
 

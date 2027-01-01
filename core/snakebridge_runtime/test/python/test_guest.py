@@ -9,7 +9,7 @@ sys.path.insert(0, str(GUEST_ROOT))
 SPEC = importlib.util.find_spec('snakebridge_guest')
 if not SPEC or pathlib.Path(SPEC.origin).resolve() != GUEST_ROOT / 'snakebridge_guest' / '__init__.py':
     raise ImportError("expected the checkout's semantic guest")
-from snakebridge_guest import Guest, GuestError, Handle, Extension, Bytes, validate
+from snakebridge_guest import Guest, GuestError, Handle, Extension, validate
 from snakepit_guest.context import Refused
 from snakebridge_guest import linked
 

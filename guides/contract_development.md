@@ -6,20 +6,27 @@ Define observable results and failure cases first. Keep ExUnit cases async and i
 
 Use the prepared runner with `./examples/run_all.sh` first for the [end-to-end examples](../examples/README.md). Use the following consumer for the wider contract and fault matrix.
 
-Use the selected native toolchain: OTP 29.1.2, Elixir 1.20.5 built for OTP 29, Hex 2.8.0, Python 3.13, Rust 1.98.0 with Cargo, and the approved pinned uv and TOML adapter. Use the verified replacement working copies of Snakepit and Sub beside SnakeBridge, preserving their original histories. Real offline dependency caches, regenerated locks, installed immutable tool/environments and actual native artifacts are prerequisites. Full native fixture artifact selection and all experiment/saturation owners remain ordinary source work; the commands below do not establish source closure. From the Bridge root run
+Use sibling checkouts with the toolchains in the repository pins. From the Bridge root, prepare the isolated SDK and observer environments and build the consumers.
 
 ```sh
+UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --project integration/contracts --locked --no-editable --python 3.13
+uv sync --project tools/snakebridge_observer --locked --python 3.13
+cargo build --locked --manifest-path native/Cargo.toml -p snakebridge-rust-observer
+cargo build --locked --release --manifest-path ../sub/native/Cargo.toml -p sub-native --example startup_fixture
 elixir scripts/check_boundaries.exs
 cd integration/contracts
 mix run --no-start authoring.exs
 mix run --no-start generate.exs
-# Build actual native fixture artifacts with the selected source-owned native command producer.
+cargo build --locked --release --manifest-path guest/Cargo.toml
+cargo build --locked --release --manifest-path fixtures/semantic-native/Cargo.toml
+mix run --no-start prepare-reflection.exs
 mix run --no-start prepare.exs
 cd ../..
 scripts/check_python.sh
 scripts/check_runtime.sh
 cd integration/contracts
 mix test --include slow --include local --warnings-as-errors
+MIX_ENV=prod mix compile --warnings-as-errors
 ./run-prod.sh full.exs
 ./run-prod.sh measure.exs >_build/results.jsonl
 ```
@@ -39,12 +46,15 @@ The [example](direct.md) and live.exs exercise actual persistent clients. Check 
 
 ## Native Windows
 
-Run inside the [signed session](../examples/README.md). Use the pinned MSVC toolchain. Use a Visual Studio Developer PowerShell session with the x64 linker on PATH. From the Bridge root, sync the locked contract guest environment into `.venv`. Check each command succeeds before continuing.
+Run inside the sibling Sub checkout’s `scripts/dev.ps1` session with the native MSVC linker available. Use a timestamped Python Software Foundation build of Python 3.13. The contract and example fixtures verify its publisher and the development signature on the Rust guest before sealing. Set `$python` below to that interpreter. The production flow still requires the [release policy](build_and_release.md). An explicit `--windows-signing FILE` on each preparation command selects that policy and fails if it cannot be verified.
 
 ```powershell
 $env:UV_PROJECT_ENVIRONMENT = Join-Path $PWD.Path '.venv'
-uv sync --project integration/contracts --locked --python 3.13
-Remove-Item Env:UV_PROJECT_ENVIRONMENT
+try {
+  uv sync --project integration/contracts --locked --no-editable --python $python
+} finally {
+  Remove-Item Env:UV_PROJECT_ENVIRONMENT
+}
 uv pip check --python .venv/Scripts/python.exe
 .venv/Scripts/python.exe -I -B -m unittest discover -s ../snakepit/python/tests -v
 .venv/Scripts/python.exe -I -B -m unittest discover -s core/snakebridge_runtime/test/python -v
@@ -52,12 +62,16 @@ uv pip check --python .venv/Scripts/python.exe
 uv sync --project tools/snakebridge_observer --locked --python 3.13
 tools/snakebridge_observer/.venv/Scripts/python.exe -I -B -m unittest discover -s tools/snakebridge_observer/test/python -v
 cargo build --locked --manifest-path native/Cargo.toml -p snakebridge-rust-observer
+cargo build --locked --release --manifest-path ../snakepit/native/Cargo.toml -p snakepit-local
+cargo build --locked --release --manifest-path ../sub/native/Cargo.toml -p sub-native --example startup_fixture
 Set-Location integration/contracts
 mix.bat deps.get --check-locked
 mix.bat run --no-start authoring.exs
-mix.bat run generate.exs
+mix.bat run --no-start generate.exs
 cargo build --locked --release --manifest-path guest/Cargo.toml
-mix.bat run --no-start prepare.exs --windows-signing C:/actual/signing-policy.json
+cargo build --locked --release --manifest-path fixtures/semantic-native/Cargo.toml
+mix.bat run --no-start prepare-reflection.exs
+mix.bat run --no-start prepare.exs
 mix.bat test --include slow --include local --seed 41 --warnings-as-errors
 $env:MIX_ENV = "prod"
 mix.bat compile --warnings-as-errors

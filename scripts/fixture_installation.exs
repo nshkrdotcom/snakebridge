@@ -1,5 +1,18 @@
 # Case-local fixture installation and author-approved admission, never packaged runtime code.
 defmodule FixtureInstallation do
+  def signing(entry, policy \\ nil) do
+    cond do
+      policy ->
+        Map.put(entry, "windows_signing", policy)
+
+      match?({:win32, _}, :os.type()) and System.get_env("SUB_DEV_SIGNING") == "required" ->
+        Map.put_new(entry, "windows_signing", :development)
+
+      true ->
+        entry
+    end
+  end
+
   def principal,
     do: %{
       "kind" => "local_host",

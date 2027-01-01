@@ -3,10 +3,13 @@ defmodule SnakeBridge.Observer.Signing do
   @keys ~w(policy_id powershell powershell_sha256 publisher_thumbprint release_script release_script_sha256 signtool signtool_sha256 store_location store_name timestamp_url)
   @maximum_output 1_048_576
 
-  def finalize(executable, policy, language) do
+  def finalize(executable, policy, language), do: check(executable, policy, language, false)
+  def verify(executable, policy, language), do: check(executable, policy, language, true)
+
+  defp check(executable, policy, language, verify_only) do
     case :os.type() do
       {:win32, _} ->
-        windows(executable, policy, language)
+        windows(executable, policy, language, verify_only)
 
       {:unix, :linux} ->
         if policy != nil, do: raise(ArgumentError, "Windows signature policy on a Linux build")
@@ -17,21 +20,43 @@ defmodule SnakeBridge.Observer.Signing do
     end
   end
 
-  def verify(executable, policy, language) do
-    case :os.type() do
-      {:win32, _} ->
-        windows(executable, policy, language, true)
+  # Only checkout fixtures supply this atom. A JSON policy cannot select it,
+  # and release verification always requires a complete release profile.
+  defp windows(executable, :development, language, false) do
+    "required" = System.fetch_env!("SUB_DEV_SIGNING")
 
-      {:unix, :linux} ->
-        if policy != nil, do: raise(ArgumentError, "Windows signature policy on a Linux build")
-        :ok
+    powershell =
+      Path.join(System.fetch_env!("SystemRoot"), "System32/WindowsPowerShell/v1.0/powershell.exe")
 
-      _ ->
-        raise ArgumentError, "unsupported native release host"
-    end
+    digest = fingerprint!(executable)
+
+    args =
+      case language do
+        "rust" ->
+          ["-File", System.fetch_env!("SUB_DEV_SIGN_SCRIPT"), "-VerifyOnly", "-Path", executable]
+
+        "python" ->
+          [
+            "-Command",
+            """
+            $ErrorActionPreference='Stop'
+            $path=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('#{Base.encode64(executable)}'))
+            $s=Get-AuthenticodeSignature -LiteralPath $path
+            if ($s.SignatureType -ne 'Authenticode' -or $s.Status -ne 'Valid' -or
+                !$s.TimeStamperCertificate -or
+                $s.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Python Software Foundation') {
+              throw 'Use a signed Python Software Foundation interpreter'
+            }
+            """
+          ]
+      end
+
+    run!(powershell, ["-NoProfile", "-NonInteractive" | args], 30_000)
+    ^digest = fingerprint!(executable)
+    :ok
   end
 
-  defp windows(executable, document, language, verify_only \\ false) do
+  defp windows(executable, document, language, verify_only) do
     profile = policy!(document, language)
 
     for {path, digest} <- [
@@ -266,7 +291,7 @@ defmodule SnakeBridge.Observer.Signing do
         parts |> Enum.reverse() |> IO.iodata_to_binary()
 
       {^port, {:exit_status, _}} ->
-        raise ArgumentError, "native release-signature policy rejected artifact"
+        raise ArgumentError, "native signature policy rejected artifact"
 
       {^port, {:data, _}} ->
         raise ArgumentError, "release-signing output limit; unresolved tool PID #{original_pid}"

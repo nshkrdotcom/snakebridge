@@ -5,7 +5,11 @@ This unreleased foundation checkpoint retains native agent2 and Remote Direct pr
 Keep `sub`, `snakepit` and `snakebridge` as siblings. Use Elixir 1.20.5,
 OTP 29, Rust 1.98.0 via rustup, Hex, uv and Python 3.13. Prepare locks first.
 Run `./examples/run_all.sh` from the repository root or `elixir run.exs`
-from examples on either host. Use the signed development shell on Windows.
+from examples on either host. On Windows use the sibling Sub checkout’s
+`scripts/dev.ps1` session. Prepare the example environment with
+`uv sync --locked --no-editable --python PATH_TO_PYTHON_EXE` from this directory,
+using a timestamped Python Software Foundation build of Python 3.13. The example
+checks that publisher and the Rust guest’s development signature before sealing.
 
 ## Run one example
 

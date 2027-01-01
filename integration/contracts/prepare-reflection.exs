@@ -31,7 +31,7 @@ identities = for profile <- ~w(trusted_dynamic constrained_service), into: %{} d
   entry = %{"language" => "python", "module" => module, "profile" => "runtime", "executable" => python,
     "binding_abi" => "snakebridge.python/2", "handler" => handler, "runtime_profile" => runtime,
     "guest_transport" => "generated/reflection/" <> profile <> ".transport.json"}
-  entry = if options[:windows_signing], do: Map.put(entry,"windows_signing",options[:windows_signing]), else: entry
+  entry = FixtureInstallation.signing(entry, options[:windows_signing])
   entry = FixtureInstallation.transport(entry,__DIR__)
   {:ok, plan} = Surface.plan([%{language: :python, module: module, runtime_profile: runtime}])
   Linked.publish("generated/reflection/" <> profile <> ".review.json", Identity.ordered_json(Surface.review(plan)))

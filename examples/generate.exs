@@ -53,7 +53,7 @@ for {entry, report, [_, {wrapper, _}, {exports, _} | native]} <- files do
       report
     )
 
-  {launcher, final_digest} = Observer.finalize_guest(entry, Path.expand(exe), __DIR__)
+  {launcher, final_digest} = Observer.finalize_guest(FixtureInstallation.signing(entry), Path.expand(exe), __DIR__)
   true = is_binary(digest)
   Observer.seal(lang, launcher, final_digest, wrapper, exports, Observer.approved(report, entry, __DIR__))
   FixtureInstallation.leased_binding(Path.expand("generated/releases"), lang)

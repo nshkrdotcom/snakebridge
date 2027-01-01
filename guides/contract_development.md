@@ -4,17 +4,17 @@ Use the [architecture boundaries](architecture.md) and [verification gates](veri
 
 Define observable results and failure cases first. Keep ExUnit cases async and isolated. Use observed effects, local event barriers and pinned process-death witnesses. An unavailable prerequisite fails the run. Keep credentials out of artifacts. Never replay an uncertain request.
 
-Use the prepared runner with `./examples/run_all.sh /absolute/selected/mix --tool-receipt /absolute/tools.json --command-output /absolute/fresh-example-evidence` first for the [end-to-end examples](../examples/README.md). Use the following consumer for the wider contract and fault matrix.
+Use the prepared runner with `./examples/run_all.sh` first for the [end-to-end examples](../examples/README.md). Use the following consumer for the wider contract and fault matrix.
 
 Use the selected native toolchain: OTP 29.1.2, Elixir 1.20.5 built for OTP 29, Hex 2.8.0, Python 3.13, Rust 1.98.0 with Cargo, and the approved pinned uv and TOML adapter. Use the verified replacement working copies of Snakepit and Sub beside SnakeBridge, preserving their original histories. Real offline dependency caches, regenerated locks, installed immutable tool/environments and actual native artifacts are prerequisites. Full native fixture artifact selection and all experiment/saturation owners remain ordinary source work; the commands below do not establish source closure. From the Bridge root run
 
 ```sh
 elixir scripts/check_boundaries.exs
 cd integration/contracts
-mix run --no-start authoring.exs --tool-receipt /absolute/tools.json --command-output /absolute/authoring-evidence
-mix run --no-start generate.exs --tool-receipt /absolute/tools.json --command-output /absolute/generation-evidence
+mix run --no-start authoring.exs
+mix run --no-start generate.exs
 # Build actual native fixture artifacts with the selected source-owned native command producer.
-mix run --no-start prepare.exs --tool-receipt /absolute/tools.json --command-output /absolute/preparation-evidence
+mix run --no-start prepare.exs
 cd ../..
 scripts/check_python.sh
 scripts/check_runtime.sh
@@ -33,7 +33,7 @@ members, scoped resources and pinned reuse after the pool stops. Its correctness
 checks do not repeat timed scalar trials. Use `measure.exs` for latency,
 throughput and runtime census evidence.
 
-Install both local SDKs and the fixture in .venv before freezing the tool/environment receipt. Authoring observes reviewed inputs, generates Elixir and Rust, and final preparation publishes a content-addressed target with a manifest pin and separate trusted installation binding. The seal uses exact portable inventory bytes; copy its manifest, wrapper and exports together for remote review. Update approved agent argv to the final target manifest pin. Detached local consumers copy that pin and the trusted local binding explicitly; neither runtime nor package installation rediscovers the environment. Review generate.exs and fixtures before running trusted code. The Sub compiler shares the selected Cargo target directory and stages the selected guardian. Keep the running BEAM and its binding owner alive for the entire linked session.
+Install both local SDKs and the fixture in .venv before generation. Authoring observes reviewed inputs, generates Elixir and Rust, and final preparation publishes a content-addressed target with a manifest pin and separate trusted installation binding. The seal uses exact portable inventory bytes; copy its manifest, wrapper and exports together for remote review. Update approved agent argv to the final target manifest pin. Detached local consumers copy that pin and the trusted local binding explicitly; neither runtime nor package installation rediscovers the environment. Review generate.exs and fixtures before running trusted code. The Sub compiler shares the selected Cargo target directory and stages the selected guardian. Keep the running BEAM and its binding owner alive for the entire linked session.
 
 The [example](direct.md) and live.exs exercise actual persistent clients. Check the neutral consumer separately in snakepit/integration/contracts. The production probe uses Linux /proc and a fixed idle observation window. It reports nearest-rank percentiles in microseconds and process CPU in clock ticks. A percentile with fewer than one observation in its upper tail is reported as null. Keep raw trials with the corresponding artifact identities. On Windows use process handles, working set bytes and CPU in 100 ns ticks. The reported guest PID comes from the real pressure operation. The latency probe records three uninstrumented trials and one traced trial per workload. Its trace-delivery barrier separates warm-up from counted calls. The fixed idle window is a measurement interval, not test synchronization. Contention is a separate measurement: run `./run-prod.sh measure.exs --contention` (on Windows, `elixir.bat @paths measure.exs --contention`). The contention snapshot collects OS counters and pins the actual guest process before dispatch. The guest emits one diagnostic byte and blocks; observe that effect through custody, then require real process exit. Neither measurement opens a TCP listener.
 
@@ -54,10 +54,10 @@ tools/snakebridge_observer/.venv/Scripts/python.exe -I -B -m unittest discover -
 cargo build --locked --manifest-path native/Cargo.toml -p snakebridge-rust-observer
 Set-Location integration/contracts
 mix.bat deps.get --check-locked
-mix.bat run --no-start authoring.exs --tool-receipt C:/actual/tools.json --command-output C:/fresh/authoring-evidence
-mix.bat run generate.exs --tool-receipt C:/actual/tools.json --command-output C:/fresh/generation-evidence
+mix.bat run --no-start authoring.exs
+mix.bat run generate.exs
 cargo build --locked --release --manifest-path guest/Cargo.toml
-mix.bat run --no-start prepare.exs --tool-receipt C:/actual/tools.json --command-output C:/fresh/preparation-evidence --windows-signing C:/actual/signing-policy.json
+mix.bat run --no-start prepare.exs --windows-signing C:/actual/signing-policy.json
 mix.bat test --include slow --include local --seed 41 --warnings-as-errors
 $env:MIX_ENV = "prod"
 mix.bat compile --warnings-as-errors

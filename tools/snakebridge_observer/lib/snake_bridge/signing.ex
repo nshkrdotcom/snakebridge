@@ -1,6 +1,7 @@
 defmodule SnakeBridge.Observer.Signing do
   @moduledoc "Explicit pinned native release-signing tool, before final-byte hashing."
-  @keys ~w(native_scope_powershell_sha256 native_scope_sha256 native_scope_shell_sha256 policy_id powershell powershell_sha256 publisher_thumbprint release_script release_script_sha256 signtool signtool_sha256 store_location store_name timestamp_url)
+  @keys ~w(policy_id powershell powershell_sha256 publisher_thumbprint release_script release_script_sha256 signtool signtool_sha256 store_location store_name timestamp_url)
+  @maximum_output 1_048_576
 
   def finalize(executable, policy, language) do
     case :os.type() do
@@ -24,37 +25,28 @@ defmodule SnakeBridge.Observer.Signing do
 
   defp windows(executable, document, language, verify_only \\ false) do
     profile = policy!(document, language)
-    scripts = Path.dirname(profile["release_script"])
-    sources = [{Path.expand("../build_support/native_scope.py", scripts), profile["native_scope_sha256"]},
-      {Path.expand("../build_support/native_scope_shell.py", scripts), profile["native_scope_shell_sha256"]},
-      {Path.join(scripts, "native-scope.ps1"), profile["native_scope_powershell_sha256"]}]
-    native_python = SnakeBridge.Observer.Command.native_tools!()["python"]
-    evidence = SnakeBridge.Observer.Command.directory!("signing")
     for {path, digest} <- [{profile["powershell"], profile["powershell_sha256"]},
         {profile["signtool"], profile["signtool_sha256"]},
-        {profile["release_script"], profile["release_script_sha256"]} | sources] do
+        {profile["release_script"], profile["release_script_sha256"]}] do
       true = digest == fingerprint!(path)
     end
+    target = native_target!(profile)
     args = ["-NoProfile", "-NonInteractive", "-File", profile["release_script"],
-      "-Path", executable, "-Target", SnakeBridge.Observer.NativeTarget.target!(profile["powershell"], profile["powershell_sha256"]), "-SignTool", profile["signtool"],
-      "-Thumbprint", profile["publisher_thumbprint"], "-PolicyId", profile["policy_id"],
-      "-NativePython", native_python["path"], "-NativePythonSha256", native_python["sha256"],
-      "-NativeScopeSha256", profile["native_scope_sha256"], "-NativeScopeShellSha256", profile["native_scope_shell_sha256"],
-      "-NativeScopePowerShellSha256", profile["native_scope_powershell_sha256"], "-NativeEvidence", evidence]
+      "-Path", executable, "-Target", target, "-SignTool", profile["signtool"],
+      "-Thumbprint", profile["publisher_thumbprint"], "-PolicyId", profile["policy_id"]]
     args = if verify_only or language == "python", do: args ++ ["-VerifyOnly"], else: args ++ [
       "-StoreLocation", profile["store_location"], "-StoreName", profile["store_name"],
       "-TimestampUrl", profile["timestamp_url"]]
     # This is the canonical Sub public-release tool as a pinned author-time
     # artifact. No Sub application/module or sibling source is loaded here.
-    output = SnakeBridge.Observer.Command.capture!(profile["powershell"], args,
-      timeout: 600_000, max_output: 1_048_576, expected_sha256: profile["powershell_sha256"]).output
+    output = run!(profile["powershell"], args)
     for {path, digest} <- [{profile["powershell"], profile["powershell_sha256"]},
         {profile["signtool"], profile["signtool_sha256"]},
-        {profile["release_script"], profile["release_script_sha256"]} | sources] do
+        {profile["release_script"], profile["release_script_sha256"]}] do
       true = digest == fingerprint!(path)
     end
     receipt = output |> String.split("\n", trim: true) |> List.last() |> JSON.decode!()
-    validate_receipt!(receipt, executable, profile, SnakeBridge.Observer.NativeTarget.target!(profile["powershell"], profile["powershell_sha256"]))
+    validate_receipt!(receipt, executable, profile, target)
     {:ok, receipt}
   end
 
@@ -78,16 +70,10 @@ defmodule SnakeBridge.Observer.Signing do
       document["schema"] == "snakebridge.windows-signing/1" and is_map(document["profiles"]) and
       Enum.sort(Map.keys(document["profiles"])) == ~w(python rust) and language in ~w(python rust),
       do: raise(ArgumentError, "explicit Python and Rust release-signing profiles required")
-    # Both named profiles belong to this one closed document. An unused legacy
-    # shape must not pass parsing before another language later selects it.
-    Enum.each(Map.values(document["profiles"]), &profile!/1)
-    document["profiles"][language]
-  end
-
-  defp profile!(profile) do
+    profile = document["profiles"][language]
     unless is_map(profile) and Enum.sort(Map.keys(profile)) == @keys and
       Enum.all?(~w(powershell signtool release_script), &(absolute?(profile[&1]))) and
-      Enum.all?(~w(powershell_sha256 signtool_sha256 release_script_sha256 native_scope_sha256 native_scope_shell_sha256 native_scope_powershell_sha256), &(digest?(profile[&1]))) and
+      Enum.all?(~w(powershell_sha256 signtool_sha256 release_script_sha256), &(digest?(profile[&1]))) and
       is_binary(profile["publisher_thumbprint"]) and Regex.match?(~r/\A[0-9A-F]{40}\z/, profile["publisher_thumbprint"]) and
       is_binary(profile["policy_id"]) and Regex.match?(~r/\A[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}\z/, profile["policy_id"]) and
       profile["store_location"] in ~w(CurrentUser LocalMachine) and is_binary(profile["store_name"]) and
@@ -106,6 +92,25 @@ defmodule SnakeBridge.Observer.Signing do
   defp absolute?(value), do: is_binary(value) and byte_size(value) in 1..4096 and Path.type(value) == :absolute and
     not String.contains?(value, <<0>>) and Enum.all?(Path.split(value), &(&1 not in [".", ".."]))
   defp digest?(value), do: is_binary(value) and Regex.match?(~r/\A[0-9a-f]{64}\z/, value)
+  defp native_target!(profile) do
+    true = :erlang.system_info(:wordsize) == 8
+    # Query the actual BEAM process through IsWow64Process2. Inherited
+    # PROCESSOR_ARCHITECTURE/W6432 strings cannot grant native-target status.
+    script = Path.join(to_string(:code.priv_dir(:snakebridge_observer)), "windows/native-host.ps1") |> Path.expand()
+    source_pin = fingerprint!(script)
+    original_pid = :os.getpid() |> to_string() |> String.to_integer()
+    observed = run!(profile["powershell"], ["-NoProfile", "-NonInteractive", "-File", script,
+      "-TargetProcessId", Integer.to_string(original_pid)], 10_000) |> String.trim() |> JSON.decode!()
+    true = source_pin == fingerprint!(script)
+    true = Enum.sort(Map.keys(observed)) == ~w(architecture emulated native_machine process_id process_machine schema)
+    true = observed["schema"] == "snakebridge.native-machine/1" and observed["process_id"] == original_pid
+    true = observed["process_machine"] == 0 and observed["emulated"] == false
+    case {observed["architecture"], observed["native_machine"]} do
+      {"x86_64", 0x8664} -> "x86_64-pc-windows-msvc"
+      {"aarch64", 0xAA64} -> "aarch64-pc-windows-msvc"
+      _ -> raise ArgumentError, "unsupported native Windows release target"
+    end
+  end
   defp fingerprint!(path) do
     true = absolute?(path)
     {:ok, %{type: :regular, size: size}} = File.lstat(path)
@@ -117,6 +122,28 @@ defmodule SnakeBridge.Observer.Signing do
       :eof when remaining == 0 -> :crypto.hash_final(context) |> Base.encode16(case: :lower)
       bytes when is_binary(bytes) and byte_size(bytes) <= remaining -> hash(io, :crypto.hash_update(context, bytes), remaining-byte_size(bytes))
       _ -> raise ArgumentError, "release-signing tool changed during verification"
+    end
+  end
+  defp run!(executable, args, timeout_ms \\ 600_000) do
+    ending = System.monotonic_time(:millisecond)+timeout_ms
+    port = Port.open({:spawn_executable, executable}, [:binary, :exit_status, :use_stdio, :stderr_to_stdout, :hide, {:args, args}])
+    {:os_pid, original_pid} = Port.info(port, :os_pid)
+    try do
+      wait!(port, ending, 0, [], original_pid)
+    after
+      if Port.info(port), do: Port.close(port)
+    end
+  end
+  defp wait!(port, ending, size, parts, original_pid) do
+    receive do
+      {^port, {:data, bytes}} when size+byte_size(bytes) <= @maximum_output ->
+        wait!(port, ending, size+byte_size(bytes), [bytes | parts], original_pid)
+      {^port, {:exit_status, 0}} -> parts |> Enum.reverse() |> IO.iodata_to_binary()
+      {^port, {:exit_status, _}} -> raise ArgumentError, "native release-signature policy rejected artifact"
+      {^port, {:data, _}} -> raise ArgumentError, "release-signing output limit; unresolved tool PID #{original_pid}"
+    after
+      max(0, ending-System.monotonic_time(:millisecond)) ->
+        raise ArgumentError, "release-signing deadline; unresolved tool PID #{original_pid}"
     end
   end
 end

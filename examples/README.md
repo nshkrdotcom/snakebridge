@@ -2,30 +2,10 @@
 
 This unreleased foundation checkpoint retains native agent2 and Remote Direct production source. Complete adverse histories, experiments, cumulative saturation, native matrix joins and development qualification remain open. The selected 2.0.0 interfaces are source changes; these examples do not establish a qualified release.
 
-From the SnakeBridge root on a prepared native Linux host, run both generated clients against Markdown, JSON, gzip and image libraries with the selected Mix and actual frozen tool receipt.
-
-```sh
-./examples/run_all.sh /absolute/selected/mix --tool-receipt /absolute/tools.json --command-output /absolute/fresh-example-evidence
-```
-
-The shell script enters the prepared examples project and replaces itself with the selected Mix `run --no-compile --no-start run.exs`. The runner verifies the frozen tools, generates clients and runs examples under original native command ownership. Install dependencies, build the observer and freeze both private Python environments before creating the receipt. The runner does not rebuild or modify those frozen tool environments. The observer and local relay reuse their owning repositories’ Cargo targets; the Markdown guest uses its own Rust project target. An explicitly configured signed development target takes precedence.
-
-The locked Python SDK dependencies are installed as non-editable packages in
-`examples/.venv`. Preparation binds every file in the private Python site directory. Editable installations are unsupported. Changes to SDK source invalidate the local wheel cache.
-
-## Prerequisites
-
-Keep `snakebridge`, `snakepit` and `sub` as sibling source checkouts. Required qualification tools are OTP 29.1.2, Elixir 1.20.5 built for OTP 29, Hex 2.8.0, Rust 1.98.0, Python 3.13, the approved TOML adapter, actual offline caches and the native Linux GNU or Windows MSVC toolchain. Prepare non-editable copied Python environments and real locks before freezing their receipt. The runtime and authoring environments have separate complete inventories.
-
-From the prepared `examples` project, the explicit runner prefix is:
-
-```sh
-mix run --no-compile --no-start run.exs --tool-receipt /absolute/tools.json --command-output /absolute/fresh-example-evidence
-```
-
-Append `check` for actual selected-tool observations, or a selection below. Every execution needs a fresh evidence directory. Missing prerequisites, failed builds, unresolved original ownership or unconfirmed shutdown fail the run and preserve the original evidence.
-
-On native Windows use the selected Mix in the approved signed development session. The canonical Sub development/signing entrypoints now require the actual base Python image/hash, all three native owner source hashes and retained native evidence directory. Supply those six fields exactly as documented in the transferred Sub `docs/signature-fixtures.md`; source or certificate availability is never inferred. Production release preparation uses the separate approved publisher/timestamp policy.
+Keep `sub`, `snakepit` and `snakebridge` as siblings. Use Elixir 1.20.5,
+OTP 29, Rust 1.98.0 via rustup, Hex, uv and Python 3.13. Prepare locks first.
+Run `./examples/run_all.sh` from the repository root or `elixir run.exs`
+from examples on either host. Use the signed development shell on Windows.
 
 ## Run one example
 
@@ -59,8 +39,8 @@ The runner writes each inventory and review to `generated/python.review.json` or
 To review both languages as a single build after preparation, work from `examples`. The CLI and runner resolve `environment` and `cargo_target` from the manifest directory. An explicit `executable` replaces a selector. Combining selectors is rejected. On Linux the default tools live in `.venv/bin` and `../native/target/debug`. Windows uses `.venv/Scripts` and the signed Cargo target’s `debug` directory.
 
 ```sh
-mix snakebridge.bind libraries.json --full --plan --tool-receipt /absolute/tools.json --command-output /absolute/fresh-command-evidence
-mix snakebridge.bind libraries.json new_output --full --expect-plan "$REVIEWED_ID" --tool-receipt /absolute/tools.json --command-output /absolute/fresh-command-evidence
+mix snakebridge.bind libraries.json --full --plan
+mix snakebridge.bind libraries.json new_output --full --expect-plan "$REVIEWED_ID"
 ```
 
 Use the combined plan’s `id` for `REVIEWED_ID`. The destination must be new. It receives Elixir modules, native export tables, the Rust guest entry point and an inventory. Compilation and sealing remain separate. A pin checks drift. Only run observation on trusted packages and tools.
@@ -116,7 +96,7 @@ Use trusted local source and build outputs. The examples run the code you just b
 
 ## Independent custody
 
-Run the prepared runner prefix plus `independent /absolute/path/to/config.json` in the same build environment. The runner selects the build before startup. Local placement uses MIX_ENV=independent with `SubInd.Local`, agent placement uses MIX_ENV=agent (`config :sub, native: false`) with `SubIndRemote` and OTP SSL (zero local native binaries or Rust required), and MIX_ENV=both combines Direct (`Sub`) and local Independent (`SubInd.Local`) from the single `apps/sub` (`:sub`) package. The example runner builds guests and needs native authoring tools. A deployed agent controller needs only the BEAM client and approved deployment material. All six cases still call the same generated operations. A failed route or missing credential fails the run.
+Run the prepared runner prefix plus `independent /absolute/path/to/config.json` in the same build environment. The runner selects the build before startup. Local placement uses MIX_ENV=independent with `SubInd.Local`, agent placement uses MIX_ENV=agent (`config :sub, native: :none`) with `SubIndRemote` and OTP SSL (zero local native binaries or Rust required), and MIX_ENV=both combines Direct (`Sub`) and local Independent (`SubInd.Local`) from the single `apps/sub` (`:sub`) package. The example runner builds guests and needs native authoring tools. A deployed agent controller needs only the BEAM client and approved deployment material. All six cases still call the same generated operations. A failed route or missing credential fails the run.
 
 On Linux keep the full namespace path plus `/<32-hex-session-id>/socket` below 108 bytes. For local custody, provision a private, persistent directory for exclusive controller records and a separate empty private namespace named with 32 lowercase hex digits. Use mode 0700 on Linux and an owner-only ACL on Windows. Create a separate private audit directory. Use normalized absolute paths outside your checkout. From examples, compile the selected local build first (for example, `MIX_ENV=independent mix compile`). Verify the helper under `_build/independent/lib/sub/priv/native` against the approved installation and record its SHA-256 and package version from `priv/installed-subd_ind.json`. Replace the placeholder below. Combined runs must match the same approval or use a separate namespace.
 

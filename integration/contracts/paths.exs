@@ -15,7 +15,7 @@ defmodule ContractPaths do
     do: if(@windows, do: "../../.venv/Scripts/python.exe", else: "../../.venv/bin/python")
 
   def relay, do: Path.expand(binary("../../../snakepit/native/target", "release/snakepit-local"))
-  def observer, do: SnakeBridge.Observer.Command.selected!(:rust_observer)
+  def observer, do: binary("../../native/target", "debug/snakebridge-rust-observer")
   def guest, do: binary("guest/target", "release/reviewed-guest")
   def semantic_oracle, do: binary("fixtures/semantic-native/target", "release/snakebridge-semantic-native")
 

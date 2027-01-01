@@ -45,7 +45,7 @@ defmodule SnakeBridge.Foundation.ReflectionHistory do
   def check_context!(context, actions, seed, output, source_identity, python) do
     true = Path.type(output) == :absolute and not File.exists?(output)
     File.mkdir_p!(output)
-    Command.audit_root!(Path.join(output, "commands"))
+
     expected = ReflectionModel.run(actions)
     input = %{"schema" => "snakebridge.reflection.history/1", "actions" => actions}
     path = Manifest.write!(Path.join(output, "input.json"), input)
@@ -82,7 +82,7 @@ defmodule SnakeBridge.Foundation.ReflectionHistory do
     digest = Manifest.hash(Manifest.canonical(input))
     directory = Path.join(output,"reflection-" <> digest <> "-" <> Base.encode16(:crypto.strong_rand_bytes(5),case: :lower))
     File.mkdir_p!(directory)
-    Command.audit_root!(Path.join(directory, "commands"))
+
     path = Manifest.write!(Path.join(directory,"input.json"),input)
     native_path = Path.join(directory,"native.json")
     oracle = Path.expand("fixtures/foundation/native_reflection.py")

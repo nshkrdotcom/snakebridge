@@ -2,13 +2,9 @@ alias SnakeBridge.Compiler.Surface
 alias SnakeBridge.Observer.Linked, as: Observer
 
 Code.require_file("paths.exs", __DIR__)
-{options, languages} = OptionParser.parse!(System.argv(), strict: [tool_receipt: [:string, :keep], command_output: [:string, :keep]])
-true = length(options) == length(Enum.uniq_by(options, &elem(&1, 0)))
-SnakeBridge.Observer.Command.configure_receipt!(Path.expand(Keyword.fetch!(options, :tool_receipt)),
-  Path.expand(Keyword.fetch!(options, :command_output)))
 
 files =
-  for language <- languages do
+  for language <- System.argv() do
     entry = FixtureInstallation.transport(ExamplePaths.library(language), __DIR__)
 
     spec = Observer.library(entry, __DIR__)

@@ -13,6 +13,28 @@ from snakebridge_observe import static_analysis as sa
 
 
 class StaticAnalysisTests(unittest.TestCase):
+    def test_descriptor_kind_preserves_static_self_and_binds_nonconventional_receiver_names(self):
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "descriptor_shapes.py"
+            source.write_text(
+                "raise RuntimeError('static inspection must not execute this module')\n"
+                "class Public:\n"
+                "    @staticmethod\n"
+                "    def literal(self: str) -> str: return self\n"
+                "    @classmethod\n"
+                "    def create(klass, value: int) -> int: return value\n"
+                "    def ordinary(instance, value: int) -> int: return value\n",
+                encoding="utf-8")
+            observed = sa.extract_module_griffe("descriptor_shapes", [td], allow_inspection=False)
+            self.assertTrue(observed["loaded"])
+            items = observed["items"]
+            self.assertEqual([p["name"] for p in items["Public.literal"]["parameters"]], ["self"])
+            self.assertEqual([p["name"] for p in items["Public.create"]["parameters"]], ["value"])
+            self.assertEqual([p["name"] for p in items["Public.ordinary"]["parameters"]], ["value"])
+            self.assertEqual(items["Public.literal"]["eligibility"], "direct")
+            self.assertEqual(items["Public.create"]["eligibility"], "direct")
+            self.assertEqual(items["Public.ordinary"]["eligibility"], "needs_handle")
+
     def test_stdlib_single_file_typeshed_merge_for_gzip(self):
         stdlib = sysconfig.get_path("stdlib")
         data = sa.extract_module_griffe("gzip", [stdlib])

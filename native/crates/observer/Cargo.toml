@@ -8,16 +8,9 @@ publish.workspace = true
 anyhow = "1"
 cargo_metadata = "0.23"
 serde_json.workspace = true
-serde = "1"
 sha2 = "0.10"
 trustfall = "0.8.2"
 trustfall_rustdoc = { version = "0.41.0", default-features = false, features = ["v60", "v61", "rayon", "rustc-hash"] }
-wait-timeout = "=0.2.1"
 
 [lints]
 workspace = true
-
-[[test]]
-name = "command_ownership"
-path = "tests/command_ownership.rs"
-harness = false

@@ -81,12 +81,12 @@ defmodule SnakeBridge.Qualification.Batch do
   end
 
   def host!(value) when is_map(value) do
-    required = ~w(host_id target cargo elixir mix observer_python python rustc rustdoc rust_observer python_environment observer_environment principal)
+    required = ~w(host_id target cargo elixir mix python rustc rust_observer python_environment principal)
     true = Map.keys(value) -- (required ++ ~w(source_roots frozen_inputs windows_signing)) == []
     true = required -- Map.keys(value) == []
     true = Manifest.id?(value["host_id"])
     true = value["target"] in ~w(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-pc-windows-msvc)
-    for name <- ~w(cargo elixir mix observer_python python rustc rustdoc rust_observer python_environment observer_environment),
+    for name <- ~w(cargo elixir mix python rustc rust_observer python_environment),
       do: true = is_binary(value[name]) and byte_size(value[name]) in 1..4096
     Manifest.exact!(value["principal"], ~w(kind subject tenant delegation_id))
     value

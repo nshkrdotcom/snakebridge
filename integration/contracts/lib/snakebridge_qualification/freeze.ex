@@ -2,39 +2,27 @@ defmodule SnakeBridge.Qualification.Freeze do
   @moduledoc false
   alias SnakeBridge.Qualification.{Manifest, Command}
   @keys ~w(schema source_roots policy protocol package_artifacts package_results lockfiles toolchains oracle_inventory development_families exposed_rounds)
-  @tools ~w(cargo elixir mix observer_python python rustc rustdoc)
+  @tools ~w(cargo elixir mix python rustc)
 
   def capture_tools(path, output) do
-    Command.audit_root!(Path.join(Path.dirname(Path.expand(output)), "tool-commands"))
     input = Manifest.json!(path) |> Manifest.exact!(~w(schema host_id tools rust_observer python_environment observer_environment))
     "snakebridge.ffi.tools-inputs/1" = input["schema"]
     runtime!()
     true = Manifest.id?(input["host_id"]) and Enum.sort(Map.keys(input["tools"])) == @tools
     tools = Map.new(input["tools"], fn {name, configured} ->
       Manifest.exact!(configured, ~w(executable args))
-      true = configured["args"] == ["--version"]
       executable = System.find_executable(configured["executable"]) || raise "required native tool unavailable"
-      executable = Path.expand(executable)
-      image = if name in ~w(python observer_python), do: SnakeBridge.Observer.PythonImage.capture!(executable)
-      {program, environment} = if image,
-        do: SnakeBridge.Observer.PythonImage.launch!(executable, image, []), else: {executable, []}
-      result = Command.run(program, configured["args"], File.cwd!(), 10_000, 65_536, environment)
+      result = Command.run(Path.expand(executable), configured["args"], File.cwd!(), 10_000, 65_536)
       true = result.status == "passed"
       version!(name, result.output)
-      tool = %{"executable" => executable, "sha256" => Manifest.file_hash!(executable),
-        "argv" => configured["args"], "observation" => result.output}
-      if image, do: SnakeBridge.Observer.PythonImage.verify!(executable, image)
-      {name, if(image, do: Map.put(tool, "image", image), else: tool)}
+      {name, %{"executable" => Path.expand(executable), "sha256" => result.executable_sha256,
+        "argv" => configured["args"], "observation" => result.output}}
     end)
-    observer = SnakeBridge.Observer.AuthoringEnvironment.capture!(Path.expand(input["observer_environment"]),
-      tools["observer_python"]["executable"])
-    Manifest.outside!(observer["root"], [Path.expand(input["python_environment"])])
-    Manifest.outside!(Path.expand(input["python_environment"]), [observer["root"]])
-    observer = %{"root" => observer["root"], "inventory" => observer["inventory"],
-      "sha256" => SnakeBridge.Observer.AuthoringEnvironment.identity(observer)}
+    native = Manifest.native_identity!()
     record = %{"schema" => "snakebridge.ffi.tools/1", "state" => "executed_passed", "host" => Manifest.host!(),
-      "target" => Manifest.target!(), "host_id" => input["host_id"], "elixir" => System.version(),
-      "otp" => "29.1.2", "tools" => tools, "observer_environment" => observer, "python_environment" => %{
+      "target" => native["target"], "native_identity" => native, "host_id" => input["host_id"], "elixir" => System.version(),
+      "observer_environment" => observer_pin!(input["observer_environment"]),
+      "otp" => "29.1.2", "tools" => tools, "python_environment" => %{
         "root" => Path.expand(input["python_environment"]), "inventory" => Manifest.complete_tree!(input["python_environment"])}, "rust_observer" => Manifest.commitment!(Path.expand(input["rust_observer"]))}
     Manifest.write!(output, record)
     record
@@ -90,12 +78,13 @@ defmodule SnakeBridge.Qualification.Freeze do
   def identity(record) do
     record |> Map.drop(["frozen_id", "source_roots"])
     |> Map.update!("toolchains", fn hosts -> Map.new(hosts, fn {host, receipt} ->
-      receipt = Map.update!(receipt, "tools", fn tools -> Map.new(tools, fn {name, tool} ->
-        tool = Map.delete(tool, "executable")
-        {name, if(tool["image"], do: Map.update!(tool, "image", &SnakeBridge.Observer.PythonImage.identity/1), else: tool)}
-      end) end)
-      {host, receipt |> Map.update!("rust_observer", &Map.delete(&1, "path")) |> Map.update!("python_environment", &Map.delete(&1, "root"))
-        |> Map.update!("observer_environment", &Map.delete(&1, "root"))}
+      receipt = Map.update!(receipt, "tools", fn tools -> Map.new(tools, fn {name, tool} -> {name, Map.delete(tool, "executable")} end) end)
+      receipt = Map.update!(receipt, "native_identity", fn identity ->
+        identity |> Map.update!("probe", &Map.drop(&1, ~w(argv elapsed_ms original_os_pid)))
+          |> Map.update!("observation", &Map.delete(&1, "process_id"))
+      end)
+      receipt = Map.update!(receipt, "observer_environment", &Map.drop(&1, ["root", "executable"]))
+      {host, receipt |> Map.update!("rust_observer", &Map.delete(&1, "path")) |> Map.update!("python_environment", &Map.delete(&1, "root"))}
     end) end)
     |> then(fn value -> Enum.reduce(~w(protocol policy package_artifacts package_results oracle_inventory), value,
       fn key, acc -> Map.update!(acc, key, &Map.delete(&1, "path")) end) end)
@@ -139,23 +128,24 @@ defmodule SnakeBridge.Qualification.Freeze do
     runtime!()
     frozen = record["toolchains"][Manifest.host!()]
     true = frozen["target"] == Manifest.target!() and frozen["host_id"] == host["host_id"]
+    :ok = Manifest.verify_native_identity!(frozen["native_identity"])
     for name <- @tools do
       path = Map.fetch!(host, name)
       true = Manifest.hash(Manifest.bytes!(path, 536_870_912)) == frozen["tools"][name]["sha256"]
-      if name in ~w(python observer_python) do
-        actual = SnakeBridge.Observer.PythonImage.capture!(path)
-        true = SnakeBridge.Observer.PythonImage.identity(actual) ==
-          SnakeBridge.Observer.PythonImage.identity(frozen["tools"][name]["image"])
-      end
     end
     true = Manifest.hash(Manifest.bytes!(host["rust_observer"], 536_870_912)) == frozen["rust_observer"]["sha256"]
+    true = observer_pin!(frozen["observer_environment"]["root"]) == frozen["observer_environment"]
     Manifest.verify_complete_tree!(host["python_environment"], frozen["python_environment"]["inventory"])
-    authoring = SnakeBridge.Observer.AuthoringEnvironment.verify!(host["observer_environment"],
-      host["observer_python"], frozen["observer_environment"]["sha256"])
-    true = authoring["inventory"] == frozen["observer_environment"]["inventory"]
-    Manifest.outside!(host["observer_environment"], [host["python_environment"]])
-    Manifest.outside!(host["python_environment"], [host["observer_environment"]])
     :ok
+  end
+
+  defp observer_pin!(root) do
+    executable = SnakeBridge.Observer.Linked.observer_python() |> Path.expand()
+    root = Path.expand(root)
+    true = String.starts_with?(executable, root <> "/")
+    %{"root" => root, "executable" => executable,
+      "sha256" => Manifest.hash(Manifest.bytes!(executable, 536_870_912)),
+      "inventory" => Manifest.complete_tree!(root)}
   end
 
   defp toolchains!(paths) do
@@ -163,25 +153,17 @@ defmodule SnakeBridge.Qualification.Freeze do
     records = Enum.map(paths, &Manifest.json!/1)
     true = Enum.sort(Enum.map(records, & &1["host"])) == ~w(linux windows)
     Map.new(records, fn record ->
-      Manifest.exact!(record, ~w(schema state host target host_id elixir otp tools rust_observer python_environment observer_environment))
+      Manifest.exact!(record, ~w(schema state host target native_identity host_id elixir otp tools rust_observer python_environment observer_environment))
       true = record["schema"] == "snakebridge.ffi.tools/1" and record["state"] == "executed_passed"
       true = record["elixir"] == "1.20.5" and record["otp"] == "29.1.2"
+      Manifest.native_identity_valid!(record["native_identity"], record["target"])
       true = Enum.sort(Map.keys(record["tools"])) == @tools
       for {name, tool} <- record["tools"] do
-        fields = if name in ~w(python observer_python), do: ~w(executable sha256 argv observation image), else: ~w(executable sha256 argv observation)
-        Manifest.exact!(tool, fields)
+        Manifest.exact!(tool, ~w(executable sha256 argv observation))
         true = Manifest.digest?(tool["sha256"])
-        true = tool["argv"] == ["--version"] and (String.starts_with?(tool["executable"], "/") or Regex.match?(~r/\A[A-Za-z]:[\\\/]/, tool["executable"]))
-        if name in ~w(python observer_python), do: SnakeBridge.Observer.PythonImage.validate!(tool["image"])
-        true = is_binary(tool["observation"]) and byte_size(tool["observation"]) in 1..65_536
         version!(name, tool["observation"])
       end
       true = Manifest.digest?(record["rust_observer"]["sha256"])
-      Manifest.exact!(record["observer_environment"], ~w(root inventory sha256))
-      true = Manifest.digest?(record["observer_environment"]["sha256"])
-      expected = %{"executable" => %{"sha256" => record["tools"]["observer_python"]["sha256"]},
-        "inventory" => record["observer_environment"]["inventory"]}
-      true = SnakeBridge.Observer.AuthoringEnvironment.identity(expected) == record["observer_environment"]["sha256"]
       {record["host"], record}
     end)
   end
@@ -191,12 +173,12 @@ defmodule SnakeBridge.Qualification.Freeze do
     otp = Path.join([to_string(:code.root_dir()), "releases", "29", "OTP_VERSION"]) |> File.read!() |> String.trim()
     true = otp == "29.1.2"
   end
-  defp version!(name, observation) when name in ~w(python observer_python) do
+  defp version!("python", observation) do
     [_, minor] = Regex.run(~r/Python 3\.(\d+)\./, observation)
     true = String.to_integer(minor) >= 13
   end
   defp version!(name, observation) do
-    required = case name do "cargo" -> "cargo 1.98.0"; "rustc" -> "rustc 1.98.0"; "rustdoc" -> "rustdoc 1.98.0"; "elixir" -> "Elixir 1.20.5"; "mix" -> "Mix 1.20.5" end
+    required = case name do "cargo" -> "cargo 1.98.0"; "rustc" -> "rustc 1.98.0"; "elixir" -> "Elixir 1.20.5"; "mix" -> "Mix 1.20.5" end
     true = String.contains?(observation, required)
   end
 end

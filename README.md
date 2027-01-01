@@ -20,12 +20,11 @@ Keep [Snakepit](https://github.com/nshkrdotcom/snakepit), [Sub](https://github.c
 From the SnakeBridge root on a prepared native Linux host, run
 
 ```sh
-./examples/run_all.sh /absolute/selected/mix --tool-receipt /absolute/tools.json --command-output /absolute/fresh-example-evidence
+./examples/run_all.sh
 ```
 
-On native Windows, use the selected Mix `run --no-compile --no-start run.exs` from the prepared examples project with the same explicit tool/evidence flags in the [signed development session](examples/README.md#prerequisites).
-
-Prepare the locked dependencies, native observer and private Python environments before freezing their actual receipt. The runner verifies that receipt, generates both clients and builds their guests under original native command ownership. [Python Markdown and Rust pulldown-cmark](examples/README.md) each render one document, then three independently started clients render two documents each. The runner also checks generated calls for JSON, bounded decompression and PNG output in both languages, exercises an offline httpx client and Rust regex and verifies guest cleanup. Append `python basic` to the prepared runner command to start with one library.
+On native Windows run `elixir run.exs` from examples in the signed development shell.
+Prepare the locked dependencies first. [Python Markdown and Rust pulldown-cmark](examples/README.md) each render one document, then three independently started clients render two documents each. The runner also checks generated calls for JSON, bounded decompression and PNG output in both languages, exercises an offline httpx client and Rust regex and verifies guest cleanup. Append `python basic` to the prepared runner command to start with one library.
 
 ## How a call works
 

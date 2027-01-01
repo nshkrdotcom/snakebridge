@@ -26,23 +26,6 @@ defmodule SnakeBridge.Qualification.Manifest do
       bytes
     end)
   end
-  def file_hash!(path) do
-    %{type: :regular, size: size} = File.lstat!(path)
-    true = size in 1..536_870_912
-    File.open!(path, [:read, :binary], fn io ->
-      {hash, actual} = file_hash_stream(io, :crypto.hash_init(:sha256), 0, size)
-      true = actual == size
-      Base.encode16(:crypto.hash_final(hash), case: :lower)
-    end)
-  end
-  defp file_hash_stream(io, hash, count, limit) do
-    case IO.binread(io, 65_536) do
-      :eof -> {hash, count}
-      bytes when is_binary(bytes) ->
-        true = count + byte_size(bytes) <= limit
-        file_hash_stream(io, :crypto.hash_update(hash, bytes), count + byte_size(bytes), limit)
-    end
-  end
   def commitment!(path), do: %{"path" => path, "sha256" => hash(bytes!(path))}
   def verify!(%{"path" => path, "sha256" => expected}) do
     true = digest?(expected) and hash(bytes!(path)) == expected
@@ -94,165 +77,145 @@ defmodule SnakeBridge.Qualification.Manifest do
   def host! do
     case :os.type() do {:unix,:linux} -> "linux"; {:win32,_} -> "windows"; _ -> raise "unsupported native host" end
   end
-  def target! do
+  def target!, do: native_identity!()["target"]
+
+  def native_identity! do
+    os = host!()
+    beam = to_string(:erlang.system_info(:system_architecture))
     true = :erlang.system_info(:wordsize) == 8
-    SnakeBridge.Qualification.NativeTarget.target!()
+    {architecture, observation, probe} = case os do
+      "linux" ->
+        # /proc/self/exe is the running VM, not a caller-supplied binary path.
+        {:ok, io} = :file.open(~c"/proc/self/exe", [:read, :binary, :raw])
+        header = try do {:ok, bytes} = :file.pread(io, 0, 20); bytes after :ok = :file.close(io) end
+        <<0x7F, "ELF", 2, 1, _::binary-size(12), machine::little-unsigned-16>> = header
+        architecture = case machine do 62 -> "x86_64"; 183 -> "aarch64" end
+        executable = System.find_executable("uname") || raise "native kernel query tool unavailable"
+        command = SnakeBridge.Qualification.Command.run(Path.expand(executable), ["-m"], File.cwd!(), 10_000, 4096)
+        true = command.status == "passed" and command.cleanup == "root_exit_observed"
+        kernel_machine = String.trim(command.output)
+        true = kernel_machine == architecture and String.starts_with?(beam, architecture)
+        true = String.contains?(beam, "linux-gnu")
+        kernel = File.read!("/proc/sys/kernel/osrelease")
+        true = byte_size(kernel) <= 4096 and not String.contains?(String.downcase(kernel), "microsoft")
+        {architecture, %{"elf_machine" => machine, "kernel_machine" => kernel_machine,
+          "kernel_release" => String.trim(kernel), "header_sha256" => hash(header)},
+          Map.drop(command, [:output]) |> Map.new(fn {key, value} -> {to_string(key), value} end)}
+      "windows" ->
+        script = Path.expand("../../qualification/native-host.ps1", __DIR__)
+        executable = System.find_executable("powershell.exe") || raise "native Windows PowerShell unavailable"
+        pid = to_string(:os.getpid())
+        true = Regex.match?(~r/\A[1-9][0-9]*\z/, pid)
+        command = SnakeBridge.Qualification.Command.run(Path.expand(executable),
+          ["-NoProfile", "-NonInteractive", "-File", script, "-TargetProcessId", pid], File.cwd!(), 10_000, 4096)
+        true = command.status == "passed" and command.cleanup == "root_exit_observed"
+        observed = command.output |> String.trim() |> decode!()
+        exact!(observed, ~w(schema process_id process_machine native_machine architecture emulated))
+        true = observed["schema"] == "snakebridge.native-machine/1" and observed["process_id"] == String.to_integer(pid)
+        true = observed["process_machine"] == 0 and observed["emulated"] == false
+        architecture = case observed["native_machine"] do 0x8664 -> "x86_64"; 0xAA64 -> "aarch64" end
+        true = observed["architecture"] == architecture
+        true = String.starts_with?(beam, architecture) or String.starts_with?(beam, "win32")
+        probe = Map.drop(command, [:output]) |> Map.new(fn {key, value} -> {to_string(key), value} end)
+        {architecture, observed, Map.put(probe, "source_sha256", hash(bytes!(script)))}
+    end
+    target = architecture <> if(os == "linux", do: "-unknown-linux-gnu", else: "-pc-windows-msvc")
+    %{"schema" => "snakebridge.native-host/1", "os" => os, "target" => target,
+      "architecture" => architecture, "beam_architecture" => beam, "wordsize" => 8,
+      "native" => true, "emulated" => false, "observation" => observation, "probe" => probe}
+  end
+
+  def native_identity_valid!(identity, target) do
+    exact!(identity, ~w(schema os target architecture beam_architecture wordsize native emulated observation probe))
+    true = identity["schema"] == "snakebridge.native-host/1" and identity["target"] == target
+    true = identity["native"] == true and identity["emulated"] == false and identity["wordsize"] == 8
+    true = identity["architecture"] in ~w(x86_64 aarch64)
+    suffix = case identity["os"] do "linux" -> "-unknown-linux-gnu"; "windows" -> "-pc-windows-msvc" end
+    true = target == identity["architecture"] <> suffix
+    probe = identity["probe"]
+    keys = ~w(argv cleanup elapsed_ms executable_sha256 exit_code original_os_pid reason status)
+    exact!(probe, if(identity["os"] == "windows", do: ["source_sha256" | keys], else: keys))
+    true = probe["status"] == "passed" and probe["cleanup"] == "root_exit_observed" and probe["exit_code"] == 0
+    true = digest?(probe["executable_sha256"]) and probe["reason"] == "exit"
+    true = is_integer(probe["original_os_pid"]) and probe["original_os_pid"] > 0
+    true = is_integer(probe["elapsed_ms"]) and probe["elapsed_ms"] >= 0 and is_list(probe["argv"])
+    true = is_binary(identity["beam_architecture"]) and byte_size(identity["beam_architecture"]) in 1..256
+    observed = identity["observation"]
+    case identity["os"] do
+      "linux" ->
+        exact!(observed, ~w(elf_machine kernel_machine kernel_release header_sha256))
+        true = observed["elf_machine"] == if(identity["architecture"] == "x86_64", do: 62, else: 183)
+        true = observed["kernel_machine"] == identity["architecture"] and digest?(observed["header_sha256"])
+        true = probe["argv"] == ["-m"]
+        true = String.starts_with?(identity["beam_architecture"], identity["architecture"]) and String.contains?(identity["beam_architecture"], "linux-gnu")
+        true = is_binary(observed["kernel_release"]) and byte_size(observed["kernel_release"]) in 1..4096
+        false = String.contains?(String.downcase(observed["kernel_release"]), "microsoft")
+      "windows" ->
+        exact!(observed, ~w(schema process_id process_machine native_machine architecture emulated))
+        true = observed["schema"] == "snakebridge.native-machine/1" and observed["process_id"] > 0
+        true = observed["process_machine"] == 0 and observed["emulated"] == false
+        true = observed["architecture"] == identity["architecture"]
+        true = observed["native_machine"] == if(identity["architecture"] == "x86_64", do: 0x8664, else: 0xAA64)
+        true = digest?(probe["source_sha256"])
+    end
+    identity
+  end
+
+  def verify_native_identity!(captured) do
+    native_identity_valid!(captured, captured["target"])
+    actual = native_identity!()
+    true = Map.drop(actual, ~w(observation probe)) == Map.drop(captured, ~w(observation probe))
+    true = Map.drop(actual["observation"], ["process_id"]) == Map.drop(captured["observation"], ["process_id"])
+    true = actual["probe"]["executable_sha256"] == captured["probe"]["executable_sha256"]
+    true = actual["probe"]["source_sha256"] == captured["probe"]["source_sha256"]
+    :ok
   end
 end
 
 defmodule SnakeBridge.Qualification.Command do
   @moduledoc false
-  alias SnakeBridge.Qualification.{CommandOwner, CommandLane, Manifest}
-  @root Path.expand("../../../..", __DIR__)
-
-  # Commands keep a finite physical owner through native acquisition, output
-  # EOF and actual owner DOWN. Logical expiry leaves its original charge and
-  # durable acquisition intent; a later receipt cannot revise the returned fact.
-  def audit_root!(directory) do
-    directory = Path.expand(directory)
-    excluded = Path.join(@root, "integration/contracts/qualification/results")
-    unless String.starts_with?(directory, excluded <> "/"), do: Manifest.outside!(directory, [@root])
-    File.mkdir_p!(directory)
-    Process.put({__MODULE__, :audit_root}, directory)
-    directory
-  end
-
-  def run(executable, args, directory, timeout_ms, limit \\ 4_194_304, environment \\ [], options \\ []) do
-    true = timeout_ms in 1..600_000
-    ending = min(System.monotonic_time(:millisecond) + timeout_ms, Keyword.get(options, :deadline, System.monotonic_time(:millisecond) + timeout_ms))
-    :ok = CommandLane.ensure_admission!(ending)
-    if Process.get({__MODULE__, :unresolved_machine}), do:
-      raise(ArgumentError, "original machine command remains unresolved; no further tool admission")
+  # Every child has an absolute end and bounded retained output. Timeout is an
+  # unresolved tool ownership fact, never a forged native cleanup receipt.
+  def run(executable, args, directory, timeout_ms, limit \\ 4_194_304, environment \\ []) do
     true = Path.type(executable) == :absolute and is_list(args) and length(args) <= 128
-    true = Enum.all?(args, &(is_binary(&1) and byte_size(&1) <= 4096 and not String.contains?(&1, <<0>>)))
+    true = Enum.all?(args, &(is_binary(&1) and byte_size(&1) <= 4096))
     true = timeout_ms in 1..600_000 and limit in 1..16_777_216
     true = is_list(environment) and length(environment) <= 32 and Enum.all?(environment, fn {key, value} ->
       is_binary(key) and is_binary(value) and byte_size(key) <= 128 and byte_size(value) <= 4096 and
         not String.contains?(key, ["=", <<0>>]) and not String.contains?(value, <<0>>)
     end)
+    # Child-only setting: observing/generating a binding must not rewrite the
+    # bytecode files committed by the complete private-environment capture.
     environment = environment |> Map.new() |> Map.put("PYTHONDONTWRITEBYTECODE", "1") |> Map.to_list()
     true = length(environment) <= 32
+    # Erlang runs Windows batch launchers through cmd.exe. Refuse shell syntax
+    # in these explicit host paths/arguments before creating the process.
     if :os.type() == {:win32, :nt} and String.downcase(Path.extname(executable)) in ~w(.bat .cmd .com) do
-      true = Enum.all?([executable, directory | args], fn value ->
-        not String.contains?(value, ["%", "!", "&", "|", "<", ">", "^", "\"", "\r", "\n"])
+      true = Enum.all?([executable, directory | args], fn text ->
+        not String.contains?(text, ["%", "!", "&", "|", "<", ">", "^", "\"", "\r", "\n"])
       end)
     end
-    audit = Process.get({__MODULE__, :audit_root}) || audit_root!(Path.join(System.tmp_dir!(),
-      "snakebridge-command-" <> Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)))
-    result = CommandOwner.run(executable, args, cd: directory, audit: audit,
-      timeout: timeout_ms, deadline: ending, max_output: limit, env: environment,
-      retirement_check: Keyword.get(options, :retirement_check, fn _ -> :ok end))
-    passed = result.state == "exited" and result.exit_status == 0 and result.output_complete and
-      result.root_exit_observed and result.owner_down_observed and result.native_retirement_verified
-    %{status: if(passed, do: "passed", else: "failed"),
-      reason: if(result.state == "exited", do: "exit", else: result.state),
-      exit_code: result.exit_status, output: result.output,
-      cleanup: if(result.root_exit_observed and result.owner_down_observed and result.native_retirement_verified,
-        do: "root_exit_observed", else: "unresolved"),
-      executable_sha256: result.executable_sha256, argv: args,
-      elapsed_ms: Map.get(result, :elapsed_ms, max(System.monotonic_time(:millisecond) - result.started_ms, 0)),
-      original_os_pid: result.os_pid, original_deadline_ms: result.original_deadline_ms,
-      command_id: result.command_id, ownership_directory: audit,
-      output_complete: result.output_complete, root_exit_observed: result.root_exit_observed,
-      owner_down_observed: result.owner_down_observed}
-  end
-
-  def machine(executable, args, directory, timeout_ms, limit, environment, python) do
-    true = timeout_ms in 1..600_000 and limit in 1..8_388_608
-    ending = System.monotonic_time(:millisecond) + timeout_ms
-    :ok = CommandLane.ensure_admission!(ending)
-    if Process.get({__MODULE__, :unresolved_machine}), do:
-      raise(ArgumentError, "original machine command remains unresolved; no further tool admission")
-    audit = Process.get({__MODULE__, :audit_root}) || audit_root!(Path.join(System.tmp_dir!(),
-      "snakebridge-machine-" <> Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)))
-    helper = Path.expand("../../fixtures/foundation/capture_command.py", __DIR__)
-    helper_sha = Manifest.hash(Manifest.bytes!(helper))
-    id = "machine-" <> Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
-    path = fn suffix -> Path.join(audit, id <> suffix) end
-    input = %{"schema" => "snake.packages.command/1", "executable" => executable, "args" => args,
-      "cwd" => Path.expand(directory), "environment" => Map.new(environment) |> Map.put("PYTHONDONTWRITEBYTECODE", "1"),
-      "timeout_ms" => timeout_ms, "limit" => limit,
-      "stdout" => path.(".stdout"), "stderr" => path.(".stderr"), "receipt" => path.(".result.json")}
-    input_sha = Manifest.hash(Manifest.canonical(input))
-    Manifest.write!(path.(".input.json"), input)
-    python_image = SnakeBridge.Observer.PythonImage.capture!(python)
-    {python_program, python_environment} = SnakeBridge.Observer.PythonImage.launch!(python, python_image, [])
-    Process.put({__MODULE__, :machine_child_retired}, false)
+    started = System.monotonic_time(:millisecond)
+    port = Port.open({:spawn_executable, executable}, [:binary, :exit_status, :use_stdio,
+      :stderr_to_stdout, :hide, {:args,args}, {:cd,Path.expand(directory)},
+      {:env, Enum.map(environment, fn {key, value} -> {String.to_charlist(key), String.to_charlist(value)} end)}])
+    pid = case Port.info(port,:os_pid) do {:os_pid,pid} -> pid; _ -> nil end
     try do
-      outer = run(python_program, ["-I", "-B", helper, path.(".input.json")], directory, timeout_ms, 65_536, python_environment,
-        deadline: ending, retirement_check: fn owner ->
-          _ = SnakeBridge.Observer.PythonImage.verify!(python, python_image)
-          child = Manifest.json!(path.(".result.json"))
-          Manifest.exact!(child, ~w(acquisition_intent attempt channels descendant_cessation elapsed_ms executable_sha256 exit failure input_sha256 original_timeout_ms os_pid output_complete owner_pid root_exit_observed schema state))
-          true = child["schema"] == "snake.packages.command-result/1"
-          true = child["input_sha256"] == input_sha and Manifest.hash(Manifest.bytes!(path.(".input.json"))) == input_sha
-          true = child["owner_pid"] == owner.os_pid and child["root_exit_observed"] == true and child["output_complete"] == true
-          true = is_integer(child["exit"]) and is_integer(child["os_pid"]) and child["os_pid"] > 0
-          true = child["acquisition_intent"] == path.(".result.json.acquisition-intent.json")
-          true = child["original_timeout_ms"] == timeout_ms and helper_sha == Manifest.hash(Manifest.bytes!(helper))
-          true = child["executable_sha256"] == Manifest.file_hash!(executable)
-          intent = Manifest.json!(child["acquisition_intent"])
-          Manifest.exact!(intent, ~w(schema phase attempt owner_pid input_sha256 executable_sha256 child_pid original_end_monotonic_ms original_timeout_ms physical_completion descendant_cessation))
-          true = intent["schema"] == "snake.packages.command-acquisition/1" and intent["phase"] == "intent"
-          true = intent["attempt"] == child["attempt"] and intent["owner_pid"] == owner.os_pid
-          true = intent["input_sha256"] == child["input_sha256"] and intent["executable_sha256"] == child["executable_sha256"]
-          true = intent["original_timeout_ms"] == timeout_ms and is_integer(intent["original_end_monotonic_ms"])
-          true = is_nil(intent["child_pid"]) and intent["physical_completion"] == "unresolved" and intent["descendant_cessation"] == "not_inferred"
-          validate_machine_channels!(child, path, limit)
-          :ok
-        end)
-      true = outer.status == "passed" and outer.output_complete and outer.owner_down_observed
-      child = Manifest.json!(path.(".result.json"))
-      true = child["schema"] == "snake.packages.command-result/1"
-      true = child["input_sha256"] == input_sha and Manifest.hash(Manifest.bytes!(path.(".input.json"))) == input_sha
-      true = helper_sha == Manifest.hash(Manifest.bytes!(helper))
-      if child["root_exit_observed"] == true and child["output_complete"] == true and is_integer(child["exit"]),
-        do: Process.put({__MODULE__, :machine_child_retired}, true)
-      true = child["state"] == "exited" and child["exit"] == 0 and child["root_exit_observed"] == true and child["output_complete"] == true
-      channels = Map.new(~w(stdout stderr), fn name ->
-        bytes = Manifest.bytes!(path.("." <> name), limit)
-        pin = child["channels"][name]
-        true = pin["path"] == path.("." <> name) and pin["bytes"] == byte_size(bytes) and pin["sha256"] == Manifest.hash(bytes)
-        {name, bytes}
-      end)
-      record = %{"helper_sha256" => helper_sha, "helper_python_image" => python_image,
-        "helper_command" => Map.delete(outer, :output),
-        "child" => child, "input" => Manifest.commitment!(path.(".input.json"))}
-      Manifest.write!(path.(".joined.json"), record)
-      %{status: "passed", reason: "exit", exit_code: 0, cleanup: "root_exit_observed",
-        output: channels["stdout"], stderr: channels["stderr"], original_os_pid: child["os_pid"],
-        executable_sha256: child["executable_sha256"], argv: args, elapsed_ms: outer.elapsed_ms,
-        command_id: id, original_deadline_ms: outer.original_deadline_ms, ownership_directory: audit,
-        output_complete: true, root_exit_observed: true, owner_down_observed: true,
-        machine_receipt: Manifest.commitment!(path.(".joined.json"))}
-    catch
-      kind, reason ->
-        # An exited Python helper cannot retire a still-acquiring/running Cargo
-        # child. Missing original child evidence keeps this admission charged.
-        unless Process.get({__MODULE__, :machine_child_retired}), do:
-          Process.put({__MODULE__, :unresolved_machine}, %{id: id, input: path.(".input.json")})
-        :erlang.raise(kind, reason, __STACKTRACE__)
+      wait(port,started+timeout_ms,limit,[],0)
+      |> Map.merge(%{executable_sha256: SnakeBridge.Qualification.Manifest.hash(SnakeBridge.Qualification.Manifest.bytes!(executable, 536_870_912)),
+          argv: args, elapsed_ms: System.monotonic_time(:millisecond)-started, original_os_pid: pid})
     after
-      Process.delete({__MODULE__, :machine_child_retired})
+      if Port.info(port), do: Port.close(port)
     end
   end
-  defp validate_machine_channels!(child, path, limit) do
-    true = is_binary(child["attempt"]) and Regex.match?(~r/\A[0-9a-f]{32}\z/, child["attempt"])
-    true = child["state"] in ~w(exited deadline output_limit cancelled io_or_process_error executable_changed)
-    true = child["descendant_cessation"] == "not_inferred"
-    true = is_integer(child["elapsed_ms"]) and child["elapsed_ms"] >= 0
-    if child["state"] == "exited" do
-      true = is_nil(child["failure"]) and Enum.sort(Map.keys(child["channels"])) == ~w(stderr stdout)
-      for name <- ~w(stdout stderr) do
-        pin = child["channels"][name]
-        true = Enum.sort(Map.keys(pin)) == ~w(bytes path sha256)
-        bytes = Manifest.bytes!(path.("." <> name), limit)
-        true = pin["path"] == path.("." <> name) and pin["bytes"] == byte_size(bytes) and pin["sha256"] == Manifest.hash(bytes)
-      end
-    else
-      true = is_nil(child["channels"]) and is_binary(child["failure"]) and byte_size(child["failure"]) in 1..128
+  defp wait(port,ends,limit,parts,size) do
+    remaining = max(0,ends-System.monotonic_time(:millisecond))
+    receive do
+      {^port,{:data,bytes}} when size+byte_size(bytes)<=limit -> wait(port,ends,limit,[bytes|parts],size+byte_size(bytes))
+      {^port,{:data,_}} -> %{status: "failed", reason: "output_limit", cleanup: "unresolved", output: IO.iodata_to_binary(Enum.reverse(parts))}
+      {^port,{:exit_status,code}} -> %{status: if(code==0,do: "passed",else: "failed"), reason: "exit", exit_code: code, cleanup: "root_exit_observed", output: IO.iodata_to_binary(Enum.reverse(parts))}
+    after
+      remaining -> %{status: "failed", reason: "deadline", cleanup: "unresolved", output: IO.iodata_to_binary(Enum.reverse(parts))}
     end
-    :ok
   end
-
 end

@@ -16,9 +16,9 @@ policy, selection, source and environment evidence, and semantic plan. Use the
 existing observer task to inspect and then emit precisely that plan:
 
 ```sh
-mix snakebridge.bind /absolute/libraries.json --plan --tool-receipt /absolute/tools.json --command-output /absolute/fresh-plan-evidence
-mix snakebridge.bind /absolute/libraries.json /absolute/output --expect-plan ACTUAL_PLAN_ID --tool-receipt /absolute/tools.json --command-output /absolute/fresh-emission-evidence
-mix snakebridge.bind /absolute/libraries.json /absolute/output --expect-plan ACTUAL_PLAN_ID --prepare --tool-receipt /absolute/tools.json --command-output /absolute/fresh-preparation-evidence
+mix snakebridge.bind /absolute/libraries.json --plan
+mix snakebridge.bind /absolute/libraries.json /absolute/output --expect-plan ACTUAL_PLAN_ID
+mix snakebridge.bind /absolute/libraries.json /absolute/output --expect-plan ACTUAL_PLAN_ID --prepare
 ```
 
 Run in the observer project or the prepared contracts project that includes its
@@ -49,7 +49,7 @@ separate Python/Rust profiles with exact SignTool/PowerShell and canonical relea
 have the required valid publisher signature; Rust final guest bytes may be
 signed only through this policy. Missing credentials, an unsigned required
 publisher, a wrong signer or failed timestamp verification stop preparation.
-The schema is snakebridge.windows-signing/1; its profiles map has exactly python and rust. Each profile has policy_id, powershell, powershell_sha256, publisher_thumbprint, release_script, release_script_sha256, signtool, signtool_sha256, store_location, store_name, timestamp_url, native_scope_sha256, native_scope_shell_sha256 and native_scope_powershell_sha256. Those last three pins identify the actual Sub tool bundle's build_support/native_scope.py, build_support/native_scope_shell.py and scripts/native-scope.ps1. The caller passes the selected actual base Python image and hash, all three source hashes and a fresh retained evidence directory through the six mandatory native-owner flags. The complete canonical Sub release-sign.ps1 tool bundle is an explicitly installed author-time input. All embedded signatures must satisfy the selected publisher/timestamp policy. No placeholder signature or hash is emitted. Sign before final hashing; any
+The schema is snakebridge.windows-signing/1; its profiles map has exactly python and rust. Each profile has policy_id, powershell, powershell_sha256, publisher_thumbprint, release_script, release_script_sha256, signtool, signtool_sha256, store_location, store_name, timestamp_url. All embedded signatures must satisfy the selected publisher/timestamp policy. No placeholder signature or hash is emitted. Sign before final hashing; any
 later executable mutation invalidates the deployment.
 
 ## Installation variants
@@ -86,24 +86,10 @@ These are mechanical outputs only when the complete manifests and source are
 already correct; a resolver/build failure requires correcting its source owner.
 Never write a guessed lock checksum.
 
-Tool rebuilding and Python environment installation must finish before their
-receipt is frozen. After preparing real locks,
-dependencies, native artifacts and the actual tool receipt, the contracts
-project's authoring.exs, generate.exs, prepare.exs and prepare-reflection.exs each
-require `--tool-receipt /absolute/tools.json --command-output /absolute/fresh-evidence`.
-Run each with the selected Mix `run --no-start SCRIPT`. Windows prepare.exs and
-prepare-reflection.exs additionally take `--windows-signing /absolute/signing-policy.json`.
-Signing precedes schema3 final-byte hashing. Remaining guessed fixture artifact
-routes and the complete native experiment/saturation preparation are ordinary
-source work in this checkpoint, so these commands are not a complete qualification claim.
-
-Authoring commands retain the original Python helper, target bootstrap, selected
-target PID, both stream readers and native command tree. Linux uses an original
-subreaper scope; Windows uses original non-breakaway Job accounting. The Rust
-observer independently joins that same finite protocol before a later compiler
-command. A helper exit, cancellation or logical timeout cannot release missing
-original wait/scope evidence. These Rust and BEAM owners are source-authored;
-native compilation and all four target executions remain required.
+From integration/contracts, invoke the authoring, generation and preparation
+scripts using `mix run --no-start SCRIPT`. Use a fresh isolated build job and
+verify the final signed bytes before sealing. A failed command invalidates the
+output. Confirm job cleanup before reuse.
 
 ## Detached prepublication packages
 

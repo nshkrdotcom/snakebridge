@@ -16,17 +16,15 @@ defmodule SnakeBridge.ReflectionPropertiesTest do
       constant(%{"kind" => "error"})
     ])
   end
-  @tag foundation_witness: "Q22.python.reflection"
   property "real ABI2 preserves ordered kwargs, omission, rich values, aliases and cursor retirement against independent native/model histories" do
     seed = ExUnit.configuration()[:seed]
     output = System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") || Path.join(System.tmp_dir!(),"bridge-reflection-" <> Base.encode16(:crypto.strong_rand_bytes(12),case: :lower))
-    identities = SnakeBridge.Foundation.Source.current_identities!()
+    identities = Map.take(System.get_env(), ["GIT_COMMIT"])
     check all tail <- list_of(action(),max_length: 18), max_runs: 100 do
       actions = [%{"kind" => "box","values" => [1]},%{"kind" => "cursor","values" => [2]} | tail]
       :ok = SnakeBridge.Foundation.ReflectionHistory.check!(actions,seed,output,identities)
     end
   end
-  @tag foundation_witness: "Q23.rich_values"
   test "every rich value and omission discriminator has an actual independent native comparison" do
     actions = [%{"kind" => "box", "values" => [1]}, %{"kind" => "cursor", "values" => [2]}] ++
       Enum.map(~w(bigint bytes tuple dict set frozenset nan), &%{"kind" => "rich", "name" => &1}) ++
@@ -36,7 +34,6 @@ defmodule SnakeBridge.ReflectionPropertiesTest do
     assert_history(actions)
   end
 
-  @tag foundation_witness: "Q23.cursor"
   test "real aliases, mutation, stale references and terminal cursor finalization remain distinct" do
     actions = [%{"kind" => "box", "values" => [1]}, %{"kind" => "cursor", "values" => [2]},
       %{"kind" => "alias", "index" => 0}, %{"kind" => "append", "index" => 1, "value" => 3},
@@ -51,7 +48,7 @@ defmodule SnakeBridge.ReflectionPropertiesTest do
   defp assert_history(actions) do
     output = System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") ||
       Path.join(System.tmp_dir!(), "bridge-reflection-fixed-" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower))
-    identities = SnakeBridge.Foundation.Source.current_identities!()
+    identities = Map.take(System.get_env(), ["GIT_COMMIT"])
     assert :ok == SnakeBridge.Foundation.ReflectionHistory.check!(actions, ExUnit.configuration()[:seed], output, identities)
   end
 end

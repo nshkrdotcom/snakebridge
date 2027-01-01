@@ -21,7 +21,7 @@ defmodule SnakeBridge.SemanticPropertiesTest do
       seed = ExUnit.configuration()[:seed]
       output = System.get_env("SNAKEBRIDGE_FOUNDATION_OUTPUT") ||
         Path.join(System.tmp_dir!(), "snakebridge-semantic-" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower))
-      source_identity = SnakeBridge.Foundation.Source.current_identities!()
+      source_identity = Map.take(System.get_env(), ["GIT_COMMIT"])
       check all tail <- list_of(action(), max_length: 19), max_runs: 100 do
         actions = [%{"kind" => "retain", "bytes_hex" => "00ff"} | tail]
         assert :ok == SemanticHistory.check!(@language, actions, seed, output, source_identity)

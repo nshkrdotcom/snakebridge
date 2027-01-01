@@ -264,7 +264,8 @@ defmodule SnakeBridge.Foundation.PublicSlice do
   @doc "Attach without process custody and observe actual conversation/owner retirement."
   def attached(options, %Target{} = target, run) when is_function(run, 1) do
     true = options[:ownership] == :attached
-    {:ok, endpoint} = apply(Snakepit.Worker.Endpoint, :start_link, [options])
+    prepared = apply(Snakepit.Worker.Endpoint, :prepare_options, [options])
+    {:ok, endpoint} = apply(Snakepit.Worker.Endpoint, :start_link, [prepared])
     monitor = Process.monitor(endpoint)
     try do
       {:ok, subscription, ^endpoint, _initial} = apply(Snakepit.Worker.Endpoint, :subscribe, [endpoint, self()])

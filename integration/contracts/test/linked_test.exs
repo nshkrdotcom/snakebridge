@@ -96,6 +96,11 @@ defmodule LinkedTest do
       assert File.read!(marker) == "!"
       assert %{status: :completed} = @api.pressure_outcome(sibling, 0)
       assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(other)
+      {replacement, fresh} = Live.start(@lang, "replacement")
+      assert %{status: :completed} = @api.pressure_outcome(fresh, 0)
+      assert %{status: :rejected} = @api.pressure_outcome(ctx, 0)
+      assert {:ok, %{cleanup: {:confirmed, @scope}}} = SnakeBridge.Direct.stop(replacement)
+      assert File.read!(marker) == "!"
     end
 
     @tag :slow

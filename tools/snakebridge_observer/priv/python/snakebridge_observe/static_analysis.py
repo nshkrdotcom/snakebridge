@@ -7,8 +7,7 @@ with zero third-party code execution by default.
 """
 from __future__ import annotations
 
-from .arguments import Arguments
-from .native_owner import Owner
+import argparse
 import hashlib
 import json
 import os
@@ -195,14 +194,18 @@ def _serialize_function(
     labels = set(getattr(func, "labels", set()) or set())
     is_async = "async" in labels
     params = [_serialize_parameter(p) for p in func.parameters]
-    if receiver and params and params[0]["name"] in ("self", "cls"):
+    bound = receiver is not None and receiver["kind"] in ("constructor", "method", "class_method")
+    # Binding is determined by the descriptor kind, never by a conventional
+    # spelling. A static method's first parameter may legitimately be `self`,
+    # while a class/instance receiver may have any legal parameter name.
+    if bound and params:
         params = params[1:]
     ret_raw = _expr_str(func.returns) or "unknown"
 
     overloads = []
     for ov in getattr(func, "overloads", None) or []:
         ov_params = [_serialize_parameter(p) for p in ov.parameters]
-        if receiver and ov_params and ov_params[0]["name"] in ("self", "cls"):
+        if bound and ov_params:
             ov_params = ov_params[1:]
         overloads.append({
             "parameters": ov_params,
@@ -212,7 +215,8 @@ def _serialize_function(
     loss_reasons = []
     if is_async:
         loss_reasons.append({"reason": "async_function", "detail": "async def requires activity adapter"})
-    if receiver is not None:
+    requires_instance = receiver is not None and receiver["kind"] in ("constructor", "method")
+    if requires_instance:
         loss_reasons.append({"reason": "opaque_receiver", "detail": f"method on {receiver.get('owner')}"})
     if any("Callable" in (p.get("type_raw") or "") for p in params):
         loss_reasons.append({"reason": "callback_param", "detail": "Callable parameter requires callback lowering"})
@@ -221,7 +225,7 @@ def _serialize_function(
 
     if is_async:
         eligibility = "unsupported"
-    elif receiver is not None:
+    elif requires_instance:
         eligibility = "needs_handle"
     elif overloads or ret_raw == "unknown" or any(p["type_raw"] == "unknown" for p in params):
         eligibility = "needs_declaration"
@@ -390,7 +394,6 @@ def run_mypy_oracle(
     target_python: str,
     projections: list[dict[str, Any]],
     search_paths: list[str] | None = None,
-    *, owner=None,
 ) -> dict[str, Any]:
     """Batched `mypy --follow-imports=silent --output=json` call-site overload oracle.
 
@@ -408,10 +411,6 @@ def run_mypy_oracle(
     """
     if not projections:
         return {"ok": True, "results": {}, "definition_overlaps": {}}
-    if owner is None:
-        receipt = Path(tempfile.mkdtemp(prefix="snakebridge-mypy-owner-")) / "owner.json"
-        with Owner(60000, receipt, [sys.executable, target_python]) as original:
-            return run_mypy_oracle(target_python, projections, search_paths, owner=original)
 
     lines = [
         "from __future__ import annotations",
@@ -517,8 +516,7 @@ def run_mypy_oracle(
             str(Path(tmpdir) / ".mypy_cache"),
             str(probe_file),
         ]
-        proc = owner.run(cmd, env=env)
-        proc.stdout, proc.stderr = proc.stdout.decode("utf8", errors="replace"), proc.stderr.decode("utf8", errors="replace")
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
         if proc.returncode == 2:
             return {
                 "ok": False,
@@ -600,14 +598,9 @@ def run_stubtest_drift(
     target_python: str,
     module_name: str,
     search_paths: list[str] | None = None,
-    *, owner=None,
 ) -> dict[str, Any]:
     """Run `mypy.stubtest` to detect `.py` vs `.pyi` parameter/default drift that
     `griffe.merge_stubs` silently drops (`merger.py:48-57`)."""
-    if owner is None:
-        receipt = Path(tempfile.mkdtemp(prefix="snakebridge-stubtest-owner-")) / "owner.json"
-        with Owner(30000, receipt, [sys.executable, target_python]) as original:
-            return run_stubtest_drift(target_python, module_name, search_paths, owner=original)
     # Use the target interpreter with author-only checker modules.
     env = dict(os.environ)
     env.pop("MYPYPATH", None)
@@ -630,11 +623,8 @@ def run_stubtest_drift(
     ]
     try:
         with tempfile.TemporaryDirectory(prefix="sb-stubs-") as work:
-            proc = owner.run(cmd, env=env, cwd=work)
-            proc.stdout, proc.stderr = proc.stdout.decode("utf8", errors="replace"), proc.stderr.decode("utf8", errors="replace")
-    except RuntimeError as error:
-        if str(error) != "observation_timeout":
-            raise
+            proc = subprocess.run(cmd, env=env, cwd=work, capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
         return {"checked": False, "drifts": [], "error": "stubtest_timeout"}
 
     if proc.returncode not in (0, 1) or (proc.returncode and not proc.stdout.strip()):
@@ -660,50 +650,46 @@ def run_stubtest_drift(
 
 
 def main() -> None:
-    parser = Arguments(repeatable=('--search-path', '--receiver'), description="Author-time Python static analysis (griffe + mypy)")
+    parser = argparse.ArgumentParser(description="Author-time Python static analysis (griffe + mypy)")
     parser.add_argument("--module", required=True)
-    parser.add_argument("--owner-receipt", required=True)
-    parser.add_argument("--timeout-ms", required=True, type=int)
-    parser.add_argument("--original-end-ns", type=int)
     parser.add_argument("--target-python", required=True)
     parser.add_argument("--search-path", action="append", default=[])
     parser.add_argument("--receiver", action="append", default=[])
     parser.add_argument("--projections-json")
     parser.add_argument("--check-stubtest", action="store_true")
+    parser.add_argument("--allow-inspection", action="store_true")
     opts = parser.parse_args()
 
-    with Owner(opts.timeout_ms, opts.owner_receipt, [sys.executable, opts.target_python], deadline_ns=opts.original_end_ns) as owner:
-        griffe_data = extract_module_griffe(
-            opts.module,
-            opts.search_path,
-            receivers=opts.receiver,
-            allow_inspection=False,
-        )
+    griffe_data = extract_module_griffe(
+        opts.module,
+        opts.search_path,
+        receivers=opts.receiver,
+        allow_inspection=opts.allow_inspection,
+    )
 
-        # Only Griffe needs the target's sys.path. Both checkers discover installed
-        # packages from the selected interpreter. MYPYPATH is for extra source roots.
-        projections = json.loads(opts.projections_json) if opts.projections_json else []
-        mypy_data = (
-            run_mypy_oracle(opts.target_python, projections, owner=owner)
-            if projections
-            else {"ok": True, "results": {}}
-        )
+    # Only Griffe needs the target's sys.path. Both checkers discover installed
+    # packages from the selected interpreter. MYPYPATH is for extra source roots.
+    projections = json.loads(opts.projections_json) if opts.projections_json else []
+    mypy_data = (
+        run_mypy_oracle(opts.target_python, projections)
+        if projections
+        else {"ok": True, "results": {}}
+    )
 
-        stubtest_data = (
-            run_stubtest_drift(opts.target_python, opts.module, owner=owner)
-            if opts.check_stubtest and griffe_data.get("stub_sha256")
-            else {"checked": False, "applicable": False, "drifts": []}
-        )
+    stubtest_data = (
+        run_stubtest_drift(opts.target_python, opts.module)
+        if opts.check_stubtest and griffe_data.get("stub_sha256")
+        else {"checked": False, "applicable": False, "drifts": []}
+    )
 
-        out = {
-            "schema": "snakebridge.python.static/2",
-            "module": opts.module,
-            "griffe": griffe_data,
-            "mypy_oracle": mypy_data,
-            "stubtest": stubtest_data,
-        }
-        output = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
-    sys.stdout.write(output)
+    out = {
+        "schema": "snakebridge.python.static/2",
+        "module": opts.module,
+        "griffe": griffe_data,
+        "mypy_oracle": mypy_data,
+        "stubtest": stubtest_data,
+    }
+    sys.stdout.write(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
 
 
 if __name__ == "__main__":

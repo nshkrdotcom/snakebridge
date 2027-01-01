@@ -1,15 +1,13 @@
 use anyhow::{anyhow, bail, Context, Result};
-use cargo_metadata::{Metadata, Package};
+use cargo_metadata::{Metadata, MetadataCommand, Package};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     path::{Path, PathBuf},
+    process::Command,
 };
-pub mod command_owner;
-use command_owner::Owner;
 use trustfall::FieldValue;
 use trustfall_rustdoc::{load_rustdoc, VersionedIndex, VersionedRustdocAdapter};
 
@@ -42,8 +40,9 @@ const IMPORTABLE_QUERY: &str = r#"
 }
 "#;
 
-struct ToolchainInfo<'a> {
-    owner: Option<&'a RefCell<Owner>>,
+#[derive(Clone, Debug)]
+struct ToolchainInfo {
+    spec: Option<String>,
     host: String,
     rustc_version: String,
     rustc_vv: String,
@@ -93,12 +92,13 @@ struct ImportableEntry {
 }
 
 /// Inspect a Cargo manifest + Rust namespace (`crate` or `crate::submod`) using
-/// `cargo doc` rustdoc JSON (approved pinned stable + `RUSTC_BOOTSTRAP=1`), `trustfall_rustdoc` `VisibilityTracker`, and
+/// `cargo doc` rustdoc JSON (Option B: host stable + `RUSTC_BOOTSTRAP=1`, or
+/// explicit `--toolchain`), `trustfall_rustdoc` `VisibilityTracker`, and
 /// `.rmeta` <-> `PackageId` bijection for multi-version & cross-crate re-exports.
-pub fn inspect_owned(manifest: &Path, namespace: &str, owner: &RefCell<Owner>) -> Result<String> {
+pub fn inspect(manifest: &Path, namespace: &str, toolchain: Option<&str>) -> Result<String> {
     let manifest = fs::canonicalize(manifest)
         .with_context(|| format!("cannot canonicalize manifest {}", manifest.display()))?;
-    let tc = probe_toolchain(owner)?;
+    let tc = probe_toolchain(toolchain)?;
     let metadata = load_cargo_metadata(&manifest, &tc)?;
     let segments: Vec<&str> = namespace.split("::").filter(|s| !s.is_empty()).collect();
     if segments.is_empty() {
@@ -234,7 +234,7 @@ pub fn inspect_rustdoc_json(json_path: &Path, namespace: &str) -> Result<String>
         rmeta_hash: None,
     };
     let tc = ToolchainInfo {
-        owner: None,
+        spec: None,
         host: "unknown".to_owned(),
         rustc_version: "unknown".to_owned(),
         rustc_vv: "unknown".to_owned(),
@@ -260,44 +260,65 @@ pub fn inspect_rustdoc_json(json_path: &Path, namespace: &str) -> Result<String>
     Ok(serde_json::to_string(&out)?)
 }
 
-fn probe_toolchain(owner: &RefCell<Owner>) -> Result<ToolchainInfo<'_>> {
-    let mut owned = owner.borrow_mut();
-    let tools = owned.tools().clone();
-    let mut rustc = owned.command(&tools.rustc)?;
-    rustc.arg("-vV");
-    let rustc_out = owned.run(rustc, &tools.rustc)?;
-    if !rustc_out.status.success() { bail!("selected rustc -vV failed"); }
-    let rustc_vv = String::from_utf8(rustc_out.stdout)?;
-    let host = rustc_vv.lines().find_map(|line| line.strip_prefix("host: "))
-        .context("missing host in rustc -vV")?.trim().to_owned();
-    let rustc_version = rustc_vv.lines().find_map(|line| line.strip_prefix("release: "))
-        .context("missing release in rustc -vV")?.trim().to_owned();
-    if rustc_version != "1.98.0" { bail!("selected rustc must be 1.98.0"); }
-    let mut cargo = owned.command(&tools.cargo)?;
-    cargo.arg("--version");
-    let cargo_out = owned.run(cargo, &tools.cargo)?;
-    if !cargo_out.status.success() { bail!("selected cargo --version failed"); }
-    let cargo_version = String::from_utf8(cargo_out.stdout)?;
-    if !cargo_version.starts_with("cargo 1.98.0 ") { bail!("selected Cargo must be 1.98.0"); }
-    let mut rustdoc = owned.command(&tools.rustdoc)?;
-    rustdoc.arg("--version");
-    let rustdoc_out = owned.run(rustdoc, &tools.rustdoc)?;
-    if !rustdoc_out.status.success()
-        || !String::from_utf8(rustdoc_out.stdout)?.starts_with("rustdoc 1.98.0 ") {
-        bail!("selected rustdoc must be 1.98.0");
+fn probe_toolchain(spec: Option<&str>) -> Result<ToolchainInfo> {
+    let mut rustc_cmd = Command::new("rustc");
+    rustc_cmd.arg("-vV");
+    if let Some(tc) = spec {
+        rustc_cmd.env("RUSTUP_TOOLCHAIN", tc);
     }
-    Ok(ToolchainInfo { owner: Some(owner), host, rustc_version, rustc_vv, cargo_version })
+    let rustc_out = rustc_cmd.output().context("failed to run rustc -vV")?;
+    if !rustc_out.status.success() {
+        bail!(
+            "rustc -vV failed: {}",
+            String::from_utf8_lossy(&rustc_out.stderr)
+        );
+    }
+    let rustc_vv = String::from_utf8(rustc_out.stdout)?;
+    let host = rustc_vv
+        .lines()
+        .find_map(|l| l.strip_prefix("host: ").map(str::trim))
+        .ok_or_else(|| anyhow!("missing host in rustc -vV"))?
+        .to_owned();
+    let rustc_version = rustc_vv
+        .lines()
+        .find_map(|l| l.strip_prefix("release: ").map(str::trim))
+        .unwrap_or("unknown")
+        .to_owned();
+
+    let mut cargo_cmd = Command::new("cargo");
+    cargo_cmd.arg("--version");
+    if let Some(tc) = spec {
+        cargo_cmd.env("RUSTUP_TOOLCHAIN", tc);
+    }
+    let cargo_out = cargo_cmd
+        .output()
+        .context("failed to run cargo --version")?;
+    if !cargo_out.status.success() {
+        bail!("cargo --version failed");
+    }
+    let cargo_version = String::from_utf8(cargo_out.stdout)?;
+
+    Ok(ToolchainInfo {
+        spec: spec.map(str::to_owned),
+        host,
+        rustc_version,
+        rustc_vv,
+        cargo_version,
+    })
 }
 
-fn load_cargo_metadata(manifest: &Path, tc: &ToolchainInfo<'_>) -> Result<Metadata> {
-    let mut owner = tc.owner.context("native metadata requires its original owner")?.borrow_mut();
-    let cargo = owner.tools().cargo.clone();
-    let mut command = owner.command(&cargo)?;
-    command.args(["metadata", "--format-version", "1", "--locked", "--offline",
-        "--filter-platform", &tc.host, "--manifest-path"]).arg(manifest);
-    let output = owner.run(command, &cargo)?;
-    if !output.status.success() { bail!("locked native Cargo metadata failed"); }
-    serde_json::from_slice(&output.stdout).context("invalid native Cargo metadata")
+fn load_cargo_metadata(manifest: &Path, tc: &ToolchainInfo) -> Result<Metadata> {
+    let mut cmd = MetadataCommand::new();
+    cmd.manifest_path(manifest).other_options(vec![
+        "--filter-platform".to_owned(),
+        tc.host.clone(),
+        "--locked".to_owned(),
+    ]);
+    if let Some(ref spec) = tc.spec {
+        cmd.env("RUSTUP_TOOLCHAIN", spec);
+    }
+    cmd.exec()
+        .with_context(|| format!("cargo metadata failed for {}", manifest.display()))
 }
 
 fn resolve_target_package(metadata: &Metadata, alias_or_crate: &str) -> Result<PackageContext> {
@@ -469,7 +490,7 @@ fn generate_rustdoc_json(
     manifest: &Path,
     metadata: &Metadata,
     pkg: &PackageContext,
-    tc: &ToolchainInfo<'_>,
+    tc: &ToolchainInfo,
     rmeta_map: &mut BTreeMap<PathBuf, ArtifactInfo>,
 ) -> Result<(PathBuf, Option<String>)> {
     // Isolate per-(package_id, target, features, rustc) target dir so multi-version crates never collide
@@ -487,9 +508,7 @@ fn generate_rustdoc_json(
         .join(&slug[..16]);
 
     let pkg_spec = format!("{}@{}", pkg.name, pkg.version);
-    let mut owner = tc.owner.context("native rustdoc requires its original owner")?.borrow_mut();
-    let cargo = owner.tools().cargo.clone();
-    let mut cmd = owner.command(&cargo)?;
+    let mut cmd = Command::new("cargo");
     cmd.args([
         "doc",
         "--manifest-path",
@@ -497,7 +516,6 @@ fn generate_rustdoc_json(
             .to_str()
             .ok_or_else(|| anyhow!("non-utf8 manifest path"))?,
         "--locked",
-        "--offline",
         "--no-deps",
         "--lib",
         "--package",
@@ -511,14 +529,24 @@ fn generate_rustdoc_json(
         "--message-format=json",
     ]);
 
-    // This approved observation uses the explicitly pinned stable compiler's
-    // rustdoc JSON mode. No rustup/PATH toolchain override is admitted.
-    cmd.env("RUSTC_BOOTSTRAP", "1");
+    // Option B: use RUSTC_BOOTSTRAP=1 on stable by default; omit if explicit nightly toolchain passed
+    let use_bootstrap = !tc
+        .spec
+        .as_deref()
+        .map(|s| s.starts_with("nightly"))
+        .unwrap_or(false);
+    if use_bootstrap {
+        cmd.env("RUSTC_BOOTSTRAP", "1");
+    }
+    if let Some(ref spec) = tc.spec {
+        cmd.env("RUSTUP_TOOLCHAIN", spec);
+    }
     cmd.env("RUSTDOCFLAGS", EXTRA_RUSTDOCFLAGS);
     cmd.env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env("RUSTFLAGS", effective_flags());
 
-    let output = owner.run(cmd, &cargo)
+    let output = cmd
+        .output()
         .with_context(|| format!("failed to execute cargo doc for {pkg_spec}"))?;
     if !output.status.success() {
         bail!(
@@ -701,7 +729,7 @@ fn field_str_list(v: Option<&FieldValue>) -> Vec<String> {
 fn collect_namespace_items(
     loaded: &LoadedCrate,
     scope_tail: &[String],
-    tc: &ToolchainInfo<'_>,
+    tc: &ToolchainInfo,
     root_alias: &str,
     items: &mut Vec<Value>,
     visited_files: &mut BTreeSet<PathBuf>,
@@ -794,7 +822,7 @@ fn collect_namespace_items(
 #[allow(clippy::too_many_arguments)]
 fn emit_inherent_methods(
     loaded: &LoadedCrate,
-    tc: &ToolchainInfo<'_>,
+    tc: &ToolchainInfo,
     root_alias: &str,
     owner_public_name: &str,
     owner_canon: &[String],
@@ -906,7 +934,7 @@ fn emit_inherent_methods(
 fn collect_external_reexports(
     manifest: &Path,
     metadata: &Metadata,
-    tc: &ToolchainInfo<'_>,
+    tc: &ToolchainInfo,
     loaded: &LoadedCrate,
     scope_tail: &[String],
     root_alias: &str,
@@ -1227,7 +1255,7 @@ fn collect_external_reexports(
 #[allow(clippy::too_many_arguments)]
 fn build_function_item(
     loaded: &LoadedCrate,
-    tc: &ToolchainInfo<'_>,
+    tc: &ToolchainInfo,
     root_alias: &str,
     public_name: &str,
     owner_name: Option<&str>,
@@ -2308,44 +2336,6 @@ fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-fn test_owner(parent: &Path) -> RefCell<Owner> {
-    use command_owner::{Tool, Tools};
-    let selected = |name: &str| {
-        let path=PathBuf::from(std::env::var(name).expect("explicit pinned native ownership fixture tool"));
-        let sha=std::env::var(format!("{name}_SHA256")).expect("actual selected fixture tool hash");
-        Tool::checked(path,sha).unwrap()
-    };
-    let tools = Tools { cargo:selected("SNAKEBRIDGE_NATIVE_CARGO"), rustc:selected("SNAKEBRIDGE_NATIVE_RUSTC"),
-        rustdoc:selected("SNAKEBRIDGE_NATIVE_RUSTDOC"),
-        python:selected("SNAKEBRIDGE_NATIVE_PYTHON"),native_owner:selected("SNAKEBRIDGE_NATIVE_SCOPE") };
-    let mut receipt = None;
-    for ordinal in 0..128 {
-        let path = parent.join(format!("native-owner-{ordinal}.json"));
-        if !path.exists() { receipt = Some(path); break; }
-    }
-    RefCell::new(Owner::new(tools, 600_000, receipt.expect("finite test owner receipts")).unwrap())
-}
-
-#[cfg(test)]
-fn native_test_lock(manifest: &Path) {
-    let scope = test_owner(manifest.parent().unwrap());
-    let mut owner = scope.borrow_mut();
-    let cargo = owner.tools().cargo.clone();
-    let mut command = owner.command(&cargo).unwrap();
-    command.args(["generate-lockfile", "--offline", "--manifest-path"]).arg(manifest);
-    assert!(owner.run(command, &cargo).unwrap().status.success());
-    owner.finish().unwrap();
-}
-
-#[cfg(test)]
-fn inspect_test(manifest: &Path, namespace: &str) -> Result<String> {
-    let owner = test_owner(manifest.parent().context("test manifest parent")?);
-    let result = inspect_owned(manifest, namespace, &owner);
-    owner.borrow_mut().finish()?;
-    result
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -2445,9 +2435,14 @@ impl std::io::Write for Sink {
         .unwrap();
 
         // Generate Cargo.lock so --locked succeeds
-        native_test_lock(&app_dir.join("Cargo.toml"));
+        let status = Command::new("cargo")
+            .args(["generate-lockfile", "--manifest-path"])
+            .arg(app_dir.join("Cargo.toml"))
+            .status()
+            .unwrap();
+        assert!(status.success());
 
-        let out_str = inspect_test(&app_dir.join("Cargo.toml"), "app_crate").unwrap();
+        let out_str = inspect(&app_dir.join("Cargo.toml"), "app_crate", None).unwrap();
         let out: Value = serde_json::from_str(&out_str).unwrap();
         let items = out["items"].as_array().unwrap();
 
@@ -2469,7 +2464,7 @@ impl std::io::Write for Sink {
             }
         }
         let relocated: Value = serde_json::from_str(
-            &inspect_test(&moved.join("app_crate/Cargo.toml"), "app_crate").unwrap(),
+            &inspect(&moved.join("app_crate/Cargo.toml"), "app_crate", None).unwrap(),
         )
         .unwrap();
         assert_eq!(
@@ -2621,9 +2616,14 @@ pub use local_v2::shared_fn as v2_fn;
         )
         .unwrap();
 
-        native_test_lock(&app_dir.join("Cargo.toml"));
+        let status = Command::new("cargo")
+            .args(["generate-lockfile", "--manifest-path"])
+            .arg(app_dir.join("Cargo.toml"))
+            .status()
+            .unwrap();
+        assert!(status.success());
 
-        let out_str = inspect_test(&app_dir.join("Cargo.toml"), "multi_app").unwrap();
+        let out_str = inspect(&app_dir.join("Cargo.toml"), "multi_app", None).unwrap();
         let out: Value = serde_json::from_str(&out_str).unwrap();
         let items = out["items"].as_array().unwrap();
 
@@ -2693,9 +2693,14 @@ pub fn nested_ret(_xs: Vec<Option<i32>>) -> AliasResult<Option<Vec<bool>>> { Ok(
         )
         .unwrap();
 
-        native_test_lock(&app_dir.join("Cargo.toml"));
+        let status = Command::new("cargo")
+            .args(["generate-lockfile", "--manifest-path"])
+            .arg(app_dir.join("Cargo.toml"))
+            .status()
+            .unwrap();
+        assert!(status.success());
 
-        let out_str = inspect_test(&app_dir.join("Cargo.toml"), "ast_demo").unwrap();
+        let out_str = inspect(&app_dir.join("Cargo.toml"), "ast_demo", None).unwrap();
         let out: Value = serde_json::from_str(&out_str).unwrap();
         let items = out["items"].as_array().unwrap();
 
@@ -2796,9 +2801,14 @@ pub fn legacy_add(a: i64, b: i64) -> i64 { a + b }
         )
         .unwrap();
 
-        native_test_lock(&app_dir.join("Cargo.toml"));
+        let status = Command::new("cargo")
+            .args(["generate-lockfile", "--manifest-path"])
+            .arg(app_dir.join("Cargo.toml"))
+            .status()
+            .unwrap();
+        assert!(status.success());
 
-        let out_str = inspect_test(&app_dir.join("Cargo.toml"), "s41_demo").unwrap();
+        let out_str = inspect(&app_dir.join("Cargo.toml"), "s41_demo", None).unwrap();
         let out: Value = serde_json::from_str(&out_str).unwrap();
         let items = out["items"].as_array().unwrap();
 

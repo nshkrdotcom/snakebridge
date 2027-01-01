@@ -1,9 +1,5 @@
 # Run with the contract environment and locked observer installed.
 Code.require_file("paths.exs", __DIR__)
-{options, []} = OptionParser.parse!(System.argv(), strict: [tool_receipt: [:string, :keep], command_output: [:string, :keep]])
-true = length(options) == length(Enum.uniq_by(options, &elem(&1, 0)))
-SnakeBridge.Observer.Command.configure_receipt!(Path.expand(Keyword.fetch!(options, :tool_receipt)),
-  Path.expand(Keyword.fetch!(options, :command_output)))
 alias SnakeBridge.Observer.Linked
 alias SnakeBridge.Compiler.LinkedFrontend
 

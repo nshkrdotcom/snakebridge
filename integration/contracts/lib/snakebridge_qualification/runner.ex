@@ -1,6 +1,6 @@
 defmodule SnakeBridge.Qualification.Runner do
   @moduledoc false
-  alias SnakeBridge.Qualification.{Batch, CommandLane, Freeze, Manifest, Pipeline, Results}
+  alias SnakeBridge.Qualification.{Batch, Freeze, Manifest, Pipeline, Results}
 
   def run(batch_path, freeze_path, output) do
     frozen = Manifest.json!(freeze_path)
@@ -21,7 +21,7 @@ defmodule SnakeBridge.Qualification.Runner do
       "families" => Enum.map(batch["families"], & &1["upstream_family"])})
     families = Enum.map(batch["families"], &family(&1, host_input, root, fn -> Freeze.verify!(frozen); Freeze.verify_host!(frozen, host_input) end))
     record = Results.seal(%{"schema" => "snakebridge.ffi.results/1", "frozen_id" => frozen["frozen_id"],
-      "batch" => batch["batch"], "host" => host, "target" => host_input["target"],
+      "batch" => batch["batch"], "host" => host, "target" => Manifest.target!(),
       "seed" => batch["seed"], "selector_context" => batch["selector"]["context_id"],
       "source_identity" => Manifest.hash(Manifest.canonical(frozen["sources"])), "families" => families})
     Results.valid!(record)
@@ -49,14 +49,13 @@ defmodule SnakeBridge.Qualification.Runner do
     true = Path.type(tool_pin["path"]) == :absolute
     Manifest.verify!(tool_pin)
     tools = Manifest.json!(tool_pin["path"])
-    Manifest.exact!(tools, ~w(schema state host target host_id elixir otp tools python_environment observer_environment rust_observer))
+    Manifest.exact!(tools, ~w(schema state host target native_identity host_id elixir otp tools python_environment rust_observer observer_environment))
     true = tools["schema"] == "snakebridge.ffi.tools/1" and tools["state"] == "executed_passed"
     true = tools["host"] == native_host and tools["target"] == Manifest.target!()
+    :ok = Manifest.verify_native_identity!(tools["native_identity"])
     true = tools["elixir"] == "1.20.5" and tools["otp"] == "29.1.2"
     frozen_tools = %{"toolchains" => %{native_host => tools}}
     host = Map.merge(input["host_inputs"][native_host], Map.take(input, ~w(package_artifacts package_results)))
-      |> Map.put("observer_environment_sha256", tools["observer_environment"]["sha256"])
-      |> Map.put("toolchain", tools)
     integrity = fn ->
       Manifest.verify!(tool_pin)
       :ok = Freeze.verify_host!(frozen_tools, host)
@@ -65,11 +64,11 @@ defmodule SnakeBridge.Qualification.Runner do
     :ok = integrity.()
     root = fresh_directory!(output, %{"snakebridge" => Path.expand("../..")})
     families = Enum.map(input["families"], &family(&1, host, root, integrity))
-    if not CommandLane.snapshot().fenced, do: :ok = integrity.()
-    inventory = %{"schema" => "snakebridge.ffi.oracle-inventory/1", "host" => native_host,
-      "target" => host["target"], "input_sha256" => Manifest.hash(Manifest.bytes!(input_path)),
+    :ok = integrity.()
+    inventory = %{"schema" => "snakebridge.ffi.oracle-inventory/1", "host" => Manifest.host!(),
+      "target" => Manifest.target!(), "input_sha256" => Manifest.hash(Manifest.bytes!(input_path)),
       "toolchain" => tool_pin,
-      "status" => if(not CommandLane.snapshot().fenced and Enum.all?(families, &Enum.all?(&1["cases"], fn c -> c["status"] == "passed" end)), do: "executed_passed", else: "executed_failed"),
+      "status" => if(Enum.all?(families, &Enum.all?(&1["cases"], fn c -> c["status"] == "passed" end)), do: "executed_passed", else: "executed_failed"),
       "families" => Enum.map(families, fn f -> Map.put(f, "status", if(Enum.all?(f["cases"], &(&1["status"] == "passed")), do: "executed_passed", else: "executed_failed")) end)}
     Manifest.write!(Path.join(root, "oracle-inventory.json"), inventory)
     inventory
@@ -93,19 +92,7 @@ defmodule SnakeBridge.Qualification.Runner do
     host = Map.merge(host, %{"package_artifacts" => frozen["package_artifacts"]["path"], "package_results" => frozen["package_results"]["path"]})
     :ok = Freeze.verify_host!(frozen, host)
     package_receipt!(host)
-    tools = frozen["toolchains"][Manifest.host!()]
-    tools = tools |> Map.update!("tools", fn records ->
-      Map.new(records, fn {name, tool} ->
-        tool = Map.put(tool, "executable", host[name])
-        tool = if name in ~w(python observer_python),
-          do: Map.put(tool, "image", SnakeBridge.Observer.PythonImage.capture!(host[name])), else: tool
-        {name, tool}
-      end)
-    end) |> put_in(["rust_observer", "path"], host["rust_observer"])
-      |> put_in(["python_environment", "root"], host["python_environment"])
-      |> put_in(["observer_environment", "root"], host["observer_environment"])
-    host |> Map.put("observer_environment_sha256", tools["observer_environment"]["sha256"])
-      |> Map.put("toolchain", tools)
+    host
   end
 
   defp package_receipt!(host) do
@@ -139,7 +126,6 @@ defmodule SnakeBridge.Qualification.Runner do
       "expected_reason" => input["expected_reason"], "expected_stage" => input["expected_stage"]}
     stage.("prerequisite")
     result = try do
-      :ok = CommandLane.ensure_admission!()
       :ok = integrity.()
       observed = Pipeline.run(input, family, host, work, stage)
       stage.("integrity")
@@ -162,8 +148,6 @@ defmodule SnakeBridge.Qualification.Runner do
     end)
     receipt = base |> Map.merge(result) |> Map.put("stages", stages)
     Manifest.write!(Path.join(work, "result.json"), receipt)
-    if receipt["status"] != "passed",
-      do: CommandLane.halt!("failed FFI case retains original tool/application obligations: " <> input["id"])
     receipt
   end
 

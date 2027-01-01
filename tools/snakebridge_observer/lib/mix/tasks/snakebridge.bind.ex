@@ -6,34 +6,12 @@ defmodule Mix.Tasks.Snakebridge.Bind do
   @shortdoc "Generate documented Python and Rust bindings from a trusted library list"
 
   def run(args) do
-    parsed = parse!(args)
-    SnakeBridge.Observer.Operation.run!("snakebridge.bind", fn -> execute(parsed) end)
-  end
-
-  @doc false
-  def parse!(args) do
-    {flags, paths} =
-      OptionParser.parse!(args,
-        strict: [full: [:boolean, :keep], prepare: [:boolean, :keep], plan: [:boolean, :keep], expect_plan: [:string, :keep],
-          command_output: [:string, :keep], tool_receipt: [:string, :keep]]
-      )
-
-    true = length(flags) == length(Enum.uniq_by(flags, &elem(&1, 0)))
-    true = is_binary(flags[:tool_receipt]) and is_binary(flags[:command_output])
-    for key <- [:full, :plan, :prepare], Keyword.has_key?(flags, key), do: true = flags[key] == true
-    case {flags[:plan], flags[:prepare], paths} do
-      {true, nil, [_]} -> true = is_nil(flags[:expect_plan])
-      {nil, true, [_, _]} -> true = is_binary(flags[:expect_plan])
-      {nil, nil, [_, _]} -> :ok
-      _ -> raise ArgumentError, "invalid binding mode or input paths"
-    end
-    {flags, paths}
-  end
-
-  defp execute({flags, paths}) do
     Mix.Task.run("compile")
 
-    SnakeBridge.Observer.Command.configure_receipt!(Path.expand(flags[:tool_receipt]), Path.expand(flags[:command_output]))
+    {flags, paths} =
+      OptionParser.parse!(args,
+        strict: [full: :boolean, prepare: :boolean, plan: :boolean, expect_plan: :string]
+      )
 
     mode = if flags[:full], do: :full, else: :preferred
 
@@ -222,10 +200,16 @@ defmodule Mix.Tasks.Snakebridge.Bind do
   end
 
   defp observe(:rust, %{"manifest" => manifest, "namespace" => namespace} = entry, root, _) do
-    if Map.has_key?(entry, "toolchain"), do: Mix.raise("select exact native compiler routes with the tool options")
-    [inventory] = Linked.rust_inventory(Linked.executable(entry, root),
-      Path.expand(manifest, root), [namespace])
-    inventory
+    args = ["--inspect", "--manifest", Path.expand(manifest, root), "--namespace", namespace]
+
+    args =
+      case entry["toolchain"] do
+        tc when is_binary(tc) and tc != "" -> args ++ ["--toolchain", tc]
+        _ -> args
+      end
+
+    executable(entry, "snakebridge-rust-observer", root)
+    |> run_observer(args)
   end
 
   defp observe(:rust, _, _, _),
@@ -240,22 +224,14 @@ defmodule Mix.Tasks.Snakebridge.Bind do
     do: System.find_executable(name) || Mix.raise("Missing tool #{name}")
 
   defp run_observer(executable, args) do
-    case {SnakeBridge.Observer.Command.python_observer!(executable, args, timeout: 600_000).output, 0} do
+    case System.cmd(executable, args) do
       {data, 0} when byte_size(data) <= 16_777_216 -> JSON.decode!(data)
       _ -> Mix.raise("Observer failed or exceeded output limit")
     end
   end
 
   defp read_json(path) do
-    %{type: :regular, size: size} = File.lstat!(path)
-    if size > 16_777_216, do: Mix.raise("Input limit")
-    File.open!(path, [:read, :binary], fn io ->
-      bytes = IO.binread(io, 16_777_217)
-      unless is_binary(bytes) and byte_size(bytes) == size, do: Mix.raise("Input changed during bounded read")
-      {value, _, ""} = :json.decode(bytes, nil, %{null: nil, object_start: fn _ -> %{} end,
-        object_push: fn key, value, acc -> false = Map.has_key?(acc, key); Map.put(acc, key, value) end,
-        object_finish: fn object, acc -> {object, acc} end})
-      value
-    end)
+    if File.stat!(path).size > 16_777_216, do: Mix.raise("Input limit")
+    path |> File.read!() |> JSON.decode!()
   end
 end

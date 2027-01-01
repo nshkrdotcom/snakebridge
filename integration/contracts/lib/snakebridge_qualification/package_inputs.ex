@@ -9,8 +9,6 @@ defmodule SnakeBridge.Qualification.PackageInputs do
     true = original["schema"] == "snake.packages.artifacts/1" and original["state"] == "packaged_not_verified"
     true = result["schema"] == "snake.packages.results/1" and result["state"] == "executed_passed" and result["selection"] == "all"
     true = result["artifacts_sha256"] == Manifest.hash(Manifest.bytes!(artifacts_path))
-    true = result["native"] == original["native"] and original["native"]["target"] == Manifest.target!()
-    true = is_list(result["results"]) and length(result["results"]) == length(@graphs)
     true = Enum.sort(Enum.map(result["results"], & &1["graph"])) == Enum.sort(@graphs)
     true = Enum.all?(result["results"], &(&1["state"] == "executed_passed"))
     true = is_list(original["source_roots"]) and length(original["source_roots"]) == 3

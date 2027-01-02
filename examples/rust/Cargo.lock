@@ -483,7 +483,7 @@ dependencies = [
 
 [[package]]
 name = "snakebridge-guest"
-version = "2.0.0"
+version = "0.19.0"
 dependencies = [
  "getrandom 0.4.4",
  "serde",
@@ -495,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "snakepit-guest"
-version = "2.0.0"
+version = "0.15.0"
 dependencies = [
  "getrandom 0.4.4",
  "hmac",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "snakepit-wire"
-version = "2.0.0"
+version = "0.15.0"
 dependencies = [
  "serde",
  "serde_json",

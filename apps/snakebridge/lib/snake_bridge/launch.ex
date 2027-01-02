@@ -166,7 +166,7 @@ defmodule SnakeBridge.Launch do
         ~w(bridge_guest_sdk_version compiler_id pit_guest_sdk_version plan_id plan_schema) and
         sha?(p["plan_id"]) and p["plan_schema"] == "snakebridge.surface/3" and
         p["compiler_id"] == "snakebridge.compiler/5" and
-        p["pit_guest_sdk_version"] == "2.0.0" and p["bridge_guest_sdk_version"] == "2.0.0"
+        p["pit_guest_sdk_version"] == "0.15.0" and p["bridge_guest_sdk_version"] == "0.19.0"
 
   defp provenance?(_), do: false
 

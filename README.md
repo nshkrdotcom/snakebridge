@@ -14,8 +14,6 @@ Compile-time binding planner and polyglot Elixir interface generator for Python 
 
 You declare the modules or functions to expose in a reviewed manifest, inspect the discovered surface and plan ID, and emit idiomatic Elixir modules alongside verified Python export tables or compiled Rust dispatch code. At run time, your application invokes ordinary Elixir functions against persistent local or remote guests with explicit control over carriers, scoped foreign handles, and failure outcomes.
 
-> **Unreleased source.** Use SnakeBridge and Snakepit `2.0.0` with Sub `0.2.0` for owned guests. The guest protocol is version 4 and the PG3 codec is version 3. The Hex and HexDocs badges refer to earlier releases. See [development evidence](#development-evidence).
-
 ## Build time versus run time
 
 SnakeBridge keeps discovery tools, AST/rustdoc observers, and compilers strictly off the production call path:
@@ -94,7 +92,7 @@ Each invocation still has a single settlement. Elixir `Enumerable` wrappers, bat
 
 ## Running the polyglot examples
 
-Keep `sub`, `snakepit` and `snakebridge` in sibling directories. Follow the [example setup](examples/README.md) to prepare the locked dependencies, Python 3.13 environment and toolchains. On Windows, run inside the sibling Sub checkout's `scripts/dev.ps1` session.
+This checkout contains a breaking rewrite of the [published SnakeBridge API](https://hex.pm/packages/snakebridge). Keep `sub`, `snakepit` and `snakebridge` in sibling directories. Follow the [example setup](examples/README.md) to prepare the locked dependencies, Python 3.13 environment and toolchains. On Windows, run inside the sibling Sub checkout's `scripts/dev.ps1` session.
 
 From the repository root, run one example on either host with a language and a scenario (`basic`, `concurrent` or `media`).
 

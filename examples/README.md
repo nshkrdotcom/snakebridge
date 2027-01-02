@@ -1,7 +1,5 @@
 # Call Python and Rust from Elixir
 
-These examples use the unreleased `2.0.0` sources. See the [development evidence](../README.md#development-evidence) for the revisions and host configurations exercised.
-
 Keep `sub`, `snakepit` and `snakebridge` as siblings. Use Elixir 1.20.5,
 OTP 29, Rust 1.98.0 via rustup, Hex, uv and Python 3.13. Prepare locks first.
 Run `./examples/run_all.sh` from the repository root or `elixir run.exs`
@@ -105,7 +103,7 @@ Run the prepared runner prefix plus `independent /absolute/path/to/config.json` 
 On Linux keep the full namespace path plus `/<32-hex-session-id>/socket` below 108 bytes. For local custody, provision a private, persistent directory for exclusive controller records and a separate empty private namespace named with 32 lowercase hex digits. Use mode 0700 on Linux and an owner-only ACL on Windows. Create a separate private audit directory. Use normalized absolute paths outside your checkout. From examples, compile the selected local build first (for example, `MIX_ENV=independent mix compile`). Read `_build/independent/lib/sub/priv/installed-subd_ind.json`. Verify the installed helper at `<store_root>/<family_version>/<target>/<sha256>/subd_ind` (add `.exe` on Windows) against your approved digest and use `family_version` for `package_version`. Replace the placeholder below. Combined runs must match the same approval or use a separate namespace.
 
 ```json
-{"route":"local","namespace":"/private/0123456789abcdef0123456789abcdef","records":"/private/records","audit_dir":"/private/audit","package_version":"0.2.0","sha256":"<64 lowercase hex digits>"}
+{"route":"local","namespace":"/private/0123456789abcdef0123456789abcdef","records":"/private/records","audit_dir":"/private/audit","package_version":"0.1.0","sha256":"<64 lowercase hex digits>"}
 ```
 
 Each slot retains sensitive launch intent until cleanup is confirmed. Keep the namespace and journal together across controller restarts. Do not delete a record to make a retry succeed. See [reclamation](../guides/direct.md#independent-custody).

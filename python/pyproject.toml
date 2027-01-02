@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "snakebridge-guest"
-version = "2.0.0"
+version = "0.19.0"
 description = "SnakeBridge Python semantics"
 requires-python = ">=3.13"
-dependencies = ["snakepit-guest==2.0.0"]
+dependencies = ["snakepit-guest==0.15.0"]
 license = "MIT"
 
 [tool.setuptools.packages.find]

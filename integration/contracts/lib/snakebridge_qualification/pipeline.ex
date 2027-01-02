@@ -196,9 +196,9 @@ defmodule SnakeBridge.Qualification.Pipeline do
 
     sdk =
       Enum.map_join(
-        ~w(snakebridge-guest snakepit-guest),
+        [{"snakebridge-guest", "0.19.0"}, {"snakepit-guest", "0.15.0"}],
         "\n",
-        &"#{&1} = { version = \"=2.0.0\", features = [\"tls\"] }"
+        fn {sdk, version} -> "#{sdk} = { version = \"=#{version}\", features = [\"tls\"] }" end
       )
 
     patch =

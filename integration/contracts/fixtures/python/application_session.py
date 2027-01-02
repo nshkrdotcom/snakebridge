@@ -112,8 +112,8 @@ def create_adapters(context):
                         contracts=dict(guest_message=4, value_encoding="pg3/1", handler_abi="snakepit.handler/2",
                                        binding_abi="snakebridge.python/2"),
                         provenance=dict(plan_id=plan, plan_schema="snakebridge.surface/3",
-                                        compiler_id="snakebridge.compiler/5", pit_guest_sdk_version="2.0.0",
-                                        bridge_guest_sdk_version="2.0.0"), handler=policy, files={},
+                                        compiler_id="snakebridge.compiler/5", pit_guest_sdk_version="0.15.0",
+                                        bridge_guest_sdk_version="0.19.0"), handler=policy, files={},
                         executable_sha256=hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest(),
                         environment=dict(site="site-packages", files=inventory))
         manifest_bytes = json.dumps(manifest, sort_keys=True).encode()

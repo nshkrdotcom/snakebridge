@@ -239,8 +239,8 @@ pub fn configuration(
     ) || !snakepit_wire::context::digest(&p["plan_id"])
         || p["plan_schema"] != "snakebridge.surface/3"
         || p["compiler_id"] != "snakebridge.compiler/5"
-        || p["pit_guest_sdk_version"] != "2.0.0"
-        || p["bridge_guest_sdk_version"] != "2.0.0"
+        || p["pit_guest_sdk_version"] != "0.15.0"
+        || p["bridge_guest_sdk_version"] != "0.19.0"
     {
         return Err("deployment provenance");
     }

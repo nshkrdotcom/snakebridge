@@ -33,8 +33,8 @@ defmodule SnakeBridge.Compiler.Deployment do
       "plan_id" => plan_id,
       "plan_schema" => plan_schema(),
       "compiler_id" => SnakeBridge.Compiler.semantic_id(),
-      "pit_guest_sdk_version" => "2.0.0",
-      "bridge_guest_sdk_version" => "2.0.0"
+      "pit_guest_sdk_version" => "0.15.0",
+      "bridge_guest_sdk_version" => "0.19.0"
     }
 
   def runtime_release(plan_id),

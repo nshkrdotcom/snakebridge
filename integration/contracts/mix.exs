@@ -13,11 +13,11 @@ defmodule SnakeBridge.Contracts.MixProject do
       test_elixirc_options: [docs: true],
       deps: [
         {:stream_data, "1.4.0", only: :test},
-        {:snakepit_sub, "2.0.0", path: "../../../snakepit/extensions/snakepit_sub"},
-        {:sub_core, "0.2.0", path: "../../../sub/core/sub_core"},
-        {:snakepit_pool, "2.0.0", path: "../../../snakepit/core/snakepit_pool"},
-        {:snakebridge, "2.0.0", path: "../../apps/snakebridge"},
-        {:snakebridge_observer, "2.0.0",
+        {:snakepit_sub, "0.15.0", path: "../../../snakepit/extensions/snakepit_sub"},
+        {:sub_core, "0.1.0", path: "../../../sub/core/sub_core"},
+        {:snakepit_pool, "0.15.0", path: "../../../snakepit/core/snakepit_pool"},
+        {:snakebridge, "0.19.0", path: "../../apps/snakebridge"},
+        {:snakebridge_observer, "0.19.0",
          path: "../../tools/snakebridge_observer", only: [:dev, :test], runtime: false},
         {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
       ]

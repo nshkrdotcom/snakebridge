@@ -1,6 +1,6 @@
 # SnakeBridge guest SDK
 
-Language conversion and staged foreign-resource handlers for Snakepit SDK2.
+Language conversion and staged foreign-resource handlers for the Snakepit guest SDK.
 The linked owned/3 handler accepts one authenticated immutable SessionContext,
 one live scope and at most 32 objects. Its typed input/output conversions share
 cumulative direction budgets; generated adapters use native binary32 rounding.

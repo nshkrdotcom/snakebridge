@@ -1,9 +1,8 @@
 # Build, installation and release evidence
 
-The candidate package versions are SnakeBridge/Snakepit 2.0.0, both Python SDKs
-2.0.0, all three public guest crates 2.0.0, and Sub 0.2.0. A source version does
-not establish publication availability. Runtime applications depend on exact
-coordinated package versions; development paths remain explicit checkout inputs.
+SnakeBridge and Snakepit have independent package versions. The Mix, Cargo and
+Python manifests pin the exact dependencies used by this checkout. For local
+development, keep `snakebridge`, `snakepit` and `sub` in sibling directories.
 
 Use OTP 29.1.2, Elixir 1.20.5 built for OTP 29, Rust 1.98.0 and Python 3.13 or
 newer. The native targets are Linux GNU and Windows MSVC on x86_64 and aarch64.

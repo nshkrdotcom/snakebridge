@@ -15,9 +15,9 @@ defmodule SnakeBridge.Runtime.MixProject do
         },
         files: ~w(lib mix.exs README.md LICENSE)
       ],
-      version: "2.0.0",
+      version: "0.19.0",
       elixir: "~> 1.20.5",
-      deps: [dep(:snakepit_core, "2.0.0", "../../../snakepit/core/snakepit_core")]
+      deps: [dep(:snakepit_core, "0.15.0", "../../../snakepit/core/snakepit_core")]
     ]
   end
 

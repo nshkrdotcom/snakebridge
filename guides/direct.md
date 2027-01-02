@@ -1,7 +1,5 @@
 # Approved guest execution
 
-This guide covers the unreleased `2.0.0` sources. See the [development evidence](../README.md#development-evidence) for the revisions and host configurations exercised.
-
 `SnakeBridge.Direct` assembles a reviewed Bridge profile with Pit's owned Guest shell and an explicit Sub custody provider. It validates the installed deployment before acquisition. The same semantic definitions can also be used with an attached Endpoint and a genuine external PG3 service. Custody, application conversation and carrier are separate choices; no Bridge socket manager or second resource registry is introduced.
 
 ## Reviewed local installation

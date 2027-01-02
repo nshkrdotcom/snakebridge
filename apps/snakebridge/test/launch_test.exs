@@ -101,8 +101,8 @@ defmodule SnakeBridge.LaunchTest do
         "plan_id" => "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "plan_schema" => "snakebridge.surface/3",
         "compiler_id" => "snakebridge.compiler/5",
-        "pit_guest_sdk_version" => "2.0.0",
-        "bridge_guest_sdk_version" => "2.0.0"
+        "pit_guest_sdk_version" => "0.15.0",
+        "bridge_guest_sdk_version" => "0.19.0"
       },
       "handler" => handler_policy(),
       "language" => "rust",

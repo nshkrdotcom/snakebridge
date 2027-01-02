@@ -142,18 +142,18 @@ requires-dist = [
 
 [[package]]
 name = "snakebridge-guest"
-version = "2.0.0"
+version = "0.19.0"
 source = { directory = "../python" }
 dependencies = [
     { name = "snakepit-guest" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "snakepit-guest", specifier = "==2.0.0" }]
+requires-dist = [{ name = "snakepit-guest", specifier = "==0.15.0" }]
 
 [[package]]
 name = "snakepit-guest"
-version = "2.0.0"
+version = "0.15.0"
 source = { directory = "../../snakepit/python" }
 
 [[package]]

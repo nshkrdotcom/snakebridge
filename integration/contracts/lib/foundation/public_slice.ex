@@ -186,7 +186,7 @@ defmodule SnakeBridge.Foundation.PublicSlice do
         {"windows", "aarch64"} -> "aarch64-pc-windows-msvc"
       end
 
-    true = expected_target == cell["target"] and capabilities.native_version == "0.2.0"
+    true = expected_target == cell["target"] and capabilities.native_version == "0.1.0"
     true = capabilities.native_variant == cell["variant"]
 
     true =

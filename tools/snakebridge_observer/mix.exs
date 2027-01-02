@@ -15,11 +15,11 @@ defmodule SnakeBridge.Observer.MixProject do
         },
         files: ~w(lib mix.exs priv/python/**/*.py priv/windows/*.ps1 README.md LICENSE)
       ],
-      version: "2.0.0",
+      version: "0.19.0",
       elixir: "~> 1.20.5",
       deps: [
-        dep(:snakebridge_env, "2.0.0", "../snakebridge_env"),
-        dep(:snakebridge_compiler, "2.0.0", "../../core/snakebridge_compiler")
+        dep(:snakebridge_env, "0.19.0", "../snakebridge_env"),
+        dep(:snakebridge_compiler, "0.19.0", "../../core/snakebridge_compiler")
       ]
     ]
   end

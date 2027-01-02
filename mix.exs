@@ -4,7 +4,7 @@ defmodule SnakeBridge.Workspace.MixProject do
   def project do
     [
       app: :snakebridge_workspace,
-      version: "2.0.0",
+      version: "0.19.0",
       elixir: "~> 1.20.5",
       elixirc_paths: [],
       build_path: Path.join([__DIR__, "_build", "tooling"]),

@@ -68,7 +68,7 @@ def configuration(manifest_path, approved_pin, transport_path):
         raise ValueError("deployment contracts")
     abi = contracts["binding_abi"]
     provenance = manifest["provenance"]
-    if set(provenance) != {"plan_id", "plan_schema", "compiler_id", "pit_guest_sdk_version", "bridge_guest_sdk_version"} or provenance["plan_schema"] != "snakebridge.surface/3" or provenance["compiler_id"] != "snakebridge.compiler/5" or provenance["pit_guest_sdk_version"] != "2.0.0" or provenance["bridge_guest_sdk_version"] != "2.0.0":
+    if set(provenance) != {"plan_id", "plan_schema", "compiler_id", "pit_guest_sdk_version", "bridge_guest_sdk_version"} or provenance["plan_schema"] != "snakebridge.surface/3" or provenance["compiler_id"] != "snakebridge.compiler/5" or provenance["pit_guest_sdk_version"] != "0.15.0" or provenance["bridge_guest_sdk_version"] != "0.19.0":
         raise ValueError("deployment provenance")
     plan_id = provenance["plan_id"]
     if type(plan_id) is not str or len(plan_id) != 64 or any(c not in "0123456789abcdef" for c in plan_id):

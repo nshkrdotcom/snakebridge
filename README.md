@@ -1,79 +1,153 @@
 <p align="center">
   <img src="assets/snakebridge-225.png" alt="SnakeBridge Logo" width="225" height="225">
 </p>
-
-[![Hex.pm](https://img.shields.io/hexpm/v/snakebridge.svg)](https://hex.pm/packages/snakebridge)
-[![Docs](https://img.shields.io/badge/docs-hexdocs-blue.svg)](https://hexdocs.pm/snakebridge)
+<p align="center">
+  <a href="https://github.com/nshkrdotcom/snakebridge"><img src="https://img.shields.io/badge/GitHub-snakebridge-30363d?logo=github" alt="GitHub repository" /></a>
+  <a href="https://hex.pm/packages/snakebridge"><img src="https://img.shields.io/hexpm/v/snakebridge.svg" alt="Hex.pm" /></a>
+  <a href="https://hexdocs.pm/snakebridge"><img src="https://img.shields.io/badge/docs-hexdocs-blue.svg" alt="Docs" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT License" /></a>
+</p>
 
 # SnakeBridge
 
-SnakeBridge generates Elixir functions for selected Python and Rust library operations. You choose the exports and prepare a guest for the target machine. Your application calls the generated functions with a context that identifies a running client.
+Compile-time binding planner and polyglot Elixir interface generator for Python packages and Rust crates, backed at run time by [Snakepit](https://github.com/nshkrdotcom/snakepit) execution and optional [Sub](https://github.com/nshkrdotcom/sub) process custody.
 
-**Unreleased, incomplete foundation checkpoint** — Ordinary coordinated native implementation and joined qualification-fixture source remain open. The 2.0.0 metadata is the selected next protocol/package boundary, not a completed or qualified release. This coordinated source changes the guest protocol, handler ABI, deployment schema and owned binding ABI together. It is not a qualified or published release. Existing Hex badges refer to earlier releases. Build, host, signing, detached-package and independently selected FFI evidence must match the actual replacement source; historical runs do not qualify it.
+You declare the modules or functions to expose in a reviewed manifest, inspect the discovered surface and plan ID, and emit idiomatic Elixir modules alongside verified Python export tables or compiled Rust dispatch code. At run time, your application invokes ordinary Elixir functions against persistent local or remote guests with explicit control over carriers, scoped foreign handles, and failure outcomes.
 
-[Add a library](guides/onboarding.md) to discover functions, review the proposed API and prepare a local client from one manifest.
+> **Unreleased source.** Use SnakeBridge and Snakepit `2.0.0` with Sub `0.2.0` for owned guests. The guest protocol is version 4 and the PG3 codec is version 3. The Hex and HexDocs badges refer to earlier releases. See [development evidence](#development-evidence).
 
-## Run the examples
+## Build time versus run time
 
-Keep [Snakepit](https://github.com/nshkrdotcom/snakepit), [Sub](https://github.com/nshkrdotcom/sub) and SnakeBridge in sibling directories named `snakepit`, [`sub`](https://github.com/nshkrdotcom/snakepit#start-here) and `snakebridge`. Use Elixir 1.20.5 built for OTP 29, OTP 29.1.2, Mix and Hex, uv for Python 3.13 or newer, Rust 1.98.0 with Cargo, and the actual native target toolchain. Regenerate incompatible removed lockfiles with their named producers before using locked commands; see the build guide.
+SnakeBridge keeps discovery tools, AST/rustdoc observers, and compilers strictly off the production call path:
 
-From the SnakeBridge root on a prepared native Linux host, run
-
-```sh
-./examples/run_all.sh
+```text
+  BUILD TIME (AUTHOR WORKSTATION)                 RUN TIME (DEPLOYED APPLICATION)
+ +-------------------------------------+         +-----------------------------------------+
+ | Manifest (`libraries.json`)         |         | Generated Elixir Module                 |
+ |   Python: Griffe + stubs + optional |         |   `render(ctx, md)` / `render_outcome`  |
+ |           contained live observer   |         +--------------------+--------------------+
+ |   Rust:   locked Cargo + rustdoc    |                              |
+ +------------------+------------------+                              v
+                    |                            +-----------------------------------------+
+                    v                            | SnakeBridge.Runtime -> Snakepit (PG3)   |
+ +-------------------------------------+         |   Serial admission, deadlines & scopes  |
+ | Pure `snakebridge_compiler`         |         |   `:stdio` | Local IPC | Mutual TLS 1.3 |
+ |   `Surface.plan/2` -> pinned ID     |         +--------------------+--------------------+
+ |   Emits Elixir API + Python table   |                              |
+ |   or typed Rust Cargo dispatch      |                              v
+ +-------------------------------------+         +-----------------------------------------+
+                                                 | Persistent Python / Rust Guest          |
+                                                 |   Sub owns OS process (or external mTLS)|
+                                                 +-----------------------------------------+
 ```
 
-On native Windows run `elixir run.exs` from examples in the signed development shell.
-Prepare the locked dependencies first. [Python Markdown and Rust pulldown-cmark](examples/README.md) each render one document, then three independently started clients render two documents each. The runner also checks generated calls for JSON, bounded decompression and PNG output in both languages, exercises an offline httpx client and Rust regex and verifies guest cleanup. Append `python basic` to the prepared runner command to start with one library.
+Start with [Add a library (`guides/onboarding.md`)](guides/onboarding.md) to plan, review, pin, and prepare a Python module or Rust crate from a single manifest.
 
-## How a call works
+## One generated style across Python and Rust
 
-The [example client](examples/render.exs) uses the generated API like this once it has a ready Python context.
+The [render example](examples/render.ex) calls Python's `markdown` and Rust's `pulldown-cmark` through the same Elixir interface. Each context selects its own guest. The Rust renderer includes a final newline.
 
 ```elixir
-{:ok, html} = PythonExamples.render(ctx, "# Hello, **Elixir**!")
+markdown = "# Hello, **Elixir**!"
 
-# html == "<h1>Hello, <strong>Elixir</strong>!</h1>"
+{:ok, "<h1>Hello, <strong>Elixir</strong>!</h1>"} =
+  PythonExamples.render(python_ctx, markdown)
+
+{:ok, "<h1>Hello, <strong>Elixir</strong>!</h1>\n"} =
+  RustExamples.render(rust_ctx, markdown)
 ```
 
-1. **Prepare the library.** The observer inspects trusted inputs. The compiler generates an Elixir module and a table of approved operations. For Rust it also generates typed dispatch code that Cargo links with the crate.
-2. **Start a client.** Bridge checks the deployment and obtains a pinned context from Snakepit. A persistent guest serves repeated calls. The build tools stay out of the call path.
-3. **Invoke an operation.** Bridge handles language-specific values, errors and object lifetimes. Snakepit owns admission, transport and the execution outcome. Sub owns the process and supplies cleanup evidence.
+Choose `render/2` for a value or error. Choose `render_outcome/2` **instead** when you need the full receipt. Each call makes a separate attempt. A `:rejected` attempt was refused before execution, `:completed` can carry a value or a foreign error, and `:unknown` means the effect is uncertain. [Reconcile uncertainty](guides/failure_and_causality.md) before considering another attempt.
 
-Use `PythonExamples.render_outcome(ctx, text)` when you need the full receipt. Call one form per operation.
+### Scoped foreign handles and consumption fencing
 
-Each client has one serial execution lane. A competing call can return `:busy`. Start separate clients for independent progress. Check the outcome before using a value. A foreign exception can arrive in a completed response. An unknown outcome means an effect may have occurred, so the client never automatically retries it.
+A scope owns guest objects across calls. The Rust encoder's `write_all` borrows the encoder (`&mut self`), so you can write again. A successful `finish` consumes it (`self`) and returns copied bytes. A later write through any alias is rejected locally as `:stale_handle`.
 
-## Source contracts and qualification
+```elixir
+alias Snakepit.Core.Value.Bytes
 
-The [Direct consumer](guides/direct.md) exercises reviewed unary functions, including math, compression, collections, raw bytes and scoped buffers. Its [integration checks](guides/contract_development.md) cover 1, 2 and 8 persistent clients, blocked calls, owner loss, stale handles and shutdown. Full with pooling disabled follows the same execution path.
+{:ok, scope} = SnakeBridge.open_scope(rust_ctx, "media-rust")
+scoped = %{rust_ctx | scope: scope}
 
-Custody, interaction and carrier are independent choices. The source contract
-selects Local Direct, Local Independent, Remote Direct or Remote Independent
-custody; managed, custody-only or hybrid interaction; and explicit stdio, local
-IPC or direct mTLS application conversation where applicable. This yields twelve
-Sub product configurations before language and native-target expansion.
+try do
+  {:ok, level} = RustExamples.compression_new(scoped, 6)
+  {:ok, enc} = RustExamples.gz_encoder_new(scoped, %Bytes{data: <<>>}, level)
+  {:ok, nil} = RustExamples.gz_encoder_write_all(scoped, enc, %Bytes{data: <<0, 255, 128, 42>>})
+  {:ok, %Bytes{data: gz}} = RustExamples.gz_encoder_finish(scoped, enc)
 
-Every selected positive capability needs actual execution and failure evidence.
-Remote routes require separate controller/target identities, numeric application
-addresses, approved trust and target installation profiles. Source branches or a
-loopback run do not establish physical two-host parity. A provider can recover
-old custody for cleanup; it cannot adopt the old application's SDK session,
-restore an interrupted result or revive its handles. Externally owned services
-use the attached path without any Sub acquisition or stop authority.
+  %{status: :rejected, error: %{code: :stale_handle}} =
+    RustExamples.gz_encoder_write_all_outcome(scoped, enc, %Bytes{data: <<>>})
+after
+  %{status: :completed, error: nil} = SnakeBridge.close_scope(scoped)
+end
+```
 
-## Direction
+## Iterator cursors and streaming boundaries
 
-The goal is to make an integration repeatable across library versions and deployment choices. A reviewed binding plan should drive generated functions, types, documentation, exclusions and deployable artifacts. The next work is to broaden the supported signatures and resource lifetimes, extend execution through Snakepit's managed and distributed profiles, and verify reproducible packaging. Each new profile needs its own failure and performance evidence.
+| Need | What the current API provides |
+| --- | --- |
+| Advance a Python iterator | Call `SnakeBridge.next/2` for one item per request. Release the cursor early with `SnakeBridge.close_cursor/2`. |
+| Read a bounded value | Python's `read_limit` and Rust's `bounded_read` read up to one byte past the limit to detect overflow. The result is a single bounded copy. |
+| Transport guest requests | `:stdio` uses Sub's managed pipes and backpressure. Local IPC and mutual TLS 1.3 carry application traffic separately. Hybrid custody can keep stderr diagnostics under Sub's control. |
 
-Read the [binding compiler guide](guides/binding_compiler.md), [source composition guide](guides/composition_and_packaging.md) and [shared architecture](https://github.com/nshkrdotcom/docs/tree/main/snake-v2-architecture) for design and contribution details.
+Each invocation still has a single settlement. Elixir `Enumerable` wrappers, batched pulls, generated Rust iterators, incremental results during a running call, bidirectional streaming and application selection of hybrid diagnostic streams remain open.
 
-## Building local Hex archives
+## Running the polyglot examples
 
-Run `mix hex.build` inside an active library project with no MIX_ENV override. Projects with workspace dependencies select the package environment for Hex builds. Use `MIX_ENV=package` explicitly in automated builds. Ordinary workspace development continues to use the checked-out sources. Inspect the archive requirements before release. Building an archive neither publishes it nor installs native programs.
+Keep `sub`, `snakepit` and `snakebridge` in sibling directories. Follow the [example setup](examples/README.md) to prepare the locked dependencies, Python 3.13 environment and toolchains. On Windows, run inside the sibling Sub checkout's `scripts/dev.ps1` session.
 
-A generated client needs only `snakebridge_runtime`, which pulls in `snakepit_core`. The host application can add `snakebridge` and its chosen execution provider. Each Sub adapter also needs the corresponding Sub packages and a qualified native installation. Keep observer tools, Python environments and Rust builds on the author side. Use the single artifact-only prepublication coordinator described in [build and release](guides/build_and_release.md). It verifies actual extracted Cargo/Hex/Python consumers without a temporary registry or live sibling source. Earlier public versions are not a substitute for this coordinated set.
+From the repository root, run one example on either host with a language and a scenario (`basic`, `concurrent` or `media`).
+
+```sh
+cd examples
+elixir run.exs python basic
+elixir run.exs rust media
+```
+
+Omit both arguments for the full set. The Linux wrapper `./examples/run_all.sh` runs the full set from the repository root.
+
+## Workspace packages and minimal deployment closures
+
+| Package | Path | Role |
+| --- | --- | --- |
+| `snakebridge_compiler` | `core/snakebridge_compiler` | Pure, dependency-free `Surface` planner, type-lowering verifier, and Elixir/Python/Rust code emitter. |
+| `snakebridge_runtime` | `core/snakebridge_runtime` | Lightweight caller runtime (`Context`, Python lowering, handle checks, executor dispatch). Depends only on `snakepit_core`. |
+| `snakebridge` | `apps/snakebridge` | Host facade (`SnakeBridge`, `SnakeBridge.Direct`, `SnakeBridge.Launch`) pairing generated modules with Snakepit workers. |
+| `snakebridge_env` | `tools/snakebridge_env` | Author/host Python environment resolution, preparation plans, and `Compatibility` policy checks. |
+| `snakebridge_observer` | `tools/snakebridge_observer` | Offline Griffe/stubtest Python observer (contained in a POSIX group or Windows Job) and `rustdoc` JSON Cargo observer. |
+
+A generated library depends on `snakebridge_runtime`, which brings in `snakepit_core`. The host supplies the executor. The [deployment table](guides/architecture.md#exact-dependency-closures-by-deployment-topology) shows which adapters to add for an owned process, a remote-only controller or an externally managed mTLS endpoint.
+
+## Development evidence
+
+Through January 1, 2027, the [qualification record](https://github.com/nshkrdotcom/docs/blob/main/snake-v2-architecture/qualification.md) reports **48 of 48** source deployments across 12 Sub configurations, two guest languages and two execution hosts (x86-64 WSL Linux and development-signed Windows). The matrix used Bridge `19b3e4f`. Twenty of those cases were also exercised over direct cross-host connections. Earlier checks covered 40 sealed integration contracts and 1,728 three-way PG3 differential cases.
+
+**Discovery on unseen libraries remains experimental.** In the second set of the later discovery evaluation, Python passed 17 of 20 positive cases and 9 of 10 expected refusals with one hard failure. Rust passed 14 of 20 and 8 of 10 with two hard failures. The deployment matrix covers already selected bindings. Automatic discovery still has to pass the two-batch criteria.
+
+## Source contracts and packaging
+
+- Run `mix ci` at the repository root for [workspace checks](guides/contract_development.md).
+- Run `mix snakebridge.qualify` from `integration/contracts` for the [FFI evaluation workflow](guides/verification.md).
+- Follow [build and release](guides/build_and_release.md) to build and verify extracted Hex, Cargo and Python packages outside the sibling workspaces.
+
+## Guides
+
+- [Onboarding: add a Python or Rust library](guides/onboarding.md)
+- [Architecture and deployment closures](guides/architecture.md)
+- [Binding compiler and conversion matrix](guides/binding_compiler.md)
+- [Multilingual batch generation and review pins](guides/multilingual.md)
+- [Direct execution and custody profiles](guides/direct.md)
+- [Python calling conventions and semantics](guides/calling_python.md)
+- [Python object and descriptor rules](guides/python_semantics.md)
+- [Failure, ownership, and trace causality](guides/failure_and_causality.md)
+- [Explicit configuration and compatibility](guides/configuration.md)
+- [Build tools and observers](guides/build_tools.md)
+- [Composition and packaging](guides/composition_and_packaging.md)
+- [Builds, artifacts, and release gates](guides/build_and_release.md)
+- [Contract development](guides/contract_development.md)
+- [Foundations](guides/foundations.md)
+- [Blind FFI qualification and verification](guides/verification.md)
 
 ## License
 
-MIT — see [LICENSE](https://github.com/nshkrdotcom/snakebridge/blob/main/LICENSE).
+Copyright © 2025 nshkrdotcom. Released under the [MIT License](LICENSE).

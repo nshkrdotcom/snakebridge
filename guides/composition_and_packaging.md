@@ -1,6 +1,6 @@
 # Source composition and package ownership
 
-This unreleased foundation checkpoint still has ordinary native, observer and joined qualification-fixture work open. The agent2 and common Remote Direct facade are now authored in the coordinated Sub source; their full native assertions and routed consumer joins remain open. The selected 2.0.0 interfaces are source changes, not a completed release. Remote source branches do not establish the required actual two-host evidence.
+This guide covers the unreleased `2.0.0` sources. See the [development evidence](../README.md#development-evidence) for the revisions and host configurations exercised.
 
 | Package | Responsibility | Runtime closure |
 |---|---|---|

@@ -1,40 +1,36 @@
-# Failure, ownership and causality
+# Failure, ownership, and trace causality
 
-The runtime returns Core outcomes unchanged when they validate against the request. It never translates a lost result into a successful `nil`, retries an arbitrary effect, or treats a trace ID as an idempotency key. Error values remain bounded data; remote strings do not create atoms or exception modules.
+`SnakeBridge.Runtime` validates and surfaces Snakepit core outcomes without masking uncertainty. It never converts a dropped connection into `{:ok, nil}`, never replays an in-flight foreign call automatically, never turns arbitrary remote error strings into BEAM atoms or dynamic exception modules, and never treats a trace span ID as an idempotency token.
 
-## What the caller can conclude
+## Outcome matrix and resource consequences
 
-| Observation | Meaning | Resource consequence |
-|---|---|---|
-| Local validation or explicit no-dispatch refusal | Rejected | No execution on this attempt; existing scopes remain subject to their own lifetime. |
-| Matching guest value or Python exception | Completed | Python may have performed effects; returned handles can become stale immediately afterward. |
-| Timeout/loss after possible dispatch | Unknown | Endpoint becomes ineligible; attached/owned cleanup follows its separate authority contract. |
-| Pool coordinator loss | Caller may receive unknown | Endpoint and its scopes can survive; no durable result service is implied. |
-| Endpoint/guest replacement | Old authority or incarnation is gone | Old scopes/handles cannot be used against the replacement. |
-| Owner PID dies | Pending work withdrawn or active work uncertain | Endpoint initiates cleanup for that owner's resources. |
+| Observed boundary event | Settlement status | Consequence for caller and scoped handles |
+| --- | --- | --- |
+| Local option or type failure, stale handle, pre-dispatch refusal | `:rejected` | This attempt did not run foreign code. Check the reason before submitting a new attempt. |
+| Correlated PG3 result or structured `foreign_error` | `:completed` | Inspect both the value and error. A completed call can raise in the guest. A valid copied value can remain usable even if cleanup fails. |
+| Transport or authority loss with possible execution | `:unknown` | The effect may have committed. Reconcile at the system that owns the effect. |
+| Pool coordinator failure | Depends on dispatch evidence | A proven pre-dispatch refusal is `:rejected`. If execution is possible and no result can be established, the outcome is `:unknown`. |
 
-`close_scope` and `release` share invocation’s settlement validation and exception handling. They allocate identity once at the Bridge edge and retain it if an executor fails or returns an invalid reply. `open_scope` confirms a validated descriptor or returns an error correlated to the same request/attempt/trace; uncertain creation is `:scope_open_unknown`.
+A fresh guest has a new application identity. Reclaiming Independent custody can preserve the original native session and incarnation for inspection or cleanup. It cannot restore the guest's application session or make an old handle valid again.
 
-`close_scope` and `release` have meaningful outcomes too. A caller cannot regard a resource as safely reclaimed merely because an Elixir map entry disappeared. A guest exception during cleanup is not an acknowledgement that all finalizers completed.
+## Scoped cleanup has its own settlement
 
-## Tracing through every path
+Open a scope with `SnakeBridge.open_scope/2` and use the returned scope in the context for every operation on its handles. If creation is uncertain, `:scope_open_unknown` means the caller lacks a usable scope receipt.
 
-Context retains an optional caller-supplied parent trace. Each invocation gets a new child span, request ID and attempt ID; without a parent, that invocation starts a new trace. The resulting trace, span/parent and bounded metadata pass through the generated wrapper, language lowering, target selection, selected carrier, guest operation and outcome. The trace also survives rejected and unknown outcomes.
+Inspect the outcomes from `close_scope/1`, `release/2` and `close_cursor/2`. Dropping the local struct gives no evidence of guest cleanup. A failing finalizer can produce a completed foreign error and quarantine the endpoint. Preserve valid copied results separately from outstanding cleanup obligations.
 
-The caller sends the request to the reserved member directly. The endpoint verifies caller identity independently of trace data. An owner-down cleanup carries its cause trace. The lifecycle custodian receives causal metadata when owned reclamation follows uncertainty. A later telemetry exporter can create child spans; it cannot make a new root trace at every layer or become an execution-state authority.
+## Causal trace propagation
 
-The default constructors use conventional hexadecimal trace/span identifiers; Core accepts bounded supplied IDs. Metadata is small and explicit. Do not put credentials, payloads, object reprs, or unrestricted user dictionaries in tracing metadata. There is no claim that an OpenTelemetry exporter, collector or distributed trace store is already configured by the skeleton.
+`SnakeBridge.Context` accepts a parent trace. The runtime creates a child span for a call or starts a trace when no parent was supplied. Use the request ID, attempt ID and span to correlate the local outcome with the guest's records.
 
-## Copy limits and stop evidence
+For dispatched calls, the PG3 invocation body carries `request_id`, `attempt_id` and `trace`. A local refusal can still have identifiers. Their presence alone cannot establish that a guest received or executed the call.
 
-The linked Python guest reports a completed foreign error when a copied result exceeds a declared conversion limit. Pit can also abort publication of an oversized unscoped, handle-free reply and send a small completed error. Wrong types, uncertain resources and a lost terminal frame retain their original integrity and quarantine rules. A completed error can follow an effect. Do not retry automatically.
+Trace context is strictly for causal observation, never authorization or deduplication. Keep credentials, raw payloads, and unbounded user maps out of trace metadata.
 
-Keep the actual stop receipt. An immediate stop may confirm physical cleanup. After the Direct endpoint exits, stop can return `{:error, :unavailable}`. A monitor DOWN confirms endpoint death only. It proves neither process-group cleanup nor a leak.
+## Copy limits, stop receipts and retries
 
-## Reconnect and retry are different decisions
+- A result can exceed a copy limit **after** the operation took effect. A correlated `foreign_error` can report that failure as `:completed`. If a reply is lost and execution is uncertain, preserve `:unknown`.
+- A BEAM monitor's `DOWN` proves that the monitored process exited. Keep the receipt from `SnakeBridge.Direct.stop/1` to establish whether the OS process group or Windows Job was cleaned up.
+- Reconnecting restores communication. Before repeating a write with an unknown outcome, check the destination's transaction key or other durable evidence of the effect.
 
-Reopening a transport can leave the guest's old operation unresolved. New Hello/session and incarnation evidence are required; old handles do not become valid because a transport reopened. The initial profile refuses same-incarnation recovery after endpoint uncertainty. An attached worker remains the external operator's process. An owned endpoint renews its custody pair before accepting a replacement.
-
-Only the application can decide whether a new attempt is safe after unknown execution. Side-effect deduplication must live at the actual effect boundary if exactly-once behavior is required. Durable jobs, persisted results, resource migration and cluster failover are outside this synchronous invocation contract.
-
-See [foundation refinement](foundations.md) for the authoritative plan, operation reference, adapter and distribution boundaries, and deferred execution paths.
+See [`foundations.md`](foundations.md) for the formal settlement invariants.

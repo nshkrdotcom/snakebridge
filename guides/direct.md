@@ -1,6 +1,6 @@
 # Approved guest execution
 
-This unreleased foundation checkpoint still has ordinary native, observer and joined qualification-fixture work open. The agent2 and common Remote Direct facade are now authored in the coordinated Sub source; their full native assertions and routed consumer joins remain open. The selected 2.0.0 interfaces are source changes, not a completed release. Remote source branches do not establish the required actual two-host evidence.
+This guide covers the unreleased `2.0.0` sources. See the [development evidence](../README.md#development-evidence) for the revisions and host configurations exercised.
 
 `SnakeBridge.Direct` assembles a reviewed Bridge profile with Pit's owned Guest shell and an explicit Sub custody provider. It validates the installed deployment before acquisition. The same semantic definitions can also be used with an attached Endpoint and a genuine external PG3 service. Custody, application conversation and carrier are separate choices; no Bridge socket manager or second resource registry is introduced.
 
@@ -30,7 +30,7 @@ Wait for readiness with `SnakeBridge.Direct.await_ready/2`, then obtain the pinn
 
 The selected custody provider is either Local Direct, Local Independent, Remote Direct or Remote Independent. Its interaction is managed, custody-only or hybrid. All twelve cells belong to the foundation source and qualification inventory; their actual positive host evidence is recorded separately. A carrier failure never selects another carrier.
 
-For managed interaction, `channel: :stdio` uses the protected inherited bootstrap and managed message stream. Approved local IPC uses `channel: :local`. Explicit application TLS uses the closed `{:carrier, Snakepit.Carrier.TLS, spec}` route and approved certificate/trust profiles; numeric routing and certificate peer identity are independent fields. Local and TLS application carriers use a fixed finite guest grant. Hybrid additionally retains managed diagnostics/native control, without making the application stream the custody controller.
+For managed interaction, `channel: :stdio` uses the protected inherited bootstrap and managed message stream. For local IPC, use `channel: :local` on Linux or `channel: {:local, helper_path}` with the named-pipe relay on Windows. Explicit application TLS uses the closed `{:carrier, Snakepit.Carrier.TLS, spec}` route and approved certificate/trust profiles; numeric routing and certificate peer identity are independent fields. Local and TLS application carriers use a fixed finite guest grant. Hybrid additionally retains managed diagnostics/native control, without making the application stream the custody controller.
 
 `qualified_linked_custody` in the installed guest transport is true only for the verified Local Direct, managed, stdio composition. It is false for Independent, Remote Direct, local IPC, TLS and external services. Local Direct managed stdio has linked lifetime. Managed stdio with Independent or Remote Direct uses a finite managed lease with independent native and guest horizons. A host cannot turn an arbitrary route into linked lifetime by changing a Hello field or a timeout. Use separate approved installation bindings for these route variants; they may reference the same sealed semantic deployment.
 

@@ -1,6 +1,6 @@
 # Call Python and Rust from Elixir
 
-This unreleased foundation checkpoint retains native agent2 and Remote Direct production source. Complete adverse histories, experiments, cumulative saturation, native matrix joins and development qualification remain open. The selected 2.0.0 interfaces are source changes; these examples do not establish a qualified release.
+These examples use the unreleased `2.0.0` sources. See the [development evidence](../README.md#development-evidence) for the revisions and host configurations exercised.
 
 Keep `sub`, `snakepit` and `snakebridge` as siblings. Use Elixir 1.20.5,
 OTP 29, Rust 1.98.0 via rustup, Hex, uv and Python 3.13. Prepare locks first.
@@ -13,7 +13,7 @@ checks that publisher and the Rust guest’s development signature before sealin
 
 ## Run one example
 
-Append these arguments to the prepared runner prefix above. Dependencies and tool identities are prepared before this execution.
+From `examples/`, pass a selection to `elixir run.exs`, for example `elixir run.exs python basic`. The shell wrapper always runs the full set.
 
 | Selection arguments | Guest and work |
 |---|---|

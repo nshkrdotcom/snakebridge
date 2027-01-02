@@ -1,7 +1,5 @@
 """Failure, ownership and publication contracts of the actual linked handler."""
 import dataclasses
-import hashlib
-import importlib.util
 import json
 from pathlib import Path
 import sys
@@ -29,7 +27,7 @@ def value_handle(h, key):
     fields.update(id=key, kind='buffer', scope_id=h.scope['id'], scope_generation=h.scope['generation'])
     h.objects[key] = (fields, 'buffer', b'buffer', None)
     return dict(type='handle', value=fields)
-from snakepit_guest.context import SessionContext, LIMITS, Complete, Unresolved, Refused
+from snakepit_guest.context import SessionContext, LIMITS, Complete, Refused
 
 def factory_context(path):
     import hashlib
